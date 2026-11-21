@@ -469,16 +469,25 @@
 
                             <!-- 10. Items Count -->
                             <td style="text-align: center;">
-                                <button type="button"
-                                        class="btn btn-sm btn-light border py-0 px-2 font-monospace"
-                                        data-bol-id="@bol.Id"
-                                        data-bol-number="@bol.BolNumber"
-                                        data-bol-type="@bol.Type"
-                                        data-origin-yard="@bol.OriginYard"
-                                        onclick="openManifestItemsModal(this)"
-                                        title="View or add line items for @bol.BolNumber">
-                                    @(bol.LineItems?.Count ?? 0) items
-                                </button>
+                                @if (Model.CanModifyBol(bol) && !isDispatched)
+                                {
+                                    <button type="button"
+                                            class="btn btn-sm btn-light border py-0 px-2 font-monospace"
+                                            data-bol-id="@bol.Id"
+                                            data-bol-number="@bol.BolNumber"
+                                            data-bol-type="@bol.Type"
+                                            data-origin-yard="@bol.OriginYard"
+                                            onclick="openManifestItemsModal(this)"
+                                            title="View or add line items for @bol.BolNumber">
+                                        @(bol.LineItems?.Count ?? 0) items
+                                    </button>
+                                }
+                                else
+                                {
+                                    <span class="badge bg-light text-dark border font-monospace" title="@(isDispatched ? "Locked after dispatch" : "Incoming inter-yard BOL is read-only")">
+                                        @(bol.LineItems?.Count ?? 0) items
+                                    </span>
+                                }
                             </td>
 
                             <!-- 11. Carrier / Driver -->
@@ -503,45 +512,54 @@
                             <!-- 13. Actions -->
                             <td style="text-align: center;">
                                 <div class="d-flex align-items-center justify-content-center gap-1 flex-wrap">
-                                    <button type="button"
-                                            class="btn btn-sm @(isDispatched ? "btn-outline-success" : "btn-primary") fw-semibold text-nowrap"
-                                            data-bol-id="@bol.Id"
-                                            data-bol-number="@bol.BolNumber"
-                                            data-carrier="@(bol.CarrierName ?? "")"
-                                            data-driver="@(bol.DriverName ?? "")"
-                                            data-truck="@(bol.TruckNumber ?? "")"
-                                            data-shipper="@(bol.ShipperSignedBy ?? bol.Kitter ?? "")"
-                                            data-sig-url="@(bol.DriverSignatureDataUrl ?? "")"
-                                            data-is-interyard="@(bol.IsInterYardTransfer ? "true" : "false")"
-                                            data-route-label="@(bol.IsInterYardTransfer ? $"{bol.OriginYard} -> {bol.DestinationYard}" : $"{bol.OriginYard} -> {bol.ShipTo}")"
-                                            onclick="openSignatureModal(this)"
-                                            title="@(isDispatched ? "View Driver Signature" : "Capture Driver Signature & Dispatch")">
-                                        <i class="bi @(isDispatched ? "bi-pen-fill" : "bi-pen") me-1"></i>@(isDispatched ? "Signature" : "Sign & Dispatch")
-                                    </button>
+                                    @if (Model.CanModifyBol(bol))
+                                    {
+                                        <button type="button"
+                                                class="btn btn-sm @(isDispatched ? "btn-outline-success" : "btn-primary") fw-semibold text-nowrap"
+                                                data-bol-id="@bol.Id"
+                                                data-bol-number="@bol.BolNumber"
+                                                data-carrier="@(bol.CarrierName ?? "")"
+                                                data-driver="@(bol.DriverName ?? "")"
+                                                data-truck="@(bol.TruckNumber ?? "")"
+                                                data-shipper="@(bol.ShipperSignedBy ?? bol.Kitter ?? "")"
+                                                data-sig-url="@(bol.DriverSignatureDataUrl ?? "")"
+                                                data-is-interyard="@(bol.IsInterYardTransfer ? "true" : "false")"
+                                                data-route-label="@(bol.IsInterYardTransfer ? $"{bol.OriginYard} -> {bol.DestinationYard}" : $"{bol.OriginYard} -> {bol.ShipTo}")"
+                                                onclick="openSignatureModal(this)"
+                                                title="@(isDispatched ? "View Driver Signature" : "Capture Driver Signature & Dispatch")">
+                                            <i class="bi @(isDispatched ? "bi-pen-fill" : "bi-pen") me-1"></i>@(isDispatched ? "Signature" : "Sign & Dispatch")
+                                        </button>
 
-                                    <button type="button"
-                                            class="btn btn-sm btn-outline-secondary fw-semibold text-nowrap"
-                                            data-bol-id="@bol.Id"
-                                            data-bol-number="@bol.BolNumber"
-                                            data-job-number="@bol.JobNumber"
-                                            data-origin-yard="@bol.OriginYard"
-                                            data-destination-yard="@(bol.DestinationYard ?? "")"
-                                            data-control-number="@(bol.ControlNumber ?? "")"
-                                            data-ship-from="@bol.ShipFrom"
-                                            data-ship-to="@bol.ShipTo"
-                                            data-batch-id="@bol.BatchId"
-                                            data-priorities="@bol.Priorities"
-                                            data-type="@bol.Type"
-                                            data-kitter="@bol.Kitter"
-                                            data-pallet-count="@bol.PalletCount"
-                                            data-crate-count="@bol.CrateCount"
-                                            data-status="@bol.Status"
-                                            data-date-created="@bol.DateCreated.ToString("MMM d, yyyy h:mm tt")"
-                                            data-notes="@(bol.Notes ?? "")"
-                                            onclick="openEditBolModal(this)"
-                                            title="Edit Bill of Lading @bol.BolNumber">
-                                        <i class="bi bi-pencil-square"></i>
-                                    </button>
+                                        <button type="button"
+                                                class="btn btn-sm btn-outline-secondary fw-semibold text-nowrap"
+                                                data-bol-id="@bol.Id"
+                                                data-bol-number="@bol.BolNumber"
+                                                data-job-number="@bol.JobNumber"
+                                                data-origin-yard="@bol.OriginYard"
+                                                data-destination-yard="@(bol.DestinationYard ?? "")"
+                                                data-control-number="@(bol.ControlNumber ?? "")"
+                                                data-ship-from="@bol.ShipFrom"
+                                                data-ship-to="@bol.ShipTo"
+                                                data-batch-id="@bol.BatchId"
+                                                data-priorities="@bol.Priorities"
+                                                data-type="@bol.Type"
+                                                data-kitter="@bol.Kitter"
+                                                data-pallet-count="@bol.PalletCount"
+                                                data-crate-count="@bol.CrateCount"
+                                                data-status="@bol.Status"
+                                                data-date-created="@bol.DateCreated.ToString("MMM d, yyyy h:mm tt")"
+                                                data-notes="@(bol.Notes ?? "")"
+                                                onclick="openEditBolModal(this)"
+                                                title="Edit Bill of Lading @bol.BolNumber">
+                                            <i class="bi bi-pencil-square"></i>
+                                        </button>
+                                    }
+                                    else
+                                    {
+                                        <span class="badge bg-info-subtle text-info-emphasis border border-info-subtle" title="Incoming inter-yard transfer from @bol.OriginYard (read-only)">
+                                            <i class="bi bi-eye me-1"></i>Read-Only
+                                        </span>
+                                    }
 
                                     <button type="button"
                                             class="btn btn-sm btn-outline-dark fw-semibold text-nowrap"
@@ -589,6 +607,11 @@
     <div class="modal-dialog modal-dialog-centered">
         <div class="modal-content shadow border-0">
             <form method="post" asp-page-handler="SignAndDispatch" id="driverSignatureForm">
+                <input type="hidden" name="StatusFilter" value="@Model.StatusFilter" />
+                <input type="hidden" name="TypeFilter" value="@Model.TypeFilter" />
+                <input type="hidden" name="JobFilter" value="@Model.JobFilter" />
+                <input type="hidden" name="YardFilter" value="@Model.YardFilter" />
+                <input type="hidden" name="SearchTerm" value="@Model.SearchTerm" />
                 <input type="hidden" name="id" id="sigBolId" value="" />
                 <input type="hidden" name="bolNumber" id="sigBolNumber" value="" />
                 <input type="hidden" name="signatureDataUrl" id="sigDataUrlInput" value="" />
@@ -777,6 +800,11 @@
     <div class="modal-dialog modal-dialog-centered modal-lg">
         <div class="modal-content shadow border-0">
             <form method="post" asp-page-handler="CreateBol" id="createBolForm">
+                <input type="hidden" name="StatusFilter" value="@Model.StatusFilter" />
+                <input type="hidden" name="TypeFilter" value="@Model.TypeFilter" />
+                <input type="hidden" name="JobFilter" value="@Model.JobFilter" />
+                <input type="hidden" name="YardFilter" value="@Model.YardFilter" />
+                <input type="hidden" name="SearchTerm" value="@Model.SearchTerm" />
                 <div class="modal-header bg-dark text-white">
                     <h5 class="modal-title fw-bold" id="createBolModalLabel">
                         <i class="bi bi-truck me-2 text-primary"></i>Add New Bill of Lading (BOL)
@@ -1024,6 +1052,11 @@ Calgary, AB T3S 0A2</textarea>
     <div class="modal-dialog modal-dialog-centered modal-lg">
         <div class="modal-content shadow border-0">
             <form method="post" asp-page-handler="EditBol" id="editBolForm">
+                <input type="hidden" name="StatusFilter" value="@Model.StatusFilter" />
+                <input type="hidden" name="TypeFilter" value="@Model.TypeFilter" />
+                <input type="hidden" name="JobFilter" value="@Model.JobFilter" />
+                <input type="hidden" name="YardFilter" value="@Model.YardFilter" />
+                <input type="hidden" name="SearchTerm" value="@Model.SearchTerm" />
                 <input type="hidden" name="id" id="editBolId" value="" />
                 <input type="hidden" name="bolNumber" id="editBolNumberHidden" value="" />
 
@@ -1067,7 +1100,6 @@ Calgary, AB T3S 0A2</textarea>
                                 <select name="status" id="editBolStatus" class="form-select form-select-sm">
                                     <option value="Draft">Draft</option>
                                     <option value="Ready for Driver">Ready for Driver</option>
-                                    <option value="Signed & Dispatched">Signed &amp; Dispatched</option>
                                 </select>
                             </div>
                         </div>
@@ -1431,11 +1463,12 @@ Calgary, AB T3S 0A2</textarea>
 
             var previewCont = document.getElementById('existingSignaturePreviewContainer');
             var previewImg = document.getElementById('existingSigImg');
-            if (existingSigUrl) {
+            if (existingSigUrl && isValidPngDataUrl(existingSigUrl)) {
                 previewImg.src = existingSigUrl;
                 previewCont.classList.remove('d-none');
                 document.getElementById('sigDataUrlInput').value = existingSigUrl;
             } else {
+                previewImg.removeAttribute('src');
                 previewCont.classList.add('d-none');
             }
 
@@ -1696,6 +1729,9 @@ Calgary, AB T3S 0A2</textarea>
 
             fetch('/Shipping?handler=SaveLineItems', {
                 method: 'POST',
+                headers: {
+                    'RequestVerificationToken': (window.getAntiForgeryToken ? window.getAntiForgeryToken() : '')
+                },
                 body: formData
             })
             .then(function(res) { return res.json(); })
@@ -1724,8 +1760,11 @@ Calgary, AB T3S 0A2</textarea>
             var csv = rows.map(function(row) {
                 var cells = Array.from(row.querySelectorAll('th, td'));
                 return cells.map(function(c) {
-                    var text = (c.innerText || '').replace(/\r?\n|\r/g, ' ').trim().replace(/"/g, '""');
-                    return '"' + text + '"';
+                    var text = (c.innerText || '').replace(/\r?\n|\r/g, ' ').trim();
+                    if (/^[=+\-\u0040\t\r]/.test(text)) {
+                        text = "'" + text;
+                    }
+                    return '"' + text.replace(/"/g, '""') + '"';
                 }).join(',');
             }).join('\n');
 
@@ -1737,6 +1776,11 @@ Calgary, AB T3S 0A2</textarea>
             document.body.appendChild(a);
             a.click();
             document.body.removeChild(a);
+        }
+
+        function isValidPngDataUrl(url) {
+            if (!url) return false;
+            return /^data:image\/png;base64,[A-Za-z0-9+/=]+$/i.test(String(url).trim());
         }
 
         function escapePrintHtml(str) {
@@ -1828,8 +1872,8 @@ Calgary, AB T3S 0A2</textarea>
                 itemsTableHtml += '</tbody></table></div>';
             }
 
-            var driverSigImgHtml = driverSig
-                ? '<img src="' + driverSig + '" style="max-height: 42px; max-width: 140px; display: block;" />'
+            var driverSigImgHtml = (driverSig && isValidPngDataUrl(driverSig))
+                ? '<img src="' + escapePrintHtml(driverSig) + '" style="max-height: 42px; max-width: 140px; display: block;" />'
                 : '';
 
             var unitPagesHtml = '';

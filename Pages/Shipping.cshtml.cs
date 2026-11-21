@@ -8,7 +8,6 @@ using MaterialsAlstar.Services;
 
 namespace MaterialsAlstar.Pages;
 
-[IgnoreAntiforgeryToken]
 public class ShippingModel : PageModel
 {
     private readonly AppDbContext _context;
@@ -61,6 +60,28 @@ public class ShippingModel : PageModel
     public int DispatchedCount { get; set; }
     public int IncomingTransferCount { get; set; }
 
+    public bool CanModifyBol(BillOfLading bol) => _personaService.CanAccessYard(bol.OriginYard);
+
+    private void SafeSetTempData(string key, string value)
+    {
+        if (TempData != null)
+        {
+            TempData[key] = value;
+        }
+    }
+
+    private IActionResult RedirectWithFilters()
+    {
+        return RedirectToPage(new
+        {
+            StatusFilter,
+            TypeFilter,
+            JobFilter,
+            YardFilter,
+            SearchTerm
+        });
+    }
+
     public async Task OnGetAsync()
     {
         CurrentPersona = _personaService.CurrentPersona;
@@ -82,19 +103,18 @@ public class ShippingModel : PageModel
                     if (!string.IsNullOrWhiteSpace(pb.BolNumber) && !existingNumbers.Contains(pb.BolNumber))
                     {
                         pb.Id = 0;
-                        _context.BillsOfLading.Add(pb);
-                        existingNumbers.Add(pb.BolNumber);
-                        addedMissing = true;
-
-                        if (pb.LineItems != null && pb.LineItems.Count > 0)
+                        if (pb.LineItems != null)
                         {
                             foreach (var li in pb.LineItems)
                             {
                                 li.Id = 0;
+                                li.BillOfLadingId = 0;
                                 li.BolNumber = pb.BolNumber;
-                                _context.BolLineItems.Add(li);
                             }
                         }
+                        _context.BillsOfLading.Add(pb);
+                        existingNumbers.Add(pb.BolNumber);
+                        addedMissing = true;
                     }
                 }
 
@@ -274,42 +294,33 @@ public class ShippingModel : PageModel
         string? controlNumber = null,
         string? stagingLocation = "Walkway")
     {
-        if (string.IsNullOrWhiteSpace(jobNumber))
+        if (!string.IsNullOrWhiteSpace(originYard) && !_personaService.CanAccessYard(originYard))
         {
-            TempData["WarningMessage"] = "Job # is required when creating a Bill of Lading.";
-            return RedirectToPage();
+            return Forbid();
         }
 
-        var existingBolNumbers = await _context.BillsOfLading
-            .Select(b => b.BolNumber)
-            .ToListAsync();
-
-        var now = DateTime.Now;
-        var autoBolNumber = BillOfLading.GenerateNextBolNumber(existingBolNumbers, now);
-
-        string normalizedType = string.Equals(type?.Trim(), "Assembly", StringComparison.OrdinalIgnoreCase)
-            ? "Assembly"
-            : "Shiploose";
-
-        string normalizedPriorities = ShippingService.NormalizePriorities(priorities);
-        string bolStatus = string.IsNullOrWhiteSpace(status) ? "Ready for Driver" : status.Trim();
+        if (string.IsNullOrWhiteSpace(jobNumber))
+        {
+            SafeSetTempData("WarningMessage", "Job # is required when creating a Bill of Lading.");
+            return RedirectWithFilters();
+        }
 
         var persona = _personaService.CurrentPersona;
         string effectiveOriginYard = persona.IsDevAdmin
             ? (UserPersonaService.NormalizeYardName(originYard) ?? "Shep North")
             : (persona.AssignedYard ?? "Shep North");
 
-        string? normalizedDestYard = UserPersonaService.NormalizeYardName(destinationYard);
-        string resolvedShipTo = string.IsNullOrWhiteSpace(shipTo) ? "Cenovus" : shipTo.Trim();
-        if (!string.IsNullOrWhiteSpace(normalizedDestYard) &&
-            (string.IsNullOrWhiteSpace(shipTo) || resolvedShipTo.Equals("Cenovus", StringComparison.OrdinalIgnoreCase)))
+        if (!_personaService.CanAccessYard(effectiveOriginYard))
         {
-            resolvedShipTo = $"Alstar Group - {normalizedDestYard} Yard";
+            return Forbid();
         }
 
-        string resolvedShipFrom = string.IsNullOrWhiteSpace(shipFrom)
-            ? $"Alstar Group - {effectiveOriginYard} Yard\n8700 Venture Ave\nCalgary, AB T3S 0A2"
-            : shipFrom.Trim();
+        string bolStatus = string.IsNullOrWhiteSpace(status) ? "Ready for Driver" : status.Trim();
+        if (string.Equals(bolStatus, "Signed & Dispatched", StringComparison.OrdinalIgnoreCase))
+        {
+            // Creation starts at Draft or Ready for Driver; Sign & Dispatch is via signature handoff
+            bolStatus = "Ready for Driver";
+        }
 
         var parsedLineItems = new List<BolLineItem>();
         if (!string.IsNullOrWhiteSpace(lineItemsJson))
@@ -326,13 +337,49 @@ public class ShippingModel : PageModel
             }
         }
 
-        int calculatedPallets = palletCount;
-        int calculatedCrates = crateCount;
+        // Validate stock availability BEFORE creating BOL when status is Ready for Driver
+        if (string.Equals(bolStatus, "Ready for Driver", StringComparison.OrdinalIgnoreCase) && parsedLineItems.Count > 0)
+        {
+            var (isValid, stockErr) = await _shippingService.ValidateStockForLineItemsAsync(effectiveOriginYard, parsedLineItems);
+            if (!isValid)
+            {
+                SafeSetTempData("WarningMessage", stockErr ?? "Insufficient available stock to stage BOL.");
+                return RedirectWithFilters();
+            }
+        }
+
+        var existingBolNumbers = await _context.BillsOfLading
+            .Select(b => b.BolNumber)
+            .ToListAsync();
+
+        var now = DateTime.Now;
+        var autoBolNumber = BillOfLading.GenerateNextBolNumber(existingBolNumbers, now);
+
+        string normalizedType = string.Equals(type?.Trim(), "Assembly", StringComparison.OrdinalIgnoreCase)
+            ? "Assembly"
+            : "Shiploose";
+
+        string normalizedPriorities = ShippingService.NormalizePriorities(priorities);
+
+        string? normalizedDestYard = UserPersonaService.NormalizeYardName(destinationYard);
+        string resolvedShipTo = string.IsNullOrWhiteSpace(shipTo) ? "Cenovus" : shipTo.Trim();
+        if (!string.IsNullOrWhiteSpace(normalizedDestYard) &&
+            (string.IsNullOrWhiteSpace(shipTo) || resolvedShipTo.Equals("Cenovus", StringComparison.OrdinalIgnoreCase)))
+        {
+            resolvedShipTo = $"Alstar Group - {normalizedDestYard} Yard";
+        }
+
+        string resolvedShipFrom = string.IsNullOrWhiteSpace(shipFrom)
+            ? $"Alstar Group - {effectiveOriginYard} Yard\n8700 Venture Ave\nCalgary, AB T3S 0A2"
+            : shipFrom.Trim();
+
+        int calculatedPallets = Math.Max(0, palletCount);
+        int calculatedCrates = Math.Max(0, crateCount);
         if (parsedLineItems.Count > 0)
         {
             var (pCount, cCount) = ShippingService.ComputePalletAndCrateCounts(parsedLineItems.Select(l => l.KittedLocation));
-            calculatedPallets = Math.Max(palletCount, pCount);
-            calculatedCrates = Math.Max(crateCount, cCount);
+            calculatedPallets = pCount;
+            calculatedCrates = cCount;
         }
 
         var newBol = new BillOfLading
@@ -348,36 +395,36 @@ public class ShippingModel : PageModel
             Priorities = string.IsNullOrWhiteSpace(normalizedPriorities) ? "1" : normalizedPriorities,
             Type = normalizedType,
             Kitter = string.IsNullOrWhiteSpace(kitter) ? persona.DisplayName : kitter.Trim(),
-            PalletCount = Math.Max(0, calculatedPallets),
-            CrateCount = Math.Max(0, calculatedCrates),
+            PalletCount = calculatedPallets,
+            CrateCount = calculatedCrates,
             DateCreated = now,
             Status = bolStatus,
             Notes = string.IsNullOrWhiteSpace(notes) ? null : notes.Trim()
         };
-
-        _context.BillsOfLading.Add(newBol);
-        await _context.SaveChangesAsync();
 
         if (parsedLineItems.Count > 0)
         {
             foreach (var li in parsedLineItems)
             {
                 li.Id = 0;
-                li.BillOfLadingId = newBol.Id;
+                li.BillOfLadingId = 0;
                 li.BolNumber = newBol.BolNumber;
-                _context.BolLineItems.Add(li);
+                newBol.LineItems.Add(li);
             }
-            newBol.LineItems = parsedLineItems;
-            await _context.SaveChangesAsync();
         }
 
-        if (string.Equals(bolStatus, "Signed & Dispatched", StringComparison.OrdinalIgnoreCase))
+        _context.BillsOfLading.Add(newBol);
+        await _context.SaveChangesAsync();
+
+        // Only stage inventory when Status == "Ready for Driver" (NEVER stage Draft BOLs!)
+        if (string.Equals(bolStatus, "Ready for Driver", StringComparison.OrdinalIgnoreCase) && newBol.LineItems.Count > 0)
         {
-            await _shippingService.DeductShopInventoryAsync(newBol);
-        }
-        else if (parsedLineItems.Count > 0)
-        {
-            await _shippingService.StageBolInventoryAsync(newBol, stagingLocation ?? "Walkway");
+            var (stagedOk, stageErr) = await _shippingService.TryStageBolInventoryAsync(newBol, stagingLocation ?? "Walkway");
+            if (!stagedOk && !string.IsNullOrWhiteSpace(stageErr))
+            {
+                SafeSetTempData("WarningMessage", stageErr);
+                return RedirectWithFilters();
+            }
         }
 
         if (!IsInMemoryProvider)
@@ -386,9 +433,9 @@ public class ShippingModel : PageModel
             BillOfLading.SavePersistedBols(allSaved);
         }
 
-        TempData["SuccessMessage"] = $"Bill of Lading {newBol.BolNumber} created for Job {newBol.JobNumber} ({newBol.OriginYard}" +
-            (newBol.IsInterYardTransfer ? $" -> {newBol.DestinationYard}" : "") + ").";
-        return RedirectToPage();
+        SafeSetTempData("SuccessMessage", $"Bill of Lading {newBol.BolNumber} created for Job {newBol.JobNumber} ({newBol.OriginYard}" +
+            (newBol.IsInterYardTransfer ? $" -> {newBol.DestinationYard}" : "") + ").");
+        return RedirectWithFilters();
     }
 
     public async Task<IActionResult> OnPostEditBolAsync(
@@ -424,16 +471,51 @@ public class ShippingModel : PageModel
 
         if (bol == null)
         {
-            TempData["WarningMessage"] = "Could not find the requested Bill of Lading to update.";
-            return RedirectToPage();
+            SafeSetTempData("WarningMessage", "Could not find the requested Bill of Lading to update.");
+            return RedirectWithFilters();
+        }
+
+        if (!_personaService.CanAccessYard(bol.OriginYard))
+        {
+            return Forbid();
+        }
+
+        if (!string.IsNullOrWhiteSpace(originYard) && !_personaService.CanAccessYard(originYard))
+        {
+            return Forbid();
         }
 
         if (string.IsNullOrWhiteSpace(jobNumber))
         {
-            TempData["WarningMessage"] = "Job # is required when updating a Bill of Lading.";
-            return RedirectToPage();
+            SafeSetTempData("WarningMessage", "Job # is required when updating a Bill of Lading.");
+            return RedirectWithFilters();
         }
 
+        // Post-dispatch lock: block mutations to OriginYard, DestinationYard, Status, and BolLineItems once Signed & Dispatched
+        bool isAlreadyDispatched = bol.InventoryDeducted || string.Equals(bol.Status, "Signed & Dispatched", StringComparison.OrdinalIgnoreCase);
+        if (isAlreadyDispatched)
+        {
+            string? requestedOrigin = string.IsNullOrWhiteSpace(originYard) ? bol.OriginYard : (UserPersonaService.NormalizeYardName(originYard) ?? originYard.Trim());
+            string? requestedDest = destinationYard == null ? bol.DestinationYard : UserPersonaService.NormalizeYardName(destinationYard);
+            bool originChanged = !string.Equals(requestedOrigin, bol.OriginYard, StringComparison.OrdinalIgnoreCase);
+            bool destChanged = !string.Equals(requestedDest ?? "", bol.DestinationYard ?? "", StringComparison.OrdinalIgnoreCase);
+            bool statusChanged = !string.IsNullOrWhiteSpace(status) && !string.Equals(status.Trim(), bol.Status, StringComparison.OrdinalIgnoreCase);
+            bool linesProvided = !string.IsNullOrWhiteSpace(lineItemsJson);
+
+            if (originChanged || destChanged || statusChanged || linesProvided)
+            {
+                SafeSetTempData("WarningMessage", $"BOL {bol.BolNumber} is already Signed & Dispatched and locked against yard, status, or line-item modifications.");
+                return RedirectWithFilters();
+            }
+
+            // Allow updating non-inventory metadata notes only
+            bol.Notes = string.IsNullOrWhiteSpace(notes) ? null : notes.Trim();
+            await _context.SaveChangesAsync();
+            SafeSetTempData("SuccessMessage", $"Notes updated on dispatched BOL {bol.BolNumber}.");
+            return RedirectWithFilters();
+        }
+
+        string previousStatus = bol.Status;
         string normalizedType = string.Equals(type?.Trim(), "Assembly", StringComparison.OrdinalIgnoreCase)
             ? "Assembly"
             : "Shiploose";
@@ -475,11 +557,12 @@ public class ShippingModel : PageModel
 
         if (!string.IsNullOrWhiteSpace(status))
         {
-            bol.Status = status.Trim();
+            // Prevent bypassing digital signature handoff via plain Edit status flip
+            var requestedStatus = status.Trim();
+            bol.Status = string.Equals(requestedStatus, "Signed & Dispatched", StringComparison.OrdinalIgnoreCase)
+                ? "Ready for Driver"
+                : requestedStatus;
         }
-
-        int calculatedPallets = palletCount;
-        int calculatedCrates = crateCount;
 
         if (!string.IsNullOrWhiteSpace(lineItemsJson))
         {
@@ -492,23 +575,76 @@ public class ShippingModel : PageModel
 
                 if (parsedItems != null)
                 {
-                    await _shippingService.UpdateBolLineItemsAsync(bol, parsedItems, stagingLocation ?? "Walkway");
-                    var (pCount, cCount) = ShippingService.ComputePalletAndCrateCounts(parsedItems.Select(l => l.KittedLocation));
-                    calculatedPallets = Math.Max(palletCount, pCount);
-                    calculatedCrates = Math.Max(crateCount, cCount);
+                    var (updatedOk, updateErr) = await _shippingService.TryUpdateBolLineItemsAsync(bol, parsedItems, stagingLocation ?? "Walkway");
+                    if (!updatedOk)
+                    {
+                        SafeSetTempData("WarningMessage", updateErr ?? "Could not update BOL line items.");
+                        return RedirectWithFilters();
+                    }
                 }
             }
             catch
             {
             }
         }
-
-        bol.PalletCount = Math.Max(0, calculatedPallets);
-        bol.CrateCount = Math.Max(0, calculatedCrates);
-
-        if (string.Equals(bol.Status, "Signed & Dispatched", StringComparison.OrdinalIgnoreCase))
+        else
         {
-            await _shippingService.DeductShopInventoryAsync(bol);
+            // Exact package counts: only accept manual pallet/crate counts if BOL has no line items
+            if (bol.LineItems == null || bol.LineItems.Count == 0)
+            {
+                bol.PalletCount = Math.Max(0, palletCount);
+                bol.CrateCount = Math.Max(0, crateCount);
+            }
+            else
+            {
+                var (pCount, cCount) = ShippingService.ComputePalletAndCrateCounts(bol.LineItems.Select(l => l.KittedLocation));
+                bol.PalletCount = pCount;
+                bol.CrateCount = cCount;
+            }
+
+            if (string.Equals(bol.Status, "Draft", StringComparison.OrdinalIgnoreCase))
+            {
+                // Draft BOLs must not keep inventory staged
+                var oldStaged = await _context.Materials
+                    .Where(m => m.LinkedBolId == bol.Id && m.TransactionType == "Staged")
+                    .ToListAsync();
+                if (oldStaged.Count > 0)
+                {
+                    _context.Materials.RemoveRange(oldStaged);
+                }
+                bol.InventoryStaged = false;
+            }
+            else if (string.Equals(bol.Status, "Ready for Driver", StringComparison.OrdinalIgnoreCase) &&
+                     !bol.InventoryStaged &&
+                     bol.LineItems != null && bol.LineItems.Count > 0)
+            {
+                // Transitioning Draft -> Ready for Driver: validate & stage inventory
+                var (stagedOk, stageErr) = await _shippingService.TryStageBolInventoryAsync(bol, stagingLocation ?? "Walkway");
+                if (!stagedOk && !string.IsNullOrWhiteSpace(stageErr))
+                {
+                    bol.Status = previousStatus;
+                    await _context.SaveChangesAsync();
+                    SafeSetTempData("WarningMessage", stageErr);
+                    return RedirectWithFilters();
+                }
+            }
+            else if (bol.InventoryStaged)
+            {
+                // Sync updated header metadata onto existing Staged MaterialItem rows
+                var stagedRows = await _context.Materials
+                    .Where(m => m.LinkedBolId == bol.Id && m.TransactionType == "Staged")
+                    .ToListAsync();
+                foreach (var row in stagedRows)
+                {
+                    row.YardName = bol.OriginYard;
+                    row.OriginYard = bol.OriginYard;
+                    row.DestinationYard = bol.DestinationYard;
+                    row.JobNumber = bol.JobNumber;
+                    row.ControlNumber = bol.ControlNumber;
+                    row.Priority = bol.Priorities;
+                    row.KittingType = bol.Type;
+                }
+            }
         }
 
         await _context.SaveChangesAsync();
@@ -519,8 +655,8 @@ public class ShippingModel : PageModel
             BillOfLading.SavePersistedBols(allSaved);
         }
 
-        TempData["SuccessMessage"] = $"Bill of Lading {bol.BolNumber} updated.";
-        return RedirectToPage();
+        SafeSetTempData("SuccessMessage", $"Bill of Lading {bol.BolNumber} updated.");
+        return RedirectWithFilters();
     }
 
     public async Task<IActionResult> OnPostSignAndDispatchAsync(
@@ -541,8 +677,19 @@ public class ShippingModel : PageModel
 
         if (bol == null)
         {
-            TempData["WarningMessage"] = "Could not find the Bill of Lading to sign & dispatch.";
-            return RedirectToPage();
+            SafeSetTempData("WarningMessage", "Could not find the Bill of Lading to sign & dispatch.");
+            return RedirectWithFilters();
+        }
+
+        if (!_personaService.CanAccessYard(bol.OriginYard))
+        {
+            return Forbid();
+        }
+
+        if (!ShippingService.IsValidPngDataUrl(signatureDataUrl))
+        {
+            SafeSetTempData("WarningMessage", "Invalid driver signature payload. Only valid base64 PNG data URLs are accepted.");
+            return RedirectWithFilters();
         }
 
         await _shippingService.SignAndDispatchAsync(
@@ -554,10 +701,10 @@ public class ShippingModel : PageModel
             signatureDataUrl,
             receiverName);
 
-        TempData["SuccessMessage"] = bol.IsInterYardTransfer
+        SafeSetTempData("SuccessMessage", bol.IsInterYardTransfer
             ? $"BOL {bol.BolNumber} signed & dispatched. Outbound stock logged for {bol.OriginYard} and Expected Order signaled to {bol.DestinationYard}."
-            : $"BOL {bol.BolNumber} signed by driver and dispatched. Inventory permanently shipped.";
-        return RedirectToPage();
+            : $"BOL {bol.BolNumber} signed by driver and dispatched. Inventory permanently shipped.");
+        return RedirectWithFilters();
     }
 
     public async Task<IActionResult> OnPostDeductInventoryAsync(int id)
@@ -568,26 +715,38 @@ public class ShippingModel : PageModel
 
         if (bol == null)
         {
-            TempData["WarningMessage"] = "BOL not found.";
-            return RedirectToPage();
+            SafeSetTempData("WarningMessage", "BOL not found.");
+            return RedirectWithFilters();
+        }
+
+        if (!_personaService.CanAccessYard(bol.OriginYard))
+        {
+            return Forbid();
         }
 
         bool deducted = await _shippingService.DeductShopInventoryAsync(bol);
         if (deducted)
         {
-            TempData["SuccessMessage"] = $"Shop inventory deducted for BOL {bol.BolNumber}.";
+            SafeSetTempData("SuccessMessage", $"Shop inventory deducted for BOL {bol.BolNumber}.");
         }
         else
         {
-            TempData["WarningMessage"] = $"Inventory for BOL {bol.BolNumber} was already deducted.";
+            SafeSetTempData("WarningMessage", $"Inventory for BOL {bol.BolNumber} was already deducted.");
         }
 
-        return RedirectToPage();
+        return RedirectWithFilters();
     }
 
     public async Task<IActionResult> OnGetAvailableStockAsync(string? search, string? yard = null)
     {
         var persona = _personaService.CurrentPersona;
+        if (!string.IsNullOrWhiteSpace(yard) &&
+            !string.Equals(yard, "all", StringComparison.OrdinalIgnoreCase) &&
+            !_personaService.CanAccessYard(yard))
+        {
+            return Forbid();
+        }
+
         string? effectiveYard = persona.IsDevAdmin ? yard : persona.AssignedYard;
         var items = await _shippingService.GetAvailableShiplooseStockAsync(search, effectiveYard);
         return new JsonResult(items);
@@ -610,6 +769,16 @@ public class ShippingModel : PageModel
             return NotFound(new { success = false, message = "BOL not found" });
         }
 
+        if (!_personaService.CanAccessYard(bol.OriginYard))
+        {
+            return Forbid();
+        }
+
+        if (bol.InventoryDeducted || string.Equals(bol.Status, "Signed & Dispatched", StringComparison.OrdinalIgnoreCase))
+        {
+            return BadRequest(new { success = false, message = $"BOL {bol.BolNumber} is Signed & Dispatched and line items are locked." });
+        }
+
         try
         {
             var items = JsonSerializer.Deserialize<List<BolLineItem>>(lineItemsJson, new JsonSerializerOptions
@@ -617,7 +786,12 @@ public class ShippingModel : PageModel
                 PropertyNameCaseInsensitive = true
             }) ?? new List<BolLineItem>();
 
-            await _shippingService.UpdateBolLineItemsAsync(bol, items);
+            var (ok, errorMsg) = await _shippingService.TryUpdateBolLineItemsAsync(bol, items);
+            if (!ok)
+            {
+                return BadRequest(new { success = false, message = errorMsg ?? "Validation failed." });
+            }
+
             return new JsonResult(new
             {
                 success = true,
