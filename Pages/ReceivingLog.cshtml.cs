@@ -13,11 +13,40 @@ public class ReceivingLogModel : PageModel
 {
     private readonly AppDbContext _context;
     private readonly IWebHostEnvironment _env;
+    private readonly IUserPersonaService _personaService;
 
-    public ReceivingLogModel(AppDbContext context, IWebHostEnvironment env)
+    public ReceivingLogModel(AppDbContext context, IWebHostEnvironment env, IUserPersonaService? personaService = null)
     {
         _context = context;
         _env = env;
+        _personaService = personaService ?? new UserPersonaService();
+    }
+
+    public UserPersona CurrentPersona => _personaService.CurrentPersona;
+    public bool IsDevAdmin => _personaService.CurrentPersona.IsDevAdmin;
+    public IReadOnlyList<string> YardOptions => _personaService.Yards;
+
+    [BindProperty(SupportsGet = true)]
+    public string? YardFilter { get; set; }
+
+    private static string ResolveYardName(string? yardName) =>
+        string.IsNullOrWhiteSpace(yardName) ? "Shep North" : yardName.Trim();
+
+    private bool MatchesActiveYardFilter(string? yardName)
+    {
+        if (!_personaService.CanAccessYard(yardName))
+        {
+            return false;
+        }
+
+        if (IsDevAdmin &&
+            !string.IsNullOrWhiteSpace(YardFilter) &&
+            !string.Equals(YardFilter, "all", StringComparison.OrdinalIgnoreCase))
+        {
+            return string.Equals(ResolveYardName(yardName), YardFilter.Trim(), StringComparison.OrdinalIgnoreCase);
+        }
+
+        return true;
     }
 
     // View & Filter Parameters
@@ -137,18 +166,22 @@ public class ReceivingLogModel : PageModel
     public async Task OnGetAsync()
     {
         // 1. Load Admin Check-In Verification Queue (entries that need Materials Admin PO/Job approval)
-        AdminPendingShipments = await _context.ReceivingLogs
+        AdminPendingShipments = (await _context.ReceivingLogs
             .Where(r => !r.IsAdminVerified)
             .OrderByDescending(r => r.ArrivalDateTime)
-            .ToListAsync();
+            .ToListAsync())
+            .Where(r => MatchesActiveYardFilter(r.YardName))
+            .ToList();
 
         TotalAdminPendingCount = AdminPendingShipments.Count;
 
         // 2. Load Admin Inspection Review Queue (inspected shipments awaiting admin audit)
-        AdminInspectionApprovalQueue = await _context.ReceivingLogs
+        AdminInspectionApprovalQueue = (await _context.ReceivingLogs
             .Where(r => r.Status == "Pending Admin Approval")
             .OrderByDescending(r => r.ReceiveEndTime ?? r.ArrivalDateTime)
-            .ToListAsync();
+            .ToListAsync())
+            .Where(r => MatchesActiveYardFilter(r.YardName))
+            .ToList();
 
         TotalAdminInspectionCount = AdminInspectionApprovalQueue.Count;
 
@@ -167,7 +200,9 @@ public class ReceivingLogModel : PageModel
             query = query.Where(r => r.Status == "Complete" || r.Status == "Approved - Pending QA");
         }
 
-        var allVerified = await query.ToListAsync();
+        var allVerified = (await query.ToListAsync())
+            .Where(r => MatchesActiveYardFilter(r.YardName))
+            .ToList();
 
         TotalLandedCount = allVerified.Count;
         TotalInInspectionCount = allVerified.Count(r => r.Status == "In Inspection" || r.Status == "Inspecting");
@@ -196,11 +231,12 @@ public class ReceivingLogModel : PageModel
             .OrderBy(s => s)
             .ToList();
 
-        // Distinct jobs from Receiving Log entries for Admin Verification & Approval Modal
-        var rawJobs = await _context.ReceivingLogs
+        // Distinct jobs from yard-accessible Receiving Log entries for Admin Verification & Approval Modal
+        var rawJobs = (await _context.ReceivingLogs
             .Where(r => !string.IsNullOrWhiteSpace(r.JobNumber))
-            .Select(r => new { Job = r.JobNumber!.Trim(), r.ClientName })
-            .ToListAsync();
+            .Select(r => new { Job = r.JobNumber!.Trim(), r.ClientName, r.YardName })
+            .ToListAsync())
+            .Where(r => MatchesActiveYardFilter(r.YardName));
 
         AvailableJobs = rawJobs
             .GroupBy(r => r.Job, StringComparer.OrdinalIgnoreCase)
@@ -446,9 +482,12 @@ public class ReceivingLogModel : PageModel
 
         await _context.SaveChangesAsync();
 
-        TempData["SuccessMessage"] = $"Shipment {entry.JpKey} (PO {entry.PoNumber} - {entry.VendorName}) verified and approved into Receiving Queue at {entry.StagingLocation}.";
+        if (TempData != null)
+        {
+            TempData["SuccessMessage"] = $"Shipment {entry.JpKey} (PO {entry.PoNumber} - {entry.VendorName}) verified and approved into Receiving Queue at {entry.StagingLocation}.";
+        }
 
-        return RedirectToPage(new { GroupBy, StagingFilter, LoadTypeFilter, EntryStatusFilter, StatusFilter, SearchTerm });
+        return RedirectToPage(new { GroupBy, StagingFilter, LoadTypeFilter, EntryStatusFilter, StatusFilter, SearchTerm, YardFilter });
     }
 
     public async Task<IActionResult> OnPostStartInspectionAsync(int entryId, string receiverName)
@@ -461,9 +500,12 @@ public class ReceivingLogModel : PageModel
 
         await _context.SaveChangesAsync();
 
-        TempData["SuccessMessage"] = $"Physical receiving started for {entry.JpKey} by {entry.ReceiverName}.";
+        if (TempData != null)
+        {
+            TempData["SuccessMessage"] = $"Physical receiving started for {entry.JpKey} by {entry.ReceiverName}.";
+        }
 
-        return RedirectToPage(new { GroupBy, StagingFilter, LoadTypeFilter, EntryStatusFilter, StatusFilter, SearchTerm });
+        return RedirectToPage(new { GroupBy, StagingFilter, LoadTypeFilter, EntryStatusFilter, StatusFilter, SearchTerm, YardFilter });
     }
 
     public async Task<IActionResult> OnPostUpdateStagingAsync(int entryId, string newStagingLocation)
@@ -474,9 +516,12 @@ public class ReceivingLogModel : PageModel
         entry.StagingLocation = newStagingLocation;
         await _context.SaveChangesAsync();
 
-        TempData["SuccessMessage"] = $"Shipment {entry.JpKey} relocated to {newStagingLocation}.";
+        if (TempData != null)
+        {
+            TempData["SuccessMessage"] = $"Shipment {entry.JpKey} relocated to {newStagingLocation}.";
+        }
 
-        return RedirectToPage(new { GroupBy, StagingFilter, LoadTypeFilter, EntryStatusFilter, StatusFilter, SearchTerm });
+        return RedirectToPage(new { GroupBy, StagingFilter, LoadTypeFilter, EntryStatusFilter, StatusFilter, SearchTerm, YardFilter });
     }
 
     // -------------------------------------------------------------
@@ -576,10 +621,15 @@ public class ReceivingLogModel : PageModel
             }).ToList();
         }
 
-        // 2. Load Autocomplete Suggestions from Job 251078 Inventory
+        // 2. Load Autocomplete Suggestions from Job 251078 Inventory (yard-scoped bin locations)
+        var entryYard = ResolveYardName(entry.YardName);
         var materials = await _context.Materials
             .Where(m => m.JobNumber == "251078" || string.IsNullOrEmpty(m.JobNumber) || m.JobNumber == entry.JobNumber)
             .ToListAsync();
+
+        var yardMaterials = materials
+            .Where(m => string.Equals(ResolveYardName(m.YardName), entryYard, StringComparison.OrdinalIgnoreCase))
+            .ToList();
 
         var heatNumbers = materials
             .Select(m => m.HeatNumber)
@@ -599,7 +649,7 @@ public class ReceivingLogModel : PageModel
             .OrderBy(s => s)
             .ToList();
 
-        var binLocations = materials
+        var binLocations = yardMaterials
             .Select(m => m.BinLocation)
             .Where(b => !string.IsNullOrWhiteSpace(b))
             .Select(b => b.Trim())
@@ -607,14 +657,14 @@ public class ReceivingLogModel : PageModel
             .OrderBy(b => b)
             .ToList();
 
-        var standardYardLocations = new[] { "4 D 2 2", "4D22", "Walkway", "Bay 1", "Bay 2", "Yard Row A", "Yard Row B", "Quarantine" };
+        var standardYardLocations = new[] { "Walkway", "Pipeyard", "1A11", "Quarantine", "Bay 1", "Bay 2" };
         foreach (var def in standardYardLocations)
         {
             if (!binLocations.Contains(def, StringComparer.OrdinalIgnoreCase))
                 binLocations.Add(def);
         }
 
-        // Lookup dictionary mapping BOM ID / Description to previously logged HT#, Serial#, Bin
+        // Lookup dictionary mapping BOM ID / Description to previously logged HT#, Serial#, Bin (bins yard-scoped)
         var catalog = materials
             .GroupBy(m => (m.BomId ?? "").Trim().ToLowerInvariant())
             .Where(g => !string.IsNullOrEmpty(g.Key))
@@ -624,7 +674,11 @@ public class ReceivingLogModel : PageModel
                 {
                     heatNumbers = g.Select(x => x.HeatNumber).Where(x => !string.IsNullOrWhiteSpace(x)).Distinct().ToList(),
                     serialNumbers = g.Select(x => x.SerialNumber).Where(x => !string.IsNullOrWhiteSpace(x)).Distinct().ToList(),
-                    binLocations = g.Select(x => x.BinLocation).Where(x => !string.IsNullOrWhiteSpace(x)).Distinct().ToList()
+                    binLocations = g.Where(x => string.Equals(ResolveYardName(x.YardName), entryYard, StringComparison.OrdinalIgnoreCase))
+                                    .Select(x => x.BinLocation)
+                                    .Where(x => !string.IsNullOrWhiteSpace(x))
+                                    .Distinct()
+                                    .ToList()
                 }
             );
 
@@ -640,6 +694,8 @@ public class ReceivingLogModel : PageModel
             packageSummary = entry.PackageSummary,
             stagingLocation = entry.StagingLocation,
             loadType = entry.LoadType,
+            yardName = entryYard,
+            originYard = entry.OriginYard,
             arrivalDateTime = entry.ArrivalDateTime.ToString("MMM d, yyyy h:mm tt"),
             receiveStartTime = entry.ReceiveStartTime?.ToString("MMM d, yyyy h:mm tt") ?? DateTime.Now.ToString("MMM d, yyyy h:mm tt"),
             receiveEndTime = entry.ReceiveEndTime?.ToString("MMM d, yyyy h:mm tt") ?? "",
@@ -730,6 +786,8 @@ public class ReceivingLogModel : PageModel
                 var existingErr = existingErrors
                     .FirstOrDefault(e => string.Equals(e.AffectedLineNumber?.Trim(), lineNum, StringComparison.OrdinalIgnoreCase));
 
+                var entryYard = ResolveYardName(entry.YardName);
+
                 if (existingErr == null)
                 {
                     _context.InspectionErrors.Add(new InspectionError
@@ -760,7 +818,10 @@ public class ReceivingLogModel : PageModel
                         CreatedAt = DateTime.Now,
                         BallInCourt = "Materials / QA Admin",
                         ItemDescription = l.ItemDescription,
-                        HeatNumber = l.HeatNumber
+                        HeatNumber = l.HeatNumber,
+                        YardName = entryYard,
+                        OriginYard = entry.OriginYard,
+                        SourceBolId = entry.SourceBolId
                     });
                 }
                 else
@@ -783,6 +844,9 @@ public class ReceivingLogModel : PageModel
                     existingErr.QuantityReceived = l.QuantityReceivedThisShipment;
                     existingErr.ItemDescription = l.ItemDescription;
                     existingErr.HeatNumber = l.HeatNumber;
+                    existingErr.YardName = entryYard;
+                    existingErr.OriginYard = entry.OriginYard;
+                    existingErr.SourceBolId = entry.SourceBolId;
                 }
             }
         }
@@ -881,12 +945,12 @@ public class ReceivingLogModel : PageModel
                 var dtoList = JsonSerializer.Deserialize<List<InspectionLineDto>>(entry.InspectionDraftJson, new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
                 if (dtoList != null)
                 {
-                    lines = dtoList.Select(d => new InspectionLineItem
+                    lines = dtoList.Select((d, idx) => new InspectionLineItem
                     {
                         ReceivingLogEntryId = entryId,
                         JpKey = entry.JpKey,
                         PoNumber = entry.PoNumber,
-                        PoLineNumber = d.PoLineNumber ?? "",
+                        PoLineNumber = !string.IsNullOrWhiteSpace(d.PoLineNumber) ? d.PoLineNumber.Trim() : (idx + 1).ToString("0.00"),
                         BomId = d.BomId,
                         ItemDescription = d.ItemDescription,
                         QuantityOrdered = d.QuantityOrdered,
@@ -906,13 +970,19 @@ public class ReceivingLogModel : PageModel
             catch { }
         }
 
+        var entryYard = ResolveYardName(entry.YardName);
+        bool isInterYardTransfer = entry.SourceBolId.HasValue;
+
         var existingErrors = await _context.InspectionErrors
             .Where(e => e.ReceivingLogEntryId == entryId)
             .ToListAsync();
 
-        var existingQuarantineMaterials = await _context.Materials
-            .Where(m => m.TransactionType == "Quarantine" && m.LinkedErrorId != null)
-            .ToListAsync();
+        var errorIds = existingErrors.Select(e => e.Id).ToHashSet();
+        var existingQuarantineMaterials = errorIds.Count > 0
+            ? await _context.Materials
+                .Where(m => m.TransactionType == "Quarantine" && m.LinkedErrorId != null && errorIds.Contains(m.LinkedErrorId.Value))
+                .ToListAsync()
+            : new List<MaterialItem>();
 
         var quarantineMaterialsToLink = new List<(MaterialItem Mat, InspectionError Err)>();
 
@@ -921,27 +991,15 @@ public class ReceivingLogModel : PageModel
         {
             if (!line.HasError)
             {
-                _context.Materials.Add(new MaterialItem
-                {
-                    JobNumber = !string.IsNullOrWhiteSpace(entry.JobNumber) ? entry.JobNumber : "251078",
-                    PoNumber = entry.PoNumber,
-                    ReceiverId = !string.IsNullOrWhiteSpace(entry.RecId) ? entry.RecId : $"REC-{entry.Id:D4}",
-                    VendorName = entry.VendorName,
-                    Description = line.ItemDescription,
-                    BomId = line.BomId,
-                    QuantityShipped = line.QuantityOrdered,
-                    QuantityReceived = line.QuantityReceivedThisShipment,
-                    Unit = string.IsNullOrWhiteSpace(line.UnitOfMeasure) ? "EA" : line.UnitOfMeasure,
-                    HeatNumber = line.HeatNumber ?? "",
-                    SerialNumber = line.SerialNumber ?? "",
-                    BinLocation = line.StorageLocation ?? "",
-                    ReceivedBy = entry.ReceiverName ?? "Receiver",
-                    ReceivedDate = DateTime.Now,
-                    Status = "Received - Pending QA",
-                    TransactionType = "Rec",
-                    FormNumber = entry.PackingSlipNumber,
-                    Category = entry.LoadType
-                });
+                var cleanTransactionType = isInterYardTransfer ? "Transfer In" : "Rec";
+                var cleanStatus = isInterYardTransfer ? "Received" : "Received - Pending QA";
+                _context.Materials.Add(CreateMaterialItemForLine(
+                    entry,
+                    line,
+                    entryYard,
+                    cleanTransactionType,
+                    cleanStatus,
+                    line.StorageLocation ?? ""));
                 addedCount++;
             }
             else
@@ -952,40 +1010,32 @@ public class ReceivingLogModel : PageModel
                 bool alreadyQuarantined = false;
                 if (err != null)
                 {
-                    if (err.IsQuarantinedInInventory || err.QuarantineMaterialItemId.HasValue)
-                    {
-                        alreadyQuarantined = true;
-                    }
-                    else if (existingQuarantineMaterials.Any(m => m.LinkedErrorId == err.Id))
+                    if (err.IsQuarantinedInInventory || err.QuarantineMaterialItemId.HasValue || existingQuarantineMaterials.Any(m => m.LinkedErrorId == err.Id))
                     {
                         alreadyQuarantined = true;
                     }
                 }
+                else
+                {
+                    var receiverId = !string.IsNullOrWhiteSpace(entry.RecId) ? entry.RecId : $"REC-{entry.Id:D4}";
+                    alreadyQuarantined = await _context.Materials.AnyAsync(m =>
+                        m.TransactionType == "Quarantine" &&
+                        m.YardName == entryYard &&
+                        m.ReceiverId == receiverId &&
+                        m.PoNumber == entry.PoNumber &&
+                        m.Description == line.ItemDescription);
+                }
 
                 if (!alreadyQuarantined)
                 {
-                    var quarantineMat = new MaterialItem
-                    {
-                        JobNumber = !string.IsNullOrWhiteSpace(entry.JobNumber) ? entry.JobNumber : "251078",
-                        PoNumber = entry.PoNumber,
-                        ReceiverId = !string.IsNullOrWhiteSpace(entry.RecId) ? entry.RecId : $"REC-{entry.Id:D4}",
-                        VendorName = entry.VendorName,
-                        Description = line.ItemDescription,
-                        BomId = line.BomId,
-                        QuantityShipped = line.QuantityOrdered,
-                        QuantityReceived = line.QuantityReceivedThisShipment,
-                        Unit = string.IsNullOrWhiteSpace(line.UnitOfMeasure) ? "EA" : line.UnitOfMeasure,
-                        HeatNumber = line.HeatNumber ?? "",
-                        SerialNumber = line.SerialNumber ?? "",
-                        BinLocation = "Quarantine",
-                        ReceivedBy = entry.ReceiverName ?? "Receiver",
-                        ReceivedDate = DateTime.Now,
-                        Status = "Quarantine",
-                        TransactionType = "Quarantine",
-                        FormNumber = entry.PackingSlipNumber,
-                        Category = entry.LoadType,
-                        LinkedErrorId = err?.Id
-                    };
+                    var quarantineMat = CreateMaterialItemForLine(
+                        entry,
+                        line,
+                        entryYard,
+                        "Quarantine",
+                        "Quarantine",
+                        "Quarantine",
+                        err?.Id);
 
                     _context.Materials.Add(quarantineMat);
                     addedCount++;
@@ -1000,6 +1050,25 @@ public class ReceivingLogModel : PageModel
 
             line.QuantityPreviouslyReceived += line.QuantityReceivedThisShipment;
             line.QuantityDue = Math.Max(0, line.QuantityOrdered - line.QuantityPreviouslyReceived);
+        }
+
+        if (isInterYardTransfer)
+        {
+            var outboundRows = await _context.Materials
+                .Where(m => m.LinkedBolId == entry.SourceBolId!.Value &&
+                            m.TransactionType == "Outbound" &&
+                            !m.IsOutboundCleared)
+                .ToListAsync();
+
+            var receiptNote = $"Received at {entryYard} on {DateTime.Now:yyyy-MM-dd}";
+            foreach (var outMat in outboundRows)
+            {
+                outMat.IsOutboundCleared = true;
+                outMat.Status = $"Delivered to {entryYard}";
+                outMat.Notes = string.IsNullOrWhiteSpace(outMat.Notes)
+                    ? receiptNote
+                    : $"{outMat.Notes} | {receiptNote}";
+            }
         }
 
         if (entry.ExpectedOrderId.HasValue)
@@ -1046,10 +1115,46 @@ public class ReceivingLogModel : PageModel
 
         if (TempData != null)
         {
-            TempData["SuccessMessage"] = $"Shipment {entry.JpKey} (PO {entry.PoNumber} - {entry.VendorName}) approved by Materials Admin! {addedCount} line items posted to Job 251078 Materials Inventory.";
+            TempData["SuccessMessage"] = $"Shipment {entry.JpKey} (PO {entry.PoNumber} - {entry.VendorName}) approved by Materials Admin! {addedCount} line items posted to {entryYard} Materials Inventory.";
         }
 
-        return RedirectToPage(new { GroupBy, StagingFilter, LoadTypeFilter, EntryStatusFilter, StatusFilter, SearchTerm });
+        return RedirectToPage(new { GroupBy, StagingFilter, LoadTypeFilter, EntryStatusFilter, StatusFilter, SearchTerm, YardFilter });
+    }
+
+    private static MaterialItem CreateMaterialItemForLine(
+        ReceivingLogEntry entry,
+        InspectionLineItem line,
+        string entryYard,
+        string transactionType,
+        string status,
+        string binLocation,
+        int? linkedErrorId = null)
+    {
+        return new MaterialItem
+        {
+            JobNumber = !string.IsNullOrWhiteSpace(entry.JobNumber) ? entry.JobNumber : "251078",
+            PoNumber = entry.PoNumber,
+            ReceiverId = !string.IsNullOrWhiteSpace(entry.RecId) ? entry.RecId : $"REC-{entry.Id:D4}",
+            VendorName = entry.VendorName,
+            Description = line.ItemDescription,
+            BomId = line.BomId,
+            QuantityShipped = line.QuantityOrdered,
+            QuantityReceived = line.QuantityReceivedThisShipment,
+            Unit = string.IsNullOrWhiteSpace(line.UnitOfMeasure) ? "EA" : line.UnitOfMeasure,
+            HeatNumber = line.HeatNumber ?? "",
+            SerialNumber = line.SerialNumber ?? "",
+            BinLocation = binLocation,
+            ReceivedBy = entry.ReceiverName ?? "Receiver",
+            ReceivedDate = DateTime.Now,
+            Status = status,
+            TransactionType = transactionType,
+            FormNumber = entry.PackingSlipNumber,
+            Category = entry.LoadType,
+            LinkedErrorId = linkedErrorId,
+            LinkedBolId = entry.SourceBolId,
+            YardName = entryYard,
+            OriginYard = entry.OriginYard
+        };
     }
 
     public async Task<IActionResult> OnPostReturnInspectionAsync(int entryId, string returnReason)
@@ -1081,7 +1186,10 @@ public class ReceivingLogModel : PageModel
             Status = "Open",
             IsResolved = false,
             CreatedAt = DateTime.Now,
-            BallInCourt = "Materials / QA Admin"
+            BallInCourt = "Materials / QA Admin",
+            YardName = ResolveYardName(entry.YardName),
+            OriginYard = entry.OriginYard,
+            SourceBolId = entry.SourceBolId
         });
 
         await _context.SaveChangesAsync();
@@ -1091,6 +1199,6 @@ public class ReceivingLogModel : PageModel
             TempData["SuccessMessage"] = $"Shipment {entry.JpKey} returned to inspector ({entry.ReceiverName}) for revision: {returnReason}";
         }
 
-        return RedirectToPage(new { GroupBy, StagingFilter, LoadTypeFilter, EntryStatusFilter, StatusFilter, SearchTerm });
+        return RedirectToPage(new { GroupBy, StagingFilter, LoadTypeFilter, EntryStatusFilter, StatusFilter, SearchTerm, YardFilter });
     }
 }

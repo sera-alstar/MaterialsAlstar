@@ -37,6 +37,9 @@
             <span class="badge bg-success-subtle text-success border border-success-subtle px-2 py-1 small">
                 <i class="bi bi-geo-alt-fill me-1"></i> Physical Yard Check-In Queue
             </span>
+            <span class="badge bg-dark-subtle text-dark border px-2 py-1 small">
+                <i class="bi bi-building me-1"></i> @(Model.IsDevAdmin ? (string.IsNullOrWhiteSpace(Model.YardFilter) || Model.YardFilter == "all" ? "All Yards (Dev Admin)" : Model.YardFilter) : Model.CurrentPersona.AssignedYard)
+            </span>
             @if (Model.TotalAdminInspectionCount > 0)
             {
                 <span class="badge bg-primary text-white border px-2 py-1 small">
@@ -342,6 +345,17 @@
                        placeholder="Search JP Key, Job#, PO#, Vendor, BOL..." />
             </div>
 
+            @if (Model.IsDevAdmin)
+            {
+                <select name="YardFilter" class="form-select form-select-sm" style="width: 155px;" onchange="this.form.submit()">
+                    <option value="all" selected="@(string.IsNullOrWhiteSpace(Model.YardFilter) || Model.YardFilter == "all")">All Yards (@Model.YardOptions.Count)</option>
+                    @foreach (var y in Model.YardOptions)
+                    {
+                        <option value="@y" selected="@(Model.YardFilter == y)">@y</option>
+                    }
+                </select>
+            }
+
             <!-- Staging Location Filter Dropdown -->
             <select name="StagingFilter" class="form-select form-select-sm" style="width: 170px;" onchange="this.form.submit()">
                 <option value="">All Locations (@Model.StagingLocationOptions.Count)</option>
@@ -380,7 +394,7 @@
                 <i class="bi bi-funnel"></i> Apply
             </button>
 
-            @if (!string.IsNullOrEmpty(Model.SearchTerm) || !string.IsNullOrEmpty(Model.StagingFilter) || !string.IsNullOrEmpty(Model.LoadTypeFilter) || !string.IsNullOrEmpty(Model.EntryStatusFilter))
+            @if (!string.IsNullOrEmpty(Model.SearchTerm) || !string.IsNullOrEmpty(Model.StagingFilter) || !string.IsNullOrEmpty(Model.LoadTypeFilter) || !string.IsNullOrEmpty(Model.EntryStatusFilter) || (!string.IsNullOrEmpty(Model.YardFilter) && Model.YardFilter != "all"))
             {
                 <a asp-page="/ReceivingLog" class="text-decoration-none text-danger small ms-1">
                     <i class="bi bi-x-circle"></i> Clear
@@ -514,6 +528,18 @@
                                 <!-- JP Key -->
                                 <td>
                                     <span class="badge bg-dark font-monospace fw-bold fs-6">@item.JpKey</span>
+                                    <div class="mt-1">
+                                        @if (item.SourceBolId.HasValue && !string.IsNullOrWhiteSpace(item.OriginYard))
+                                        {
+                                            <span class="badge bg-info-subtle text-info-emphasis border border-info-subtle" style="font-size: 10px;">
+                                                <i class="bi bi-arrow-left-right me-1"></i>@item.OriginYard &rarr; @item.YardName
+                                            </span>
+                                        }
+                                        else
+                                        {
+                                            <span class="badge bg-light text-secondary border" style="font-size: 10px;">@item.YardName</span>
+                                        }
+                                    </div>
                                     @if (!string.IsNullOrEmpty(item.ClientName))
                                     {
                                         <div class="text-muted" style="font-size: 11px;">@item.ClientName</div>
