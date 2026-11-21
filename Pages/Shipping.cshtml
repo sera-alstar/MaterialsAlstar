@@ -2,6 +2,7 @@
 @model MaterialsAlstar.Pages.ShippingModel
 @{
     ViewData["Title"] = "Shipping - Bills of Lading";
+    string activeYardDisplay = Model.IsDevAdmin ? "All Yards (Dev Admin)" : (Model.CurrentPersona.AssignedYard ?? "Shep North");
 }
 
 <link rel="stylesheet" href="~/css/shipping-log.css" asp-append-version="true" />
@@ -49,6 +50,9 @@
                 <i class="bi bi-truck text-primary me-2"></i>Shipping &mdash; Outgoing Shipments &amp; BOLs
                 <span class="hs-count-badge" id="bolCountBadge">@Model.BillsOfLading.Count BOLs</span>
             </h1>
+            <span class="badge bg-dark-subtle text-dark border px-2 py-1 small">
+                <i class="bi bi-geo-alt-fill text-primary me-1"></i>@activeYardDisplay
+            </span>
             <span class="badge bg-primary-subtle text-primary border border-primary-subtle px-2 py-1 small font-monospace">
                 Next BOL: <strong>@Model.NextBolNumber</strong>
             </span>
@@ -70,25 +74,25 @@
     <div class="d-flex align-items-center justify-content-between flex-wrap gap-2 pb-2 border-bottom">
         <ul class="nav nav-pills nav-pills-bol gap-2">
             <li class="nav-item">
-                <a asp-page="/Shipping" asp-route-StatusFilter="all" asp-route-TypeFilter="@Model.TypeFilter" asp-route-JobFilter="@Model.JobFilter" asp-route-SearchTerm="@Model.SearchTerm"
+                <a asp-page="/Shipping" asp-route-StatusFilter="all" asp-route-TypeFilter="@Model.TypeFilter" asp-route-JobFilter="@Model.JobFilter" asp-route-YardFilter="@Model.YardFilter" asp-route-SearchTerm="@Model.SearchTerm"
                    class="nav-link @(Model.StatusFilter == "all" ? "active" : "")">
                     All Shipments <span class="badge rounded-pill bg-light text-dark ms-1">@Model.TotalBolsCount</span>
                 </a>
             </li>
             <li class="nav-item">
-                <a asp-page="/Shipping" asp-route-StatusFilter="Draft" asp-route-TypeFilter="@Model.TypeFilter" asp-route-JobFilter="@Model.JobFilter" asp-route-SearchTerm="@Model.SearchTerm"
+                <a asp-page="/Shipping" asp-route-StatusFilter="Draft" asp-route-TypeFilter="@Model.TypeFilter" asp-route-JobFilter="@Model.JobFilter" asp-route-YardFilter="@Model.YardFilter" asp-route-SearchTerm="@Model.SearchTerm"
                    class="nav-link @(Model.StatusFilter == "Draft" ? "active" : "")">
                     <i class="bi bi-pencil me-1"></i>Draft <span class="badge rounded-pill bg-warning-subtle text-dark ms-1">@Model.DraftCount</span>
                 </a>
             </li>
             <li class="nav-item">
-                <a asp-page="/Shipping" asp-route-StatusFilter="Ready for Driver" asp-route-TypeFilter="@Model.TypeFilter" asp-route-JobFilter="@Model.JobFilter" asp-route-SearchTerm="@Model.SearchTerm"
+                <a asp-page="/Shipping" asp-route-StatusFilter="Ready for Driver" asp-route-TypeFilter="@Model.TypeFilter" asp-route-JobFilter="@Model.JobFilter" asp-route-YardFilter="@Model.YardFilter" asp-route-SearchTerm="@Model.SearchTerm"
                    class="nav-link @(Model.StatusFilter == "Ready for Driver" ? "active" : "")">
                     <i class="bi bi-clock-history me-1"></i>Ready for Driver <span class="badge rounded-pill bg-primary-subtle text-primary ms-1">@Model.ReadyForDriverCount</span>
                 </a>
             </li>
             <li class="nav-item">
-                <a asp-page="/Shipping" asp-route-StatusFilter="Signed & Dispatched" asp-route-TypeFilter="@Model.TypeFilter" asp-route-JobFilter="@Model.JobFilter" asp-route-SearchTerm="@Model.SearchTerm"
+                <a asp-page="/Shipping" asp-route-StatusFilter="Signed & Dispatched" asp-route-TypeFilter="@Model.TypeFilter" asp-route-JobFilter="@Model.JobFilter" asp-route-YardFilter="@Model.YardFilter" asp-route-SearchTerm="@Model.SearchTerm"
                    class="nav-link @(Model.StatusFilter == "Signed & Dispatched" ? "active" : "")">
                     <i class="bi bi-check-circle me-1"></i>Signed &amp; Dispatched <span class="badge rounded-pill bg-success-subtle text-success ms-1">@Model.DispatchedCount</span>
                 </a>
@@ -96,7 +100,13 @@
         </ul>
 
         <div class="text-muted small">
-            <span>Inventory Deduction: <strong class="text-dark">Automatic upon Dispatch</strong></span>
+            @if (Model.IncomingTransferCount > 0)
+            {
+                <span class="badge bg-info-subtle text-info-emphasis border border-info-subtle me-2">
+                    <i class="bi bi-box-arrow-in-down me-1"></i>@Model.IncomingTransferCount Incoming Yard Transfer(s)
+                </span>
+            }
+            <span>Closed Loop: <strong class="text-dark">Staged &rarr; Driver Sign &rarr; Outbound / Shipped</strong></span>
         </div>
     </div>
 </div>
@@ -106,7 +116,7 @@
     <div class="row g-3">
         <!-- Total Bills of Lading -->
         <div class="col-12 col-sm-6 col-lg-3">
-            <a asp-page="/Shipping" asp-route-StatusFilter="all" class="text-decoration-none d-block h-100">
+            <a asp-page="/Shipping" asp-route-StatusFilter="all" asp-route-YardFilter="@Model.YardFilter" class="text-decoration-none d-block h-100">
                 <div class="card border-0 shadow-sm rounded-3 p-3 bg-white h-100 border-start border-4 border-dark">
                     <div class="d-flex align-items-center justify-content-between mb-1">
                         <span class="text-muted small fw-semibold text-uppercase">Total Bills of Lading</span>
@@ -125,7 +135,7 @@
 
         <!-- Ready for Driver -->
         <div class="col-12 col-sm-6 col-lg-3">
-            <a asp-page="/Shipping" asp-route-StatusFilter="Ready for Driver" class="text-decoration-none d-block h-100">
+            <a asp-page="/Shipping" asp-route-StatusFilter="Ready for Driver" asp-route-YardFilter="@Model.YardFilter" class="text-decoration-none d-block h-100">
                 <div class="card border-0 shadow-sm rounded-3 p-3 bg-white h-100 border-start border-4 border-primary">
                     <div class="d-flex align-items-center justify-content-between mb-1">
                         <span class="text-muted small fw-semibold text-uppercase">Ready for Driver</span>
@@ -144,7 +154,7 @@
 
         <!-- Signed & Dispatched -->
         <div class="col-12 col-sm-6 col-lg-3">
-            <a asp-page="/Shipping" asp-route-StatusFilter="Signed & Dispatched" class="text-decoration-none d-block h-100">
+            <a asp-page="/Shipping" asp-route-StatusFilter="Signed & Dispatched" asp-route-YardFilter="@Model.YardFilter" class="text-decoration-none d-block h-100">
                 <div class="card border-0 shadow-sm rounded-3 p-3 bg-white h-100 border-start border-4 border-success">
                     <div class="d-flex align-items-center justify-content-between mb-1">
                         <span class="text-muted small fw-semibold text-uppercase">Signed &amp; Dispatched</span>
@@ -155,7 +165,7 @@
                         <span class="text-muted small">dispatched</span>
                     </div>
                     <div class="text-muted small mt-1">
-                        Inventory deducted from shop
+                        Outbound / Shipped synced
                     </div>
                 </div>
             </a>
@@ -193,7 +203,7 @@
                        name="SearchTerm"
                        id="bolSearchInput"
                        class="form-control form-control-sm ps-5 pe-4 rounded-pill"
-                       placeholder="Search BOL #, Job #, Priorities, Kitter, Carrier..."
+                       placeholder="Search BOL #, Job #, Yard, Control #, Priorities, Carrier..."
                        value="@Model.SearchTerm" />
                 @if (!string.IsNullOrEmpty(Model.SearchTerm))
                 {
@@ -207,10 +217,23 @@
 
         <!-- Right: Dropdown Filters -->
         <div class="d-flex align-items-center gap-2 flex-wrap">
-            <!-- Linked Job # Filter -->
+            @if (Model.IsDevAdmin)
+            {
+                <div class="d-flex align-items-center gap-1">
+                    <span class="text-muted small fw-semibold">Yard:</span>
+                    <select name="YardFilter" class="form-select form-select-sm" style="width: 145px;" onchange="this.form.submit()">
+                        <option value="all" selected="@(Model.YardFilter == "all")">All Yards</option>
+                        @foreach (var yard in Model.YardOptions)
+                        {
+                            <option value="@yard" selected="@(string.Equals(Model.YardFilter, yard, StringComparison.OrdinalIgnoreCase))">@yard</option>
+                        }
+                    </select>
+                </div>
+            }
+
             <div class="d-flex align-items-center gap-1">
                 <span class="text-muted small fw-semibold">Job #:</span>
-                <select name="JobFilter" class="form-select form-select-sm" style="width: 145px;" onchange="this.form.submit()">
+                <select name="JobFilter" class="form-select form-select-sm" style="width: 140px;" onchange="this.form.submit()">
                     <option value="all" selected="@(Model.JobFilter == "all")">All Jobs</option>
                     @foreach (var job in Model.JobOptions)
                     {
@@ -219,17 +242,16 @@
                 </select>
             </div>
 
-            <!-- Type Filter -->
             <div class="d-flex align-items-center gap-1">
                 <span class="text-muted small fw-semibold">Type:</span>
-                <select name="TypeFilter" class="form-select form-select-sm" style="width: 145px;" onchange="this.form.submit()">
+                <select name="TypeFilter" class="form-select form-select-sm" style="width: 135px;" onchange="this.form.submit()">
                     <option value="all" selected="@(Model.TypeFilter == "all")">All Types</option>
                     <option value="Shiploose" selected="@(string.Equals(Model.TypeFilter, "Shiploose", StringComparison.OrdinalIgnoreCase))">Shiploose</option>
                     <option value="Assembly" selected="@(string.Equals(Model.TypeFilter, "Assembly", StringComparison.OrdinalIgnoreCase))">Assembly</option>
                 </select>
             </div>
 
-            @if (!string.IsNullOrEmpty(Model.SearchTerm) || Model.TypeFilter != "all" || Model.JobFilter != "all" || Model.StatusFilter != "all")
+            @if (!string.IsNullOrEmpty(Model.SearchTerm) || Model.TypeFilter != "all" || Model.JobFilter != "all" || Model.StatusFilter != "all" || (Model.IsDevAdmin && Model.YardFilter != "all"))
             {
                 <a asp-page="/Shipping" class="btn btn-sm btn-link text-decoration-none text-muted ps-1">
                     <i class="bi bi-arrow-counterclockwise"></i> Reset
@@ -247,9 +269,9 @@
             <i class="bi bi-truck text-secondary display-4 mb-3 d-block"></i>
             <h5 class="fw-bold text-dark">No Bills of Lading found</h5>
             <p class="mb-3">
-                @if (!string.IsNullOrEmpty(Model.SearchTerm) || Model.TypeFilter != "all" || Model.JobFilter != "all" || Model.StatusFilter != "all")
+                @if (!string.IsNullOrEmpty(Model.SearchTerm) || Model.TypeFilter != "all" || Model.JobFilter != "all" || Model.StatusFilter != "all" || (Model.IsDevAdmin && Model.YardFilter != "all"))
                 {
-                    <span>No BOL records match your current search or filter criteria.</span>
+                    <span>No BOL records match your current search, yard, or filter criteria.</span>
                 }
                 else
                 {
@@ -267,20 +289,19 @@
             <table class="table hs-table table-hover align-middle mb-0" id="bolTable">
                 <thead class="table-light">
                     <tr>
-                        <th style="min-width: 130px;">Status</th>
+                        <th style="min-width: 135px;">Status</th>
                         <th style="min-width: 140px;">BOL Number</th>
+                        <th style="min-width: 175px;">Route / Destination</th>
                         <th style="min-width: 110px;">Job #</th>
-                        <th style="min-width: 140px;">Destination</th>
-                        <th style="min-width: 80px; text-align: center;">Batch</th>
-                        <th style="min-width: 140px;">Priorities</th>
+                        <th style="min-width: 140px;">Priorities / Ctrl</th>
                         <th style="min-width: 110px; text-align: center;">Type</th>
                         <th style="min-width: 110px;">Kitter</th>
-                        <th style="min-width: 85px; text-align: center;">Pallets</th>
-                        <th style="min-width: 85px; text-align: center;">Crates</th>
+                        <th style="min-width: 80px; text-align: center;">Pallets</th>
+                        <th style="min-width: 80px; text-align: center;">Crates</th>
                         <th style="min-width: 90px; text-align: center;">Items</th>
                         <th style="min-width: 120px;">Carrier / Driver</th>
                         <th style="min-width: 120px;">Date Created</th>
-                        <th style="min-width: 160px; text-align: center;">Actions</th>
+                        <th style="min-width: 165px; text-align: center;">Actions</th>
                     </tr>
                 </thead>
                 <tbody>
@@ -294,6 +315,11 @@
 
                         bool isDispatched = string.Equals(bol.Status, "Signed & Dispatched", StringComparison.OrdinalIgnoreCase);
                         bool isDraft = string.Equals(bol.Status, "Draft", StringComparison.OrdinalIgnoreCase);
+                        bool isIncomingToCurrentYard = bol.IsInterYardTransfer &&
+                            !Model.IsDevAdmin &&
+                            string.Equals(bol.DestinationYard, Model.CurrentPersona.AssignedYard, StringComparison.OrdinalIgnoreCase);
+
+                        var serializedItems = System.Text.Json.JsonSerializer.Serialize(bol.LineItems ?? new List<MaterialsAlstar.Models.BolLineItem>());
 
                         <tr>
                             <!-- 1. Status -->
@@ -321,15 +347,49 @@
                                     <span class="badge status-badge-ready px-2 py-1 fw-semibold">
                                         <i class="bi bi-clock-history me-1"></i>Ready for Driver
                                     </span>
+                                    @if (bol.InventoryStaged && !bol.InventoryDeducted)
+                                    {
+                                        <div class="mt-1 text-primary" style="font-size: 10px;">
+                                            <i class="bi bi-box-seam me-1"></i>Staged in Walkway
+                                        </div>
+                                    }
                                 }
                             </td>
 
                             <!-- 2. BOL Number -->
                             <td>
                                 <span class="badge bg-dark font-monospace fw-bold fs-6 px-2 py-1">@bol.BolNumber</span>
+                                <div class="text-muted mt-1" style="font-size: 11px;">Batch #@bol.BatchId</div>
                             </td>
 
-                            <!-- 3. Job # -->
+                            <!-- 3. Route / Yard / Destination -->
+                            <td>
+                                @if (bol.IsInterYardTransfer)
+                                {
+                                    if (isIncomingToCurrentYard)
+                                    {
+                                        <span class="badge bg-info-subtle text-info-emphasis border border-info-subtle mb-1">
+                                            <i class="bi bi-box-arrow-in-down me-1"></i>Incoming Transfer
+                                        </span>
+                                    }
+                                    else
+                                    {
+                                        <span class="badge bg-primary-subtle text-primary border border-primary-subtle mb-1">
+                                            <i class="bi bi-arrow-left-right me-1"></i>Inter-Yard Transfer
+                                        </span>
+                                    }
+                                    <div class="small fw-bold text-dark">
+                                        @bol.OriginYard <i class="bi bi-arrow-right mx-1 text-primary"></i> @bol.DestinationYard
+                                    </div>
+                                }
+                                else
+                                {
+                                    <span class="badge bg-light text-dark border mb-1">From: @bol.OriginYard</span>
+                                    <div class="small fw-semibold text-dark" style="white-space: pre-line; line-height: 1.25;">@bol.ShipTo</div>
+                                }
+                            </td>
+
+                            <!-- 4. Job # -->
                             <td>
                                 <div class="dropdown">
                                     <button class="btn btn-sm btn-outline-primary font-monospace fw-bold py-0 px-2 dropdown-toggle"
@@ -339,8 +399,8 @@
                                     <ul class="dropdown-menu shadow-sm small">
                                         <li class="dropdown-header fw-bold text-dark">Job @bol.JobNumber Links</li>
                                         <li>
-                                            <a class="dropdown-item" asp-page="/Index" asp-route-job="@bol.JobNumber">
-                                                <i class="bi bi-box-seam me-2 text-primary"></i>View in Materials &amp; QC
+                                            <a class="dropdown-item" asp-page="/InventoryLog" asp-route-SearchTerm="@bol.JobNumber">
+                                                <i class="bi bi-box-seam me-2 text-primary"></i>View in Inventory Log
                                             </a>
                                         </li>
                                         <li>
@@ -357,17 +417,7 @@
                                 </div>
                             </td>
 
-                            <!-- 4. Ship To / Destination -->
-                            <td>
-                                <div class="small fw-semibold text-dark" style="white-space: pre-line; line-height: 1.25;">@bol.ShipTo</div>
-                            </td>
-
-                            <!-- 5. Batch ID -->
-                            <td style="text-align: center;">
-                                <span class="badge bg-light text-dark border font-monospace px-2 py-1">#@bol.BatchId</span>
-                            </td>
-
-                            <!-- 6. Priorities -->
+                            <!-- 5. Priorities / Control # -->
                             <td>
                                 <div class="d-flex flex-wrap gap-1">
                                     @foreach (var token in priorityTokens)
@@ -378,9 +428,13 @@
                                         </span>
                                     }
                                 </div>
+                                @if (!string.IsNullOrWhiteSpace(bol.ControlNumber))
+                                {
+                                    <div class="text-muted font-monospace mt-1" style="font-size: 11px;">Ctrl: @bol.ControlNumber</div>
+                                }
                             </td>
 
-                            <!-- 7. Type -->
+                            <!-- 6. Type -->
                             <td style="text-align: center;">
                                 @if (string.Equals(bol.Type, "Assembly", StringComparison.OrdinalIgnoreCase))
                                 {
@@ -396,33 +450,38 @@
                                 }
                             </td>
 
-                            <!-- 8. Kitter -->
+                            <!-- 7. Kitter -->
                             <td>
                                 <div class="small fw-semibold text-dark">
                                     <i class="bi bi-person-check text-muted me-1"></i>@bol.Kitter
                                 </div>
                             </td>
 
-                            <!-- 9. Pallet Count -->
+                            <!-- 8. Pallet Count -->
                             <td style="text-align: center;">
                                 <span class="fw-bold font-monospace @(bol.PalletCount > 0 ? "text-dark" : "text-muted")">@bol.PalletCount</span>
                             </td>
 
-                            <!-- 10. Crate Count -->
+                            <!-- 9. Crate Count -->
                             <td style="text-align: center;">
                                 <span class="fw-bold font-monospace @(bol.CrateCount > 0 ? "text-dark" : "text-muted")">@bol.CrateCount</span>
                             </td>
 
-                            <!-- 11. Items Count -->
+                            <!-- 10. Items Count -->
                             <td style="text-align: center;">
-                                <button type="button" class="btn btn-sm btn-light border py-0 px-2 font-monospace"
-                                        onclick="openManifestItemsModal(@bol.Id, '@bol.BolNumber', '@bol.Type')"
+                                <button type="button"
+                                        class="btn btn-sm btn-light border py-0 px-2 font-monospace"
+                                        data-bol-id="@bol.Id"
+                                        data-bol-number="@bol.BolNumber"
+                                        data-bol-type="@bol.Type"
+                                        data-origin-yard="@bol.OriginYard"
+                                        onclick="openManifestItemsModal(this)"
                                         title="View or add line items for @bol.BolNumber">
                                     @(bol.LineItems?.Count ?? 0) items
                                 </button>
                             </td>
 
-                            <!-- 12. Carrier / Driver -->
+                            <!-- 11. Carrier / Driver -->
                             <td>
                                 @if (!string.IsNullOrEmpty(bol.CarrierName) || !string.IsNullOrEmpty(bol.DriverName))
                                 {
@@ -435,29 +494,39 @@
                                 }
                             </td>
 
-                            <!-- 13. Date Created -->
+                            <!-- 12. Date Created -->
                             <td>
                                 <div class="small text-dark fw-medium">@bol.DateCreated.ToString("MMM d, yyyy")</div>
                                 <div class="text-muted" style="font-size: 11px;">@bol.DateCreated.ToString("h:mm tt")</div>
                             </td>
 
-                            <!-- 14. Actions -->
+                            <!-- 13. Actions -->
                             <td style="text-align: center;">
                                 <div class="d-flex align-items-center justify-content-center gap-1 flex-wrap">
-                                    <!-- Sign & Dispatch button -->
                                     <button type="button"
                                             class="btn btn-sm @(isDispatched ? "btn-outline-success" : "btn-primary") fw-semibold text-nowrap"
-                                            onclick="openSignatureModal(@bol.Id, '@bol.BolNumber', '@(bol.CarrierName ?? "")', '@(bol.DriverName ?? "")', '@(bol.TruckNumber ?? "")', '@(bol.ShipperSignedBy ?? bol.Kitter ?? "")', '@(bol.DriverSignatureDataUrl ?? "")')"
+                                            data-bol-id="@bol.Id"
+                                            data-bol-number="@bol.BolNumber"
+                                            data-carrier="@(bol.CarrierName ?? "")"
+                                            data-driver="@(bol.DriverName ?? "")"
+                                            data-truck="@(bol.TruckNumber ?? "")"
+                                            data-shipper="@(bol.ShipperSignedBy ?? bol.Kitter ?? "")"
+                                            data-sig-url="@(bol.DriverSignatureDataUrl ?? "")"
+                                            data-is-interyard="@(bol.IsInterYardTransfer ? "true" : "false")"
+                                            data-route-label="@(bol.IsInterYardTransfer ? $"{bol.OriginYard} -> {bol.DestinationYard}" : $"{bol.OriginYard} -> {bol.ShipTo}")"
+                                            onclick="openSignatureModal(this)"
                                             title="@(isDispatched ? "View Driver Signature" : "Capture Driver Signature & Dispatch")">
                                         <i class="bi @(isDispatched ? "bi-pen-fill" : "bi-pen") me-1"></i>@(isDispatched ? "Signature" : "Sign & Dispatch")
                                     </button>
 
-                                    <!-- Edit button -->
                                     <button type="button"
                                             class="btn btn-sm btn-outline-secondary fw-semibold text-nowrap"
                                             data-bol-id="@bol.Id"
                                             data-bol-number="@bol.BolNumber"
                                             data-job-number="@bol.JobNumber"
+                                            data-origin-yard="@bol.OriginYard"
+                                            data-destination-yard="@(bol.DestinationYard ?? "")"
+                                            data-control-number="@(bol.ControlNumber ?? "")"
                                             data-ship-from="@bol.ShipFrom"
                                             data-ship-to="@bol.ShipTo"
                                             data-batch-id="@bol.BatchId"
@@ -474,12 +543,14 @@
                                         <i class="bi bi-pencil-square"></i>
                                     </button>
 
-                                    <!-- Print PDF button -->
                                     <button type="button"
                                             class="btn btn-sm btn-outline-dark fw-semibold text-nowrap"
                                             data-bol-id="@bol.Id"
                                             data-bol-number="@bol.BolNumber"
                                             data-job-number="@bol.JobNumber"
+                                            data-origin-yard="@bol.OriginYard"
+                                            data-destination-yard="@(bol.DestinationYard ?? "")"
+                                            data-control-number="@(bol.ControlNumber ?? "")"
                                             data-ship-from="@bol.ShipFrom"
                                             data-ship-to="@bol.ShipTo"
                                             data-batch-id="@bol.BatchId"
@@ -496,7 +567,7 @@
                                             data-driver-signed-at="@(bol.DriverSignedAt?.ToString("yyyy-MM-dd HH:mm") ?? "")"
                                             data-date-created="@bol.DateCreated.ToString("yyyy-MM-dd HH:mm")"
                                             data-notes="@(bol.Notes ?? "")"
-                                            data-items='@Html.Raw(System.Text.Json.JsonSerializer.Serialize(bol.LineItems ?? new List<MaterialsAlstar.Models.BolLineItem>()))'
+                                            data-items="@serializedItems"
                                             onclick="printBolPdf(this)"
                                             title="Print Bill of Lading @bol.BolNumber as PDF">
                                         <i class="bi bi-file-earmark-pdf-fill text-danger"></i>
@@ -532,7 +603,7 @@
                 <div class="modal-body p-4">
                     <div class="alert alert-info py-2 px-3 small d-flex align-items-center mb-3">
                         <i class="bi bi-info-circle-fill me-2 fs-5"></i>
-                        <div>Signing advances status to <strong>Signed &amp; Dispatched</strong> and deducts shop inventory.</div>
+                        <div id="sigDispatchHint">Signing advances status to <strong>Signed &amp; Dispatched</strong> and transitions staged inventory.</div>
                     </div>
 
                     <div class="row g-3">
@@ -553,7 +624,6 @@
                             <input type="text" name="shipperSignedBy" id="sigShipperName" class="form-control form-control-sm" required placeholder="Shipper / Kitter name" />
                         </div>
 
-                        <!-- Canvas Signature Pad -->
                         <div class="col-12">
                             <label class="form-label fw-bold small mb-1 d-flex justify-content-between align-items-center">
                                 <span>Driver Digital Signature (Draw with Touch / Mouse) <span class="text-danger">*</span></span>
@@ -606,11 +676,18 @@
             <div class="modal-body p-4">
                 <!-- Search & Add Item Section -->
                 <div class="card border-0 bg-light p-3 mb-3 rounded-3">
-                    <div class="row g-2 align-items-center">
-                        <div class="col-md-4">
-                            <label class="form-label small fw-bold mb-1">Search Shop Stock / Spools:</label>
+                    <div class="row g-2 align-items-end">
+                        <div class="col-md-2">
+                            <label class="form-label small fw-bold mb-1">Source:</label>
+                            <select id="itemSearchSource" class="form-select form-select-sm" onchange="searchStockForManifest()">
+                                <option value="stock">Yard Shop Stock</option>
+                                <option value="assembly">Assembly CSV Spools</option>
+                            </select>
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label small fw-bold mb-1">Search Term / Priority / KO:</label>
                             <div class="input-group input-group-sm">
-                                <input type="text" id="itemSearchQuery" class="form-control" placeholder="BOM ID, Description, Heat #..." />
+                                <input type="text" id="itemSearchQuery" class="form-control" placeholder="BOM ID, Desc, Priority 101..." />
                                 <button type="button" class="btn btn-primary" onclick="searchStockForManifest()">
                                     <i class="bi bi-search"></i>
                                 </button>
@@ -624,24 +701,24 @@
                             <label class="form-label small fw-bold mb-1">Qty to Ship:</label>
                             <input type="number" id="newItemQty" class="form-control form-control-sm" value="1" min="0.01" step="any" />
                         </div>
-                        <div class="col-md-3 text-end pt-3">
-                            <button type="button" class="btn btn-sm btn-outline-primary" onclick="addManualItemRow()">
-                                <i class="bi bi-plus-circle me-1"></i> Add Custom Row
+                        <div class="col-md-2 text-end">
+                            <button type="button" class="btn btn-sm btn-outline-primary w-100" onclick="addManualItemRow()">
+                                <i class="bi bi-plus-circle me-1"></i> Custom Row
                             </button>
                         </div>
                     </div>
 
                     <!-- Search Results Box -->
                     <div id="stockSearchResultsBox" class="mt-2 d-none">
-                        <div class="table-responsive border bg-white rounded" style="max-height: 180px;">
+                        <div class="table-responsive border bg-white rounded" style="max-height: 190px;">
                             <table class="table table-sm table-hover align-middle mb-0" style="font-size: 12px;">
                                 <thead class="table-light">
                                     <tr>
                                         <th>BOM ID</th>
                                         <th>Description</th>
-                                        <th>Heat #</th>
-                                        <th>On Hand</th>
-                                        <th>Location</th>
+                                        <th>Heat # / KO</th>
+                                        <th>Available / Qty</th>
+                                        <th>Yard / Bin</th>
                                         <th>Action</th>
                                     </tr>
                                 </thead>
@@ -659,16 +736,17 @@
                             <tr>
                                 <th style="width: 130px;">BOM ID</th>
                                 <th>Description</th>
-                                <th style="width: 90px;">Qty</th>
-                                <th style="width: 70px;">Unit</th>
-                                <th style="width: 120px;">Heat #</th>
-                                <th style="width: 140px;">Kitted Location</th>
-                                <th style="width: 60px; text-align: center;">Remove</th>
+                                <th style="width: 85px;">Qty</th>
+                                <th style="width: 65px;">Unit</th>
+                                <th style="width: 115px;">Heat #</th>
+                                <th style="width: 115px;">Source Bin</th>
+                                <th style="width: 135px;">Kitted Location</th>
+                                <th style="width: 55px; text-align: center;">Del</th>
                             </tr>
                         </thead>
                         <tbody id="currentManifestItemsBody">
                             <tr>
-                                <td colspan="7" class="text-center py-4 text-muted fst-italic">No line items added yet. Search above to add items.</td>
+                                <td colspan="8" class="text-center py-4 text-muted fst-italic">No line items added yet. Search above to add items.</td>
                             </tr>
                         </tbody>
                     </table>
@@ -678,7 +756,7 @@
                     <div>
                         Distinct Packaging Units: <strong id="autoComputedPalletsDisplay">0</strong> Pallet(s), <strong id="autoComputedCratesDisplay">0</strong> Crate(s)
                     </div>
-                    <div>Auto-calculated from Kitted Location fields</div>
+                    <div>Saving stages unsigned BOL items into Walkway at Origin Yard</div>
                 </div>
             </div>
 
@@ -710,34 +788,65 @@
                     <!-- Auto-Generated Header Banner -->
                     <div class="p-3 bg-light rounded border mb-3">
                         <div class="row g-3 align-items-center">
-                            <div class="col-md-6">
+                            <div class="col-md-4">
                                 <label class="form-label text-muted small fw-semibold mb-1">
-                                    BOL Number <span class="badge bg-secondary-subtle text-secondary border ms-1">Auto-Generated</span>
+                                    BOL Number <span class="badge bg-secondary-subtle text-secondary border ms-1">Auto</span>
                                 </label>
                                 <input type="text"
                                        class="form-control form-control-sm font-monospace fw-bold bg-white"
                                        value="@Model.NextBolNumber"
                                        readonly />
-                                <div class="form-text" style="font-size: 11px;">
-                                    Format <code>AO[YY].BOL[###]</code> sequenced automatically from previous BOL.
-                                </div>
                             </div>
-                            <div class="col-md-6">
-                                <label class="form-label text-muted small fw-semibold mb-1">
-                                    Status
-                                </label>
+                            <div class="col-md-4">
+                                <label class="form-label text-muted small fw-semibold mb-1">Origin Yard</label>
+                                @if (Model.IsDevAdmin)
+                                {
+                                    <select name="originYard" id="newBolOriginYard" class="form-select form-select-sm" onchange="syncCreateShipFromYard()">
+                                        @foreach (var y in Model.YardOptions)
+                                        {
+                                            <option value="@y" selected="@(y == "Shep North")">@y</option>
+                                        }
+                                    </select>
+                                }
+                                else
+                                {
+                                    <input type="text" name="originYard" id="newBolOriginYard" class="form-control form-control-sm bg-white fw-semibold" value="@(Model.CurrentPersona.AssignedYard ?? "Shep North")" readonly />
+                                }
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label text-muted small fw-semibold mb-1">Status</label>
                                 <select name="status" class="form-select form-select-sm">
                                     <option value="Ready for Driver" selected>Ready for Driver</option>
                                     <option value="Draft">Draft</option>
                                 </select>
-                                <div class="form-text" style="font-size: 11px;">
-                                    Initial shipment workflow status.
-                                </div>
                             </div>
                         </div>
                     </div>
 
                     <div class="row g-3">
+                        <!-- Inter-Yard vs External Client selector -->
+                        <div class="col-md-6">
+                            <label class="form-label fw-bold text-dark small mb-1">
+                                Destination Type / Target Yard
+                            </label>
+                            <select name="destinationYard" id="newBolDestinationYard" class="form-select form-select-sm" onchange="onDestinationYardChanged('newBolDestinationYard', 'newBolShipTo')">
+                                <option value="" selected>External Client / Site (e.g. Cenovus)</option>
+                                @foreach (var y in Model.YardOptions)
+                                {
+                                    <option value="@y">Inter-Yard Transfer &rarr; @y</option>
+                                }
+                            </select>
+                            <div class="form-text" style="font-size: 11px;">Choose an Alstar yard for inter-yard transfer, or leave External for client delivery.</div>
+                        </div>
+
+                        <div class="col-md-6">
+                            <label class="form-label fw-bold text-dark small mb-1">
+                                Control # (Optional)
+                            </label>
+                            <input type="text" name="controlNumber" class="form-control form-control-sm font-monospace" placeholder="e.g. 10101A" />
+                            <div class="form-text" style="font-size: 11px;">Optional drafting control number or Priority Shiploose reference.</div>
+                        </div>
+
                         <!-- Ship From & Ship To -->
                         <div class="col-md-6">
                             <label class="form-label fw-bold text-dark small mb-1">
@@ -747,8 +856,7 @@
                                       id="newBolShipFrom"
                                       class="form-control form-control-sm"
                                       rows="3"
-                                      placeholder="Origin facility name and address..."
-                                      required>Alstar Group - Calgary Fab Shop
+                                      required>Alstar Group - @(Model.CurrentPersona.AssignedYard ?? "Shep North") Yard
 8700 Venture Ave
 Calgary, AB T3S 0A2</textarea>
                         </div>
@@ -761,7 +869,6 @@ Calgary, AB T3S 0A2</textarea>
                                       id="newBolShipTo"
                                       class="form-control form-control-sm"
                                       rows="3"
-                                      placeholder="Destination client / site address..."
                                       required>Cenovus</textarea>
                         </div>
 
@@ -824,12 +931,12 @@ Calgary, AB T3S 0A2</textarea>
                                    name="priorities"
                                    id="newBolPriorities"
                                    class="form-control form-control-sm font-monospace"
-                                   placeholder="e.g. 1, 3, 5-8, 12"
+                                   placeholder="e.g. 101 or 1, 3, 5-8, 12"
                                    oninput="updatePriorityPreview()"
                                    required />
                             <div class="d-flex align-items-center justify-content-between mt-1 flex-wrap gap-1">
                                 <span class="form-text m-0" style="font-size: 11px;">
-                                    Enter comma-separated integers and/or integer ranges (e.g., <code>1, 4, 6-10, 15</code>).
+                                    Enter comma-separated integers and/or integer ranges (e.g., <code>101</code> or <code>1, 4, 6-10</code>).
                                 </span>
                                 <div id="priorityPreviewBadges" class="d-flex flex-wrap gap-1"></div>
                             </div>
@@ -845,8 +952,7 @@ Calgary, AB T3S 0A2</textarea>
                                    id="newBolKitter"
                                    list="kitterOptionsList"
                                    class="form-control form-control-sm"
-                                   placeholder="Person doing the kitting"
-                                   value="Kris"
+                                   value="@Model.CurrentPersona.DisplayName"
                                    required />
                             <datalist id="kitterOptionsList">
                                 @foreach (var k in Model.KitterOptions)
@@ -894,7 +1000,7 @@ Calgary, AB T3S 0A2</textarea>
                             <textarea name="notes"
                                       id="newBolNotes"
                                       class="form-control form-control-sm"
-                                      rows="3"
+                                      rows="2"
                                       placeholder="Enter kitting notes, staging location, carrier details..."></textarea>
                         </div>
                     </div>
@@ -931,7 +1037,7 @@ Calgary, AB T3S 0A2</textarea>
                 <div class="modal-body p-4">
                     <div class="p-3 bg-light rounded border mb-3">
                         <div class="row g-3 align-items-center">
-                            <div class="col-md-6">
+                            <div class="col-md-4">
                                 <label class="form-label text-muted small fw-semibold mb-1">
                                     BOL Number <span class="badge bg-secondary-subtle text-secondary border ms-1">Locked</span>
                                 </label>
@@ -940,20 +1046,50 @@ Calgary, AB T3S 0A2</textarea>
                                        class="form-control form-control-sm font-monospace fw-bold bg-white"
                                        readonly />
                             </div>
-                            <div class="col-md-6">
-                                <label class="form-label text-muted small fw-semibold mb-1">
-                                    Status
-                                </label>
+                            <div class="col-md-4">
+                                <label class="form-label text-muted small fw-semibold mb-1">Origin Yard</label>
+                                @if (Model.IsDevAdmin)
+                                {
+                                    <select name="originYard" id="editBolOriginYard" class="form-select form-select-sm">
+                                        @foreach (var y in Model.YardOptions)
+                                        {
+                                            <option value="@y">@y</option>
+                                        }
+                                    </select>
+                                }
+                                else
+                                {
+                                    <input type="text" name="originYard" id="editBolOriginYard" class="form-control form-control-sm bg-white" readonly />
+                                }
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label text-muted small fw-semibold mb-1">Status</label>
                                 <select name="status" id="editBolStatus" class="form-select form-select-sm">
                                     <option value="Draft">Draft</option>
                                     <option value="Ready for Driver">Ready for Driver</option>
-                                    <option value="Signed & Dispatched">Signed & Dispatched</option>
+                                    <option value="Signed & Dispatched">Signed &amp; Dispatched</option>
                                 </select>
                             </div>
                         </div>
                     </div>
 
                     <div class="row g-3">
+                        <div class="col-md-6">
+                            <label class="form-label fw-bold text-dark small mb-1">Destination Type / Target Yard</label>
+                            <select name="destinationYard" id="editBolDestinationYard" class="form-select form-select-sm" onchange="onDestinationYardChanged('editBolDestinationYard', 'editBolShipTo')">
+                                <option value="">External Client / Site (Use Ship To)</option>
+                                @foreach (var y in Model.YardOptions)
+                                {
+                                    <option value="@y">Inter-Yard Transfer &rarr; @y</option>
+                                }
+                            </select>
+                        </div>
+
+                        <div class="col-md-6">
+                            <label class="form-label fw-bold text-dark small mb-1">Control # (Optional)</label>
+                            <input type="text" name="controlNumber" id="editBolControlNumber" class="form-control form-control-sm font-monospace" />
+                        </div>
+
                         <div class="col-md-6">
                             <label class="form-label fw-bold text-dark small mb-1">
                                 Ship From: <span class="text-danger">*</span>
@@ -1072,7 +1208,7 @@ Calgary, AB T3S 0A2</textarea>
                             <textarea name="notes"
                                       id="editBolNotes"
                                       class="form-control form-control-sm"
-                                      rows="3"></textarea>
+                                      rows="2"></textarea>
                         </div>
                     </div>
                 </div>
@@ -1090,9 +1226,9 @@ Calgary, AB T3S 0A2</textarea>
 
 @section Scripts {
     <script>
-        // Global manifest state for modal
         var activeManifestBolId = 0;
         var activeManifestBolNumber = '';
+        var activeManifestOriginYard = '';
         var activeManifestItems = [];
 
         function clearBolSearch() {
@@ -1107,11 +1243,34 @@ Calgary, AB T3S 0A2</textarea>
             updatePriorityPreview();
         }
 
+        function syncCreateShipFromYard() {
+            var yardSelect = document.getElementById('newBolOriginYard');
+            var shipFromEl = document.getElementById('newBolShipFrom');
+            if (!yardSelect || !shipFromEl) return;
+            var yard = yardSelect.value || 'Shep North';
+            shipFromEl.value = 'Alstar Group - ' + yard + ' Yard\n8700 Venture Ave\nCalgary, AB T3S 0A2';
+        }
+
+        function onDestinationYardChanged(selectId, shipToId) {
+            var sel = document.getElementById(selectId);
+            var shipTo = document.getElementById(shipToId);
+            if (!sel || !shipTo) return;
+            var dest = sel.value;
+            if (dest) {
+                shipTo.value = 'Alstar Group - ' + dest + ' Yard';
+            } else if (shipTo.value.indexOf('Alstar Group -') === 0) {
+                shipTo.value = 'Cenovus';
+            }
+        }
+
         function openEditBolModal(btn) {
             if (!btn) return;
             var bolId = btn.getAttribute('data-bol-id') || '';
             var bolNumber = btn.getAttribute('data-bol-number') || '';
             var jobNumber = btn.getAttribute('data-job-number') || '';
+            var originYard = btn.getAttribute('data-origin-yard') || 'Shep North';
+            var destYard = btn.getAttribute('data-destination-yard') || '';
+            var ctrlNum = btn.getAttribute('data-control-number') || '';
             var shipFrom = btn.getAttribute('data-ship-from') || '';
             var shipTo = btn.getAttribute('data-ship-to') || '';
             var batchId = btn.getAttribute('data-batch-id') || '0';
@@ -1128,6 +1287,9 @@ Calgary, AB T3S 0A2</textarea>
             document.getElementById('editBolHeaderNumber').innerText = bolNumber;
             document.getElementById('editBolNumberDisplay').value = bolNumber;
 
+            document.getElementById('editBolOriginYard').value = originYard;
+            document.getElementById('editBolDestinationYard').value = destYard;
+            document.getElementById('editBolControlNumber').value = ctrlNum;
             document.getElementById('editBolShipFrom').value = shipFrom;
             document.getElementById('editBolShipTo').value = shipTo;
             document.getElementById('editBolJobNumber').value = jobNumber;
@@ -1147,23 +1309,16 @@ Calgary, AB T3S 0A2</textarea>
         }
 
         function updateEditPriorityPreview() {
-            var input = document.getElementById('editBolPriorities');
-            var container = document.getElementById('editPriorityPreviewBadges');
-            if (!input || !container) return;
-
-            var tokens = input.value.split(/[,;]+/).map(function(t) { return t.trim(); }).filter(Boolean);
-            container.innerHTML = tokens.map(function(t) {
-                var isValid = /^\d+$/.test(t) || /^\d+\s*-\s*\d+$/.test(t);
-                var cls = isValid
-                    ? 'bg-primary-subtle text-primary border border-primary-subtle'
-                    : 'bg-danger-subtle text-danger border border-danger-subtle';
-                return '<span class="badge ' + cls + ' font-monospace">P:' + t.replace(/\s+/g, '') + '</span>';
-            }).join('');
+            renderPriorityBadges('editBolPriorities', 'editPriorityPreviewBadges');
         }
 
         function updatePriorityPreview() {
-            var input = document.getElementById('newBolPriorities');
-            var container = document.getElementById('priorityPreviewBadges');
+            renderPriorityBadges('newBolPriorities', 'priorityPreviewBadges');
+        }
+
+        function renderPriorityBadges(inputId, containerId) {
+            var input = document.getElementById(inputId);
+            var container = document.getElementById(containerId);
             if (!input || !container) return;
 
             var tokens = input.value.split(/[,;]+/).map(function(t) { return t.trim(); }).filter(Boolean);
@@ -1172,7 +1327,7 @@ Calgary, AB T3S 0A2</textarea>
                 var cls = isValid
                     ? 'bg-primary-subtle text-primary border border-primary-subtle'
                     : 'bg-danger-subtle text-danger border border-danger-subtle';
-                return '<span class="badge ' + cls + ' font-monospace">P:' + t.replace(/\s+/g, '') + '</span>';
+                return '<span class="badge ' + cls + ' font-monospace">P:' + escapePrintHtml(t.replace(/\s+/g, '')) + '</span>';
             }).join('');
         }
 
@@ -1244,10 +1399,28 @@ Calgary, AB T3S 0A2</textarea>
             document.getElementById('sigDataUrlInput').value = '';
         }
 
-        function openSignatureModal(bolId, bolNumber, carrier, driver, truck, shipper, existingSigUrl) {
+        function openSignatureModal(btn) {
+            if (!btn) return;
+            var bolId = btn.getAttribute('data-bol-id') || '';
+            var bolNumber = btn.getAttribute('data-bol-number') || '';
+            var carrier = btn.getAttribute('data-carrier') || '';
+            var driver = btn.getAttribute('data-driver') || '';
+            var truck = btn.getAttribute('data-truck') || '';
+            var shipper = btn.getAttribute('data-shipper') || '';
+            var existingSigUrl = btn.getAttribute('data-sig-url') || '';
+            var isInterYard = btn.getAttribute('data-is-interyard') === 'true';
+            var routeLabel = btn.getAttribute('data-route-label') || '';
+
             document.getElementById('sigBolId').value = bolId;
             document.getElementById('sigBolNumber').value = bolNumber;
             document.getElementById('sigModalBolHeader').innerText = bolNumber;
+
+            var hintEl = document.getElementById('sigDispatchHint');
+            if (hintEl) {
+                hintEl.innerHTML = isInterYard
+                    ? 'Inter-Yard (<strong>' + escapePrintHtml(routeLabel) + '</strong>): Signing transitions Staged stock to <strong>Outbound</strong> and alerts the destination Ordering Log.'
+                    : 'External Client (<strong>' + escapePrintHtml(routeLabel) + '</strong>): Signing permanently marks staged stock as <strong>Shipped</strong>.';
+            }
 
             document.getElementById('sigCarrierName').value = carrier || 'Alstar Transport';
             document.getElementById('sigTruckNumber').value = truck || 'Unit 402 / Flatbed';
@@ -1290,13 +1463,22 @@ Calgary, AB T3S 0A2</textarea>
         // ==========================================
         // Itemized Manifest Builder Logic
         // ==========================================
-        function openManifestItemsModal(bolId, bolNumber, bolType) {
-            activeManifestBolId = bolId;
-            activeManifestBolNumber = bolNumber;
-            document.getElementById('manifestBolHeader').innerText = bolNumber + ' (' + bolType + ')';
+        function openManifestItemsModal(btn) {
+            if (!btn) return;
+            activeManifestBolId = parseInt(btn.getAttribute('data-bol-id') || '0', 10) || 0;
+            activeManifestBolNumber = btn.getAttribute('data-bol-number') || '';
+            var bolType = btn.getAttribute('data-bol-type') || 'Shiploose';
+            activeManifestOriginYard = btn.getAttribute('data-origin-yard') || 'Shep North';
 
-            // Find items from matching print button or load from DOM
-            var printBtn = document.querySelector('button[data-bol-id="' + bolId + '"][data-items]');
+            document.getElementById('manifestBolHeader').innerText =
+                activeManifestBolNumber + ' (' + bolType + ' - ' + activeManifestOriginYard + ')';
+
+            var srcSelect = document.getElementById('itemSearchSource');
+            if (srcSelect) {
+                srcSelect.value = (bolType.toLowerCase() === 'assembly') ? 'assembly' : 'stock';
+            }
+
+            var printBtn = document.querySelector('button[data-bol-id="' + activeManifestBolId + '"][data-items]');
             activeManifestItems = [];
             if (printBtn) {
                 try {
@@ -1316,7 +1498,7 @@ Calgary, AB T3S 0A2</textarea>
             if (!tbody) return;
 
             if (!activeManifestItems || activeManifestItems.length === 0) {
-                tbody.innerHTML = '<tr><td colspan="7" class="text-center py-4 text-muted fst-italic">No line items added yet. Search above to add items.</td></tr>';
+                tbody.innerHTML = '<tr><td colspan="8" class="text-center py-4 text-muted fst-italic">No line items added yet. Search above to add items.</td></tr>';
                 updateComputedPackagingSummary();
                 return;
             }
@@ -1325,12 +1507,13 @@ Calgary, AB T3S 0A2</textarea>
             for (var i = 0; i < activeManifestItems.length; i++) {
                 var item = activeManifestItems[i];
                 html += '<tr>' +
-                    '<td><input type="text" class="form-control form-control-sm font-monospace" value="' + escapePrintHtml(item.BomId || '') + '" onchange="updateManifestItem(' + i + ', \'BomId\', this.value)" /></td>' +
-                    '<td><input type="text" class="form-control form-control-sm" value="' + escapePrintHtml(item.Description || '') + '" onchange="updateManifestItem(' + i + ', \'Description\', this.value)" /></td>' +
-                    '<td><input type="number" step="any" min="0.01" class="form-control form-control-sm text-end" value="' + (item.Quantity || 1) + '" onchange="updateManifestItem(' + i + ', \'Quantity\', parseFloat(this.value)||0)" /></td>' +
-                    '<td><input type="text" class="form-control form-control-sm" value="' + escapePrintHtml(item.Unit || 'EA') + '" onchange="updateManifestItem(' + i + ', \'Unit\', this.value)" /></td>' +
-                    '<td><input type="text" class="form-control form-control-sm font-monospace" value="' + escapePrintHtml(item.HeatNumber || '') + '" onchange="updateManifestItem(' + i + ', \'HeatNumber\', this.value)" /></td>' +
-                    '<td><input type="text" class="form-control form-control-sm" value="' + escapePrintHtml(item.KittedLocation || 'Pallet 1') + '" onchange="updateManifestItem(' + i + ', \'KittedLocation\', this.value)" /></td>' +
+                    '<td><input type="text" class="form-control form-control-sm font-monospace" value="' + escapePrintHtml(item.BomId || item.bomId || '') + '" onchange="updateManifestItem(' + i + ', \'BomId\', this.value)" /></td>' +
+                    '<td><input type="text" class="form-control form-control-sm" value="' + escapePrintHtml(item.Description || item.description || '') + '" onchange="updateManifestItem(' + i + ', \'Description\', this.value)" /></td>' +
+                    '<td><input type="number" step="any" min="0.01" class="form-control form-control-sm text-end" value="' + (item.Quantity || item.quantity || 1) + '" onchange="updateManifestItem(' + i + ', \'Quantity\', parseFloat(this.value)||0)" /></td>' +
+                    '<td><input type="text" class="form-control form-control-sm" value="' + escapePrintHtml(item.Unit || item.unit || 'EA') + '" onchange="updateManifestItem(' + i + ', \'Unit\', this.value)" /></td>' +
+                    '<td><input type="text" class="form-control form-control-sm font-monospace" value="' + escapePrintHtml(item.HeatNumber || item.heatNumber || '') + '" onchange="updateManifestItem(' + i + ', \'HeatNumber\', this.value)" /></td>' +
+                    '<td><input type="text" class="form-control form-control-sm" value="' + escapePrintHtml(item.SourceLocation || item.sourceLocation || '') + '" onchange="updateManifestItem(' + i + ', \'SourceLocation\', this.value)" /></td>' +
+                    '<td><input type="text" class="form-control form-control-sm" value="' + escapePrintHtml(item.KittedLocation || item.kittedLocation || 'Pallet 1') + '" onchange="updateManifestItem(' + i + ', \'KittedLocation\', this.value)" /></td>' +
                     '<td class="text-center"><button type="button" class="btn btn-sm btn-outline-danger py-0 px-2" onclick="removeManifestItem(' + i + ')"><i class="bi bi-trash"></i></button></td>' +
                     '</tr>';
             }
@@ -1359,6 +1542,7 @@ Calgary, AB T3S 0A2</textarea>
                 Quantity: qty,
                 Unit: 'EA',
                 HeatNumber: '',
+                SourceLocation: 'Shop Stock',
                 KittedLocation: loc
             });
             renderManifestItemsTable();
@@ -1369,7 +1553,7 @@ Calgary, AB T3S 0A2</textarea>
             var crates = new Set();
 
             activeManifestItems.forEach(function(item) {
-                var loc = (item.KittedLocation || '').trim();
+                var loc = (item.KittedLocation || item.kittedLocation || '').trim();
                 if (!loc) return;
                 if (/crate|box/i.test(loc)) {
                     crates.add(loc.toLowerCase());
@@ -1383,30 +1567,63 @@ Calgary, AB T3S 0A2</textarea>
         }
 
         function searchStockForManifest() {
+            var source = document.getElementById('itemSearchSource').value;
             var query = document.getElementById('itemSearchQuery').value.trim();
             var box = document.getElementById('stockSearchResultsBox');
             var tbody = document.getElementById('stockSearchResultsBody');
 
-            tbody.innerHTML = '<tr><td colspan="6" class="text-center py-2 text-muted"><span class="spinner-border spinner-border-sm me-2"></span>Searching stock...</td></tr>';
+            tbody.innerHTML = '<tr><td colspan="6" class="text-center py-2 text-muted"><span class="spinner-border spinner-border-sm me-2"></span>Searching...</td></tr>';
             box.classList.remove('d-none');
 
-            fetch('/Shipping?handler=AvailableStock&search=' + encodeURIComponent(query))
+            if (source === 'assembly') {
+                var url = '/Shipping?handler=AssemblyItems&search=' + encodeURIComponent(query);
+                if (/^\d+$/.test(query)) {
+                    url = '/Shipping?handler=AssemblyItems&priority=' + encodeURIComponent(query);
+                }
+                fetch(url)
+                    .then(function(res) { return res.json(); })
+                    .then(function(items) {
+                        if (!items || items.length === 0) {
+                            tbody.innerHTML = '<tr><td colspan="6" class="text-center py-2 text-muted">No assembly spools found matching "' + escapePrintHtml(query) + '".</td></tr>';
+                            return;
+                        }
+                        var html = '';
+                        items.slice(0, 15).forEach(function(item) {
+                            var jsonStr = JSON.stringify(item).replace(/"/g, '&quot;');
+                            html += '<tr>' +
+                                '<td class="font-monospace fw-bold">' + escapePrintHtml(item.bomId || item.itemNumber || '-') + '</td>' +
+                                '<td>' + escapePrintHtml(item.description) + ' <span class="badge bg-light text-dark border">P:' + escapePrintHtml(item.priority) + '</span></td>' +
+                                '<td class="font-monospace">' + escapePrintHtml(item.kittingOrder || item.heatNumber || '-') + '</td>' +
+                                '<td class="text-end fw-bold text-success">' + item.quantity + ' ' + escapePrintHtml(item.unit) + '</td>' +
+                                '<td>Dwg ' + escapePrintHtml(item.drawingNumber || '-') + '</td>' +
+                                '<td><button type="button" class="btn btn-xs btn-success py-0 px-2" onclick="addAssemblyItemToManifest(' + jsonStr + ')"><i class="bi bi-plus"></i> Add</button></td>' +
+                                '</tr>';
+                        });
+                        tbody.innerHTML = html;
+                    })
+                    .catch(function() {
+                        tbody.innerHTML = '<tr><td colspan="6" class="text-center py-2 text-danger">Error querying assembly CSV.</td></tr>';
+                    });
+                return;
+            }
+
+            fetch('/Shipping?handler=AvailableStock&search=' + encodeURIComponent(query) + '&yard=' + encodeURIComponent(activeManifestOriginYard))
                 .then(function(res) { return res.json(); })
                 .then(function(items) {
                     if (!items || items.length === 0) {
-                        tbody.innerHTML = '<tr><td colspan="6" class="text-center py-2 text-muted">No stock found matching "' + escapePrintHtml(query) + '".</td></tr>';
+                        tbody.innerHTML = '<tr><td colspan="6" class="text-center py-2 text-muted">No available stock in ' + escapePrintHtml(activeManifestOriginYard) + ' matching "' + escapePrintHtml(query) + '".</td></tr>';
                         return;
                     }
 
                     var html = '';
-                    items.slice(0, 10).forEach(function(item) {
+                    items.slice(0, 15).forEach(function(item) {
                         var jsonStr = JSON.stringify(item).replace(/"/g, '&quot;');
                         html += '<tr>' +
                             '<td class="font-monospace fw-bold">' + escapePrintHtml(item.bomId || '-') + '</td>' +
                             '<td>' + escapePrintHtml(item.description) + '</td>' +
                             '<td class="font-monospace">' + escapePrintHtml(item.heatNumber || '-') + '</td>' +
                             '<td class="text-end fw-bold text-primary">' + item.availableOnHand + ' ' + escapePrintHtml(item.unit) + '</td>' +
-                            '<td>' + escapePrintHtml(item.binLocation || '-') + '</td>' +
+                            '<td><span class="badge bg-light text-dark border">' + escapePrintHtml(item.yardName) + '</span> ' + escapePrintHtml(item.binLocation || '-') + '</td>' +
                             '<td><button type="button" class="btn btn-xs btn-primary py-0 px-2" onclick="addStockItemToManifest(' + jsonStr + ')"><i class="bi bi-plus"></i> Add</button></td>' +
                             '</tr>';
                     });
@@ -1424,21 +1641,58 @@ Calgary, AB T3S 0A2</textarea>
             activeManifestItems.push({
                 BomId: stockItem.bomId || '',
                 Description: stockItem.description || '',
+                Category: stockItem.category || 'Shiploose',
                 Quantity: qty,
                 Unit: stockItem.unit || 'EA',
                 HeatNumber: stockItem.heatNumber || '',
                 KittedLocation: loc,
-                SourceLocation: stockItem.binLocation || '',
+                SourceLocation: stockItem.binLocation || 'Shop Stock',
                 SourceMaterialItemId: stockItem.sourceMaterialItemId
             });
 
             renderManifestItemsTable();
         }
 
+        function addAssemblyItemToManifest(assmItem) {
+            var loc = document.getElementById('newItemPackagingLocation').value || 'Crate 1';
+            var qty = parseFloat(document.getElementById('newItemQty').value) || assmItem.quantity || 1;
+
+            activeManifestItems.push({
+                BomId: assmItem.bomId || '',
+                Description: assmItem.description || '',
+                Category: assmItem.category || 'Assembly',
+                Quantity: qty,
+                Unit: assmItem.unit || 'EA',
+                HeatNumber: assmItem.heatNumber || '',
+                SerialOrTagNumber: assmItem.itemNumber || '',
+                SpoolBreakdown: assmItem.drawingNumber ? ('Dwg ' + assmItem.drawingNumber + ' / ' + (assmItem.kittingOrder || '')) : '',
+                KittedLocation: loc,
+                SourceLocation: 'Fab Shop'
+            });
+
+            renderManifestItemsTable();
+        }
+
         function saveManifestItems() {
+            var normalized = activeManifestItems.map(function(it) {
+                return {
+                    BomId: it.BomId || it.bomId || '',
+                    Description: it.Description || it.description || '',
+                    Category: it.Category || it.category || '',
+                    Quantity: parseFloat(it.Quantity || it.quantity || 1) || 1,
+                    Unit: it.Unit || it.unit || 'EA',
+                    HeatNumber: it.HeatNumber || it.heatNumber || '',
+                    SerialOrTagNumber: it.SerialOrTagNumber || it.serialOrTagNumber || '',
+                    SourceLocation: it.SourceLocation || it.sourceLocation || '',
+                    KittedLocation: it.KittedLocation || it.kittedLocation || 'Pallet 1',
+                    SpoolBreakdown: it.SpoolBreakdown || it.spoolBreakdown || '',
+                    SourceMaterialItemId: it.SourceMaterialItemId || it.sourceMaterialItemId || null
+                };
+            });
+
             var formData = new FormData();
             formData.append('id', activeManifestBolId);
-            formData.append('lineItemsJson', JSON.stringify(activeManifestItems));
+            formData.append('lineItemsJson', JSON.stringify(normalized));
 
             fetch('/Shipping?handler=SaveLineItems', {
                 method: 'POST',
@@ -1506,7 +1760,10 @@ Calgary, AB T3S 0A2</textarea>
             if (!btn) return;
             var bolNumber = btn.getAttribute('data-bol-number') || '';
             var jobNumber = btn.getAttribute('data-job-number') || '';
-            var shipFrom = btn.getAttribute('data-ship-from') || 'Alstar Group - Calgary Fab Shop\n8700 Venture Ave\nCalgary, AB T3S 0A2';
+            var originYard = btn.getAttribute('data-origin-yard') || 'Shep North';
+            var destYard = btn.getAttribute('data-destination-yard') || '';
+            var ctrlNum = btn.getAttribute('data-control-number') || '';
+            var shipFrom = btn.getAttribute('data-ship-from') || ('Alstar Group - ' + originYard + ' Yard\n8700 Venture Ave\nCalgary, AB T3S 0A2');
             var shipTo = btn.getAttribute('data-ship-to') || 'Cenovus';
             var batchId = btn.getAttribute('data-batch-id') || '';
             var priorities = (btn.getAttribute('data-priorities') || '').replace(/\s+/g, '');
@@ -1528,13 +1785,22 @@ Calgary, AB T3S 0A2</textarea>
                 items = JSON.parse(btn.getAttribute('data-items') || '[]');
             } catch(e) {}
 
+            var isInterYard = Boolean(destYard);
             var datePrinted = formatPrintTimestamp(new Date());
-            var clientName = (shipTo.split(/\r?\n/)[0] || shipTo).trim();
-            var clientProject = (priorities ? (priorities + ' - ') : '') + type;
+            var clientName = isInterYard ? ('Alstar Yard - ' + destYard) : (shipTo.split(/\r?\n/)[0] || shipTo).trim();
+            var clientProject = (priorities ? (priorities + ' - ') : '') + type + (ctrlNum ? (' (Ctrl ' + ctrlNum + ')') : '');
             var totalPages = 1 + crateCount + palletCount;
             var palletCrateSummary = palletCount + ' Pallet(s) / ' + crateCount + ' Crate(s)';
 
-            // Build Itemized Cover Table HTML
+            var routeHeaderBadge = isInterYard
+                ? ('INTER-YARD TRANSFER: ' + escapePrintHtml(originYard.toUpperCase()) + ' &rarr; ' + escapePrintHtml(destYard.toUpperCase()))
+                : ('CLIENT SHIPMENT | ORIGIN YARD: ' + escapePrintHtml(originYard.toUpperCase()) + ' | SHIP TO: ' + escapePrintHtml(clientName.toUpperCase()));
+
+            var shipFromHeader = 'Origin Yard: ' + escapePrintHtml(originYard) + ' (Ship From)';
+            var shipToHeader = isInterYard
+                ? ('Destination Yard: ' + escapePrintHtml(destYard) + ' (Inter-Yard Transfer)')
+                : ('Ship To: Client (' + escapePrintHtml(clientName) + ')');
+
             var itemsTableHtml = '';
             if (items && items.length > 0) {
                 itemsTableHtml = '<div style="margin-top: 10px; margin-bottom: 12px;">' +
@@ -1562,56 +1828,18 @@ Calgary, AB T3S 0A2</textarea>
                 itemsTableHtml += '</tbody></table></div>';
             }
 
-            // Driver signature image element if present
             var driverSigImgHtml = driverSig
                 ? '<img src="' + driverSig + '" style="max-height: 42px; max-width: 140px; display: block;" />'
                 : '';
 
-            // Build Crate & Pallet breakdown location pages (matching Assembly Shiploose Tool)
             var unitPagesHtml = '';
-
             for (var c = 1; c <= crateCount; c++) {
                 var crateLabel = crateCount > 1 ? ('CRATE (' + c + ' of ' + crateCount + ')') : 'CRATE';
-                unitPagesHtml +=
-                    '<div class="pdf-page page-break">' +
-                        '<div class="unit-top-banner">' +
-                            '<div class="unit-job-title">JOB: ' + escapePrintHtml(jobNumber) + ' &nbsp;|&nbsp; ' + escapePrintHtml(type.toUpperCase()) + '</div>' +
-                            '<div class="unit-priority-box">' +
-                                '<div class="unit-priority-label">PRIORITY:</div>' +
-                                '<div class="unit-priority-val">' + escapePrintHtml(priorities || '-') + '</div>' +
-                            '</div>' +
-                        '</div>' +
-                        '<div class="unit-sub-banner">' +
-                            '<div>' +
-                                '<div class="unit-sub-label">PALLET / CRATE:</div>' +
-                                '<div class="unit-sub-val">' + escapePrintHtml(crateLabel) + '</div>' +
-                            '</div>' +
-                            '<div class="unit-by-val">BY: ' + escapePrintHtml(kitter) + '</div>' +
-                        '</div>' +
-                        '<div class="unit-desc-row">DESC: ' + escapePrintHtml(notes || '-') + '</div>' +
-                    '</div>';
+                unitPagesHtml += buildUnitBreakdownPage(jobNumber, type, priorities, crateLabel, kitter, notes, originYard, destYard || clientName);
             }
-
             for (var p = 1; p <= palletCount; p++) {
                 var palletLabel = palletCount > 1 ? ('PALLET (' + p + ' of ' + palletCount + ')') : 'PALLET';
-                unitPagesHtml +=
-                    '<div class="pdf-page page-break">' +
-                        '<div class="unit-top-banner">' +
-                            '<div class="unit-job-title">JOB: ' + escapePrintHtml(jobNumber) + ' &nbsp;|&nbsp; ' + escapePrintHtml(type.toUpperCase()) + '</div>' +
-                            '<div class="unit-priority-box">' +
-                                '<div class="unit-priority-label">PRIORITY:</div>' +
-                                '<div class="unit-priority-val">' + escapePrintHtml(priorities || '-') + '</div>' +
-                            '</div>' +
-                        '</div>' +
-                        '<div class="unit-sub-banner">' +
-                            '<div>' +
-                                '<div class="unit-sub-label">PALLET / CRATE:</div>' +
-                                '<div class="unit-sub-val">' + escapePrintHtml(palletLabel) + '</div>' +
-                            '</div>' +
-                            '<div class="unit-by-val">BY: ' + escapePrintHtml(kitter) + '</div>' +
-                        '</div>' +
-                        '<div class="unit-desc-row">DESC: ' + escapePrintHtml(notes || '-') + '</div>' +
-                    '</div>';
+                unitPagesHtml += buildUnitBreakdownPage(jobNumber, type, priorities, palletLabel, kitter, notes, originYard, destYard || clientName);
             }
 
             var html = '<!DOCTYPE html><html><head><meta charset="utf-8" />' +
@@ -1622,10 +1850,11 @@ Calgary, AB T3S 0A2</textarea>
                     'body { font-family: Arial, Helvetica, sans-serif; color: #000; margin: 0; padding: 0; font-size: 11px; }' +
                     '.pdf-page { width: 100%; }' +
                     '.page-break { page-break-before: always; break-before: page; }' +
-                    '.bol-header-banner { background: #000; color: #fff; text-align: center; font-size: 20px; font-weight: 700; padding: 10px 14px; margin-bottom: 12px; }' +
+                    '.bol-header-banner { background: #000; color: #fff; text-align: center; font-size: 20px; font-weight: 700; padding: 10px 14px; margin-bottom: 4px; }' +
+                    '.bol-route-subbanner { background: #efefef; color: #000; text-align: center; font-size: 11px; font-weight: 700; padding: 5px 10px; border: 1px solid #777; margin-bottom: 10px; letter-spacing: 0.04em; }' +
                     'table.bol-grid { width: 100%; border-collapse: collapse; margin-bottom: 10px; }' +
                     'table.bol-grid th, table.bol-grid td { border: 1px solid #777; padding: 5px 7px; vertical-align: middle; text-align: left; }' +
-                    '.ship-header { font-size: 13px; font-weight: 700; background: #fff; }' +
+                    '.ship-header { font-size: 12px; font-weight: 700; background: #f8f8f8; }' +
                     '.ship-body { font-size: 12px; white-space: pre-line; min-height: 55px; line-height: 1.3; }' +
                     '.legal-box { border: 1px solid #777; background: #f2f2f2; padding: 6px 8px; margin-bottom: 10px; }' +
                     '.legal-title { font-weight: 700; font-size: 9.5px; margin-bottom: 3px; }' +
@@ -1649,13 +1878,13 @@ Calgary, AB T3S 0A2</textarea>
                     '.unit-desc-row { font-size: 11px; font-weight: 700; margin-bottom: 6px; }' +
                 '</style>' +
                 '</head><body>' +
-                '<!-- PAGE 1: Main Bill of Lading -->' +
                 '<div class="pdf-page">' +
                     '<div class="bol-header-banner">Bill of Lading - ' + escapePrintHtml(bolNumber) + '</div>' +
+                    '<div class="bol-route-subbanner">' + routeHeaderBadge + '</div>' +
                     '<table class="bol-grid">' +
                         '<tr>' +
-                            '<th class="ship-header" style="width: 50%;">Ship From:</th>' +
-                            '<th class="ship-header" style="width: 50%;">Ship To:</th>' +
+                            '<th class="ship-header" style="width: 50%;">' + shipFromHeader + '</th>' +
+                            '<th class="ship-header" style="width: 50%;">' + shipToHeader + '</th>' +
                         '</tr>' +
                         '<tr>' +
                             '<td class="ship-body">' + escapePrintHtml(shipFrom) + '</td>' +
@@ -1689,7 +1918,7 @@ Calgary, AB T3S 0A2</textarea>
                         '</tr>' +
                         '<tr>' +
                             '<td>[ ] Receiver Copy</td>' +
-                            '<td>Cenovus Receiving</td>' +
+                            '<td>' + escapePrintHtml(isInterYard ? (destYard + ' Receiving') : 'Cenovus Receiving') + '</td>' +
                             '<td></td>' +
                             '<td></td>' +
                         '</tr>' +
@@ -1710,14 +1939,14 @@ Calgary, AB T3S 0A2</textarea>
                             '<td class="meta-val">' + escapePrintHtml(datePrinted) + '</td>' +
                         '</tr>' +
                         '<tr>' +
-                            '<td class="meta-label">Client:</td>' +
-                            '<td class="meta-val">' + escapePrintHtml(clientName) + '</td>' +
+                            '<td class="meta-label">Origin Yard:</td>' +
+                            '<td class="meta-val">' + escapePrintHtml(originYard) + '</td>' +
                             '<td class="meta-label">Loaded By:</td>' +
                             '<td class="meta-val">' + escapePrintHtml(kitter) + '</td>' +
                         '</tr>' +
                         '<tr>' +
-                            '<td class="meta-label">Client Project:</td>' +
-                            '<td class="meta-val">' + escapePrintHtml(clientProject) + '</td>' +
+                            '<td class="meta-label">' + (isInterYard ? 'Destination Yard:' : 'Client:') + '</td>' +
+                            '<td class="meta-val">' + escapePrintHtml(isInterYard ? destYard : clientName) + '</td>' +
                             '<td class="meta-label">Total Pages:</td>' +
                             '<td class="meta-val">' + totalPages + '</td>' +
                         '</tr>' +
@@ -1728,8 +1957,8 @@ Calgary, AB T3S 0A2</textarea>
                             '<td class="meta-val">' + escapePrintHtml(palletCrateSummary) + '</td>' +
                         '</tr>' +
                         '<tr>' +
-                            '<td class="meta-label">Incoterms</td>' +
-                            '<td class="meta-val">DAP Site</td>' +
+                            '<td class="meta-label">Project / Ctrl:</td>' +
+                            '<td class="meta-val">' + escapePrintHtml(clientProject) + '</td>' +
                             '<td class="meta-label">Batch ID / PO #:</td>' +
                             '<td class="meta-val">' + (batchId ? ('Batch #' + escapePrintHtml(batchId)) : '') + '</td>' +
                         '</tr>' +
@@ -1752,6 +1981,26 @@ Calgary, AB T3S 0A2</textarea>
             setTimeout(function() {
                 printWin.print();
             }, 250);
+        }
+
+        function buildUnitBreakdownPage(jobNumber, type, priorities, unitLabel, kitter, notes, originYard, destLabel) {
+            return '<div class="pdf-page page-break">' +
+                '<div class="unit-top-banner">' +
+                    '<div class="unit-job-title">JOB: ' + escapePrintHtml(jobNumber) + ' &nbsp;|&nbsp; ' + escapePrintHtml(type.toUpperCase()) + '</div>' +
+                    '<div class="unit-priority-box">' +
+                        '<div class="unit-priority-label">PRIORITY:</div>' +
+                        '<div class="unit-priority-val">' + escapePrintHtml(priorities || '-') + '</div>' +
+                    '</div>' +
+                '</div>' +
+                '<div class="unit-sub-banner">' +
+                    '<div>' +
+                        '<div class="unit-sub-label">PALLET / CRATE (' + escapePrintHtml(originYard) + ' &rarr; ' + escapePrintHtml(destLabel) + '):</div>' +
+                        '<div class="unit-sub-val">' + escapePrintHtml(unitLabel) + '</div>' +
+                    '</div>' +
+                    '<div class="unit-by-val">BY: ' + escapePrintHtml(kitter) + '</div>' +
+                '</div>' +
+                '<div class="unit-desc-row">DESC: ' + escapePrintHtml(notes || '-') + '</div>' +
+            '</div>';
         }
     </script>
 }

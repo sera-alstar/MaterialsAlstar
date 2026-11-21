@@ -10,13 +10,34 @@ public class ShippingService
 {
     private readonly AppDbContext _context;
 
+    private static readonly HashSet<string> PositiveStockTypes = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "Rec", "Transfer In", "Received", ""
+    };
+
+    private static readonly HashSet<string> NegativeStockTypes = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "Kitted // Issued", "Transfer Out", "Surplus", "Shipped", "Staged", "Outbound"
+    };
+
     public ShippingService(AppDbContext context)
     {
         _context = context;
     }
 
+    private bool IsInMemoryProvider =>
+        string.Equals(_context.Database.ProviderName, "Microsoft.EntityFrameworkCore.InMemory", StringComparison.OrdinalIgnoreCase);
+
+    private void PersistBolsIfRelational(IEnumerable<BillOfLading> bols)
+    {
+        if (!IsInMemoryProvider)
+        {
+            BillOfLading.SavePersistedBols(bols);
+        }
+    }
+
     /// <summary>
-    /// Normalizes raw priority input into distinct, sorted integer and range tokens (e.g. "1, 3, 5-8, 12").
+    /// Normalizes raw priority input into distinct, ordered integer and range tokens (e.g. "1, 3, 5-8, 12").
     /// </summary>
     public static string NormalizePriorities(string? raw)
     {
@@ -52,7 +73,6 @@ public class ShippingService
             }
         }
 
-        // De-duplicate while preserving insertion order
         var distinct = new List<string>();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var t in validTokens)
@@ -108,13 +128,8 @@ public class ShippingService
             {
                 distinctCrates.Add(trimmed);
             }
-            else if (classification == "Pallet")
-            {
-                distinctPallets.Add(trimmed);
-            }
             else
             {
-                // Unspecified packaging defaults to pallet bucket
                 distinctPallets.Add(trimmed);
             }
         }
@@ -123,50 +138,58 @@ public class ShippingService
     }
 
     /// <summary>
-    /// Calculates available on-hand shop inventory for Shiploose selection:
-    /// Net On Hand = SUM(Rec) + SUM(Transfer In) - SUM(Kitted // Issued) - SUM(Transfer Out) - SUM(Surplus) - SUM(Shipped)
+    /// Calculates available on-hand shop inventory for Shiploose selection scoped to a yard:
+    /// Net On Hand = SUM(Rec) + SUM(Transfer In) - SUM(Kitted // Issued) - SUM(Transfer Out) - SUM(Surplus) - SUM(Shipped) - SUM(Staged) - SUM(Outbound)
     /// </summary>
-    public async Task<List<AvailableStockItem>> GetAvailableShiplooseStockAsync(string? searchTerm = null)
+    public async Task<List<AvailableStockItem>> GetAvailableShiplooseStockAsync(
+        string? searchTerm = null,
+        string? originYard = null)
     {
         var allMaterials = await _context.Materials.AsNoTracking().ToListAsync();
 
-        var positiveTypes = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
-        {
-            "Rec", "Transfer In", "Received", ""
-        };
+        var filteredMaterials = allMaterials
+            .Where(m => !string.Equals(m.TransactionType, "Quarantine", StringComparison.OrdinalIgnoreCase));
 
-        var negativeTypes = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        if (!string.IsNullOrWhiteSpace(originYard) &&
+            !string.Equals(originYard, "all", StringComparison.OrdinalIgnoreCase))
         {
-            "Kitted // Issued", "Transfer Out", "Surplus", "Shipped"
-        };
+            var targetYard = UserPersonaService.NormalizeYardName(originYard) ?? originYard.Trim();
+            filteredMaterials = filteredMaterials.Where(m =>
+                string.Equals(
+                    string.IsNullOrWhiteSpace(m.YardName) ? "Shep North" : m.YardName.Trim(),
+                    targetYard,
+                    StringComparison.OrdinalIgnoreCase));
+        }
 
-        // Group by BomId (if present and not N/A), otherwise Description
-        var groups = allMaterials
-            .Where(m => !string.Equals(m.TransactionType, "Quarantine", StringComparison.OrdinalIgnoreCase))
-            .GroupBy(m =>
-            {
-                var bom = (m.BomId ?? string.Empty).Trim();
-                return (!string.IsNullOrEmpty(bom) && !bom.Equals("N/A", StringComparison.OrdinalIgnoreCase))
-                    ? ("BOM:" + bom)
-                    : ("DESC:" + (m.Description ?? string.Empty).Trim().ToUpperInvariant());
-            });
+        // Group by (YardName, BomId/Description) so identical bins/BOMs across yards never collide
+        var groups = filteredMaterials.GroupBy(m =>
+        {
+            var yard = string.IsNullOrWhiteSpace(m.YardName) ? "Shep North" : m.YardName.Trim();
+            var bom = (m.BomId ?? string.Empty).Trim();
+            var keyPart = (!string.IsNullOrEmpty(bom) && !bom.Equals("N/A", StringComparison.OrdinalIgnoreCase))
+                ? ("BOM:" + bom)
+                : ("DESC:" + (m.Description ?? string.Empty).Trim().ToUpperInvariant());
+            return $"{yard.ToUpperInvariant()}|{keyPart}";
+        });
 
         var results = new List<AvailableStockItem>();
 
         foreach (var group in groups)
         {
             decimal pos = group
-                .Where(m => positiveTypes.Contains((m.TransactionType ?? "").Trim()))
+                .Where(m => PositiveStockTypes.Contains((m.TransactionType ?? "").Trim()))
                 .Sum(m => m.QuantityReceived);
 
             decimal neg = group
-                .Where(m => negativeTypes.Contains((m.TransactionType ?? "").Trim()))
+                .Where(m => NegativeStockTypes.Contains((m.TransactionType ?? "").Trim()))
                 .Sum(m => m.QuantityShipped > 0 ? m.QuantityShipped : m.QuantityReceived);
 
             decimal available = pos - neg;
             if (available <= 0) continue;
 
             var first = group.First();
+            var yardName = string.IsNullOrWhiteSpace(first.YardName) ? "Shep North" : first.YardName.Trim();
+
             var distinctHeats = group
                 .Select(m => m.HeatNumber)
                 .Where(h => !string.IsNullOrWhiteSpace(h))
@@ -174,14 +197,21 @@ public class ShippingService
                 .ToList();
 
             var distinctBins = group
+                .Where(m => PositiveStockTypes.Contains((m.TransactionType ?? "").Trim()))
                 .Select(m => m.BinLocation)
                 .Where(b => !string.IsNullOrWhiteSpace(b))
                 .Distinct()
                 .ToList();
 
+            if (distinctBins.Count == 0 && !string.IsNullOrWhiteSpace(first.BinLocation))
+            {
+                distinctBins.Add(first.BinLocation);
+            }
+
             results.Add(new AvailableStockItem
             {
                 SourceMaterialItemId = first.Id,
+                YardName = yardName,
                 BomId = first.BomId ?? string.Empty,
                 Description = first.Description ?? string.Empty,
                 Category = first.Category ?? string.Empty,
@@ -199,16 +229,20 @@ public class ShippingService
                 r.BomId.Contains(term, StringComparison.OrdinalIgnoreCase) ||
                 r.Description.Contains(term, StringComparison.OrdinalIgnoreCase) ||
                 r.HeatNumber.Contains(term, StringComparison.OrdinalIgnoreCase) ||
-                r.BinLocation.Contains(term, StringComparison.OrdinalIgnoreCase)).ToList();
+                r.BinLocation.Contains(term, StringComparison.OrdinalIgnoreCase) ||
+                r.YardName.Contains(term, StringComparison.OrdinalIgnoreCase)).ToList();
         }
 
-        return results.OrderByDescending(r => r.AvailableOnHand).ToList();
+        return results
+            .OrderBy(r => r.YardName)
+            .ThenByDescending(r => r.AvailableOnHand)
+            .ToList();
     }
 
     /// <summary>
     /// Reads assembly items from Data/Imports/251078 MMT - Item Report - ASSM.csv (or FAB.csv)
     /// </summary>
-    public static async Task<List<AssemblySpoolItem>> LoadAssemblyItemsAsync(
+    public static Task<List<AssemblySpoolItem>> LoadAssemblyItemsAsync(
         string? priorityFilter = null,
         string? kittingOrderFilter = null,
         string? searchTerm = null,
@@ -217,7 +251,7 @@ public class ShippingService
         var csvPath = ResolveAssmCsvPath();
         if (csvPath == null || !File.Exists(csvPath))
         {
-            return new List<AssemblySpoolItem>();
+            return Task.FromResult(new List<AssemblySpoolItem>());
         }
 
         var results = new List<AssemblySpoolItem>();
@@ -287,7 +321,6 @@ public class ShippingService
                 qty = parsedQty;
             }
 
-            // Apply filters
             if (!string.IsNullOrWhiteSpace(priorityFilter) && !priority.Equals(priorityFilter.Trim(), StringComparison.OrdinalIgnoreCase))
             {
                 continue;
@@ -332,88 +365,225 @@ public class ShippingService
             }
         }
 
-        return await Task.FromResult(results);
+        return Task.FromResult(results);
     }
 
     /// <summary>
-    /// Idempotently deducts shop inventory for a Bill of Lading.
-    /// Creates MaterialItem records with TransactionType = "Shipped" and LinkedBolId = bol.Id.
-    /// Re-dispatching/editing never double-deducts when InventoryDeducted is already true.
+    /// Stages shop stock into a staging location (e.g. "Walkway") when an unsigned Draft or Ready for Driver BOL is created.
+    /// Does NOT create an ExpectedOrder at the destination yard until the driver signs.
     /// </summary>
-    public async Task<bool> DeductShopInventoryAsync(BillOfLading bol)
+    public async Task<bool> StageBolInventoryAsync(BillOfLading bol, string stagingLocation = "Walkway")
     {
-        if (bol == null) return false;
-
-        // Idempotency check: if already flagged as deducted, do nothing
-        if (bol.InventoryDeducted)
+        if (bol == null || bol.InventoryStaged || bol.InventoryDeducted)
         {
             return false;
         }
 
-        // Double check if ledger rows already exist for this BOL
-        bool existingDeductions = await _context.Materials
-            .AnyAsync(m => m.LinkedBolId == bol.Id && m.TransactionType == "Shipped");
+        bool alreadyHasLedgerRows = await _context.Materials.AnyAsync(m =>
+            m.LinkedBolId == bol.Id &&
+            (m.TransactionType == "Staged" || m.TransactionType == "Outbound" || m.TransactionType == "Shipped"));
 
-        if (existingDeductions)
+        if (alreadyHasLedgerRows)
         {
-            bol.InventoryDeducted = true;
+            bol.InventoryStaged = true;
             await _context.SaveChangesAsync();
             return false;
         }
 
-        // Ensure line items are present
-        var lineItems = bol.LineItems;
-        if (lineItems == null || lineItems.Count == 0)
+        var lineItems = await ResolveLineItemsForBolAsync(bol);
+        if (lineItems.Count == 0)
         {
-            lineItems = await _context.BolLineItems
-                .Where(l => l.BillOfLadingId == bol.Id || (l.BillOfLadingId == 0 && l.BolNumber == bol.BolNumber))
-                .ToListAsync();
+            return false;
         }
 
-        if (lineItems != null && lineItems.Count > 0)
+        string effectiveOriginYard = ResolveOriginYard(bol.OriginYard);
+        string effectiveStagingLoc = string.IsNullOrWhiteSpace(stagingLocation) ? "Walkway" : stagingLocation.Trim();
+
+        foreach (var item in lineItems)
         {
-            foreach (var item in lineItems)
-            {
-                if (item.Quantity <= 0) continue;
+            if (item.Quantity <= 0) continue;
 
-                var shippedItem = new MaterialItem
-                {
-                    JobNumber = string.IsNullOrWhiteSpace(bol.JobNumber) ? "251078C" : bol.JobNumber.Trim(),
-                    PoNumber = $"BOL-{bol.BolNumber}",
-                    Description = item.Description,
-                    BomId = item.BomId,
-                    Category = string.IsNullOrWhiteSpace(item.Category) ? bol.Type : item.Category,
-                    QuantityReceived = item.Quantity,
-                    QuantityShipped = item.Quantity,
-                    Unit = string.IsNullOrWhiteSpace(item.Unit) ? "EA" : item.Unit,
-                    HeatNumber = item.HeatNumber,
-                    SerialNumber = item.SerialOrTagNumber,
-                    BinLocation = string.IsNullOrWhiteSpace(item.KittedLocation) ? "SHIPPED" : item.KittedLocation,
-                    ReceivedBy = string.IsNullOrWhiteSpace(bol.Kitter) ? "Shipping" : bol.Kitter,
-                    ReceivedDate = DateTime.Now,
-                    Status = "Shipped",
-                    TransactionType = "Shipped",
-                    FormNumber = bol.BolNumber,
-                    LinkedBolId = bol.Id,
-                    Notes = $"Shipped via BOL {bol.BolNumber} ({item.KittedLocation})"
-                };
+            var stagedItem = BuildLedgerRowFromLineItem(
+                bol,
+                item,
+                effectiveOriginYard,
+                transactionType: "Staged",
+                status: "Staged for Shipping",
+                binLocation: effectiveStagingLoc,
+                previousBinLocation: string.IsNullOrWhiteSpace(item.SourceLocation) ? "Shop Stock" : item.SourceLocation.Trim(),
+                notes: $"Staged for BOL {bol.BolNumber} ({item.KittedLocation})");
 
-                _context.Materials.Add(shippedItem);
-            }
+            _context.Materials.Add(stagedItem);
         }
 
-        bol.InventoryDeducted = true;
+        bol.OriginYard = effectiveOriginYard;
+        bol.InventoryStaged = true;
+        bol.InventoryDeducted = false;
         await _context.SaveChangesAsync();
 
-        // Update JSON persistence
         var allBols = await _context.BillsOfLading.Include(b => b.LineItems).ToListAsync();
-        BillOfLading.SavePersistedBols(allBols);
+        PersistBolsIfRelational(allBols);
 
         return true;
     }
 
     /// <summary>
-    /// Processes digital driver signature, updates status to "Signed & Dispatched", and triggers inventory deduction.
+    /// Idempotently transitions staged stock or deducts shop inventory when a BOL is signed and dispatched:
+    /// - Inter-Yard Transfer: transitions Staged -> Outbound (IsOutboundCleared = false) and creates 1 ExpectedOrder at DestinationYard.
+    /// - External Client: transitions Staged -> Shipped permanently with NO ExpectedOrder created.
+    /// </summary>
+    public async Task<bool> DeductShopInventoryAsync(BillOfLading bol)
+    {
+        if (bol == null) return false;
+
+        string effectiveOriginYard = ResolveOriginYard(bol.OriginYard);
+        bol.OriginYard = effectiveOriginYard;
+
+        var linkedRows = await _context.Materials
+            .Where(m => m.LinkedBolId == bol.Id)
+            .ToListAsync();
+
+        var stagedRows = linkedRows
+            .Where(m => string.Equals(m.TransactionType, "Staged", StringComparison.OrdinalIgnoreCase))
+            .ToList();
+
+        bool hasDispatchedRows = linkedRows.Any(m =>
+            string.Equals(m.TransactionType, "Outbound", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(m.TransactionType, "Shipped", StringComparison.OrdinalIgnoreCase));
+
+        bool expectedOrderExists = !bol.IsInterYardTransfer ||
+            await _context.ExpectedOrders.AnyAsync(o => o.SourceBolId == bol.Id);
+
+        if (bol.InventoryDeducted && stagedRows.Count == 0 && (hasDispatchedRows || linkedRows.Count == 0) && expectedOrderExists)
+        {
+            return false;
+        }
+
+        bool changed = false;
+
+        if (bol.IsInterYardTransfer)
+        {
+            string destYard = UserPersonaService.NormalizeYardName(bol.DestinationYard) ?? bol.DestinationYard!.Trim();
+            bol.DestinationYard = destYard;
+
+            if (stagedRows.Count > 0)
+            {
+                foreach (var row in stagedRows)
+                {
+                    row.TransactionType = "Outbound";
+                    row.Status = "Outbound - In Transit";
+                    row.YardName = effectiveOriginYard;
+                    row.OriginYard = effectiveOriginYard;
+                    row.DestinationYard = destYard;
+                    row.IsOutboundCleared = false;
+                    changed = true;
+                }
+            }
+            else if (!hasDispatchedRows && !bol.InventoryDeducted)
+            {
+                var lineItems = await ResolveLineItemsForBolAsync(bol);
+                foreach (var item in lineItems)
+                {
+                    if (item.Quantity <= 0) continue;
+
+                    var outboundRow = BuildLedgerRowFromLineItem(
+                        bol,
+                        item,
+                        effectiveOriginYard,
+                        transactionType: "Outbound",
+                        status: "Outbound - In Transit",
+                        binLocation: "Walkway",
+                        previousBinLocation: string.IsNullOrWhiteSpace(item.SourceLocation) ? "Shop Stock" : item.SourceLocation.Trim(),
+                        notes: $"Outbound inter-yard transfer via BOL {bol.BolNumber} to {destYard} ({item.KittedLocation})");
+                    outboundRow.IsOutboundCleared = false;
+                    _context.Materials.Add(outboundRow);
+                    changed = true;
+                }
+            }
+
+            if (!expectedOrderExists)
+            {
+                var incomingOrder = new ExpectedOrder
+                {
+                    SourceBolId = bol.Id,
+                    OriginYard = effectiveOriginYard,
+                    DestinationYard = destYard,
+                    JobNumber = string.IsNullOrWhiteSpace(bol.JobNumber) ? "251078C" : bol.JobNumber.Trim(),
+                    PoNumber = bol.BolNumber,
+                    BolNumber = bol.BolNumber,
+                    PackingSlipNumber = bol.BolNumber,
+                    VendorName = $"Alstar Yard Transfer ({effectiveOriginYard})",
+                    LoadType = bol.Type,
+                    ShipmentNature = "Inter-Yard Transfer",
+                    PalletCount = bol.PalletCount,
+                    CrateCount = bol.CrateCount,
+                    ExpectedDate = DateTime.Today,
+                    YardStatus = "In Transit",
+                    ReceivingStatus = "Not Received",
+                    ClientName = "CNRL",
+                    Notes = $"Inter-yard shipment signed by driver {bol.DriverName} on {bol.BolNumber} from {effectiveOriginYard}."
+                };
+                _context.ExpectedOrders.Add(incomingOrder);
+                changed = true;
+            }
+        }
+        else
+        {
+            if (stagedRows.Count > 0)
+            {
+                foreach (var row in stagedRows)
+                {
+                    row.TransactionType = "Shipped";
+                    row.Status = "Shipped";
+                    row.YardName = effectiveOriginYard;
+                    row.OriginYard = effectiveOriginYard;
+                    changed = true;
+                }
+            }
+            else if (!hasDispatchedRows && !bol.InventoryDeducted)
+            {
+                var lineItems = await ResolveLineItemsForBolAsync(bol);
+                foreach (var item in lineItems)
+                {
+                    if (item.Quantity <= 0) continue;
+
+                    var shippedRow = BuildLedgerRowFromLineItem(
+                        bol,
+                        item,
+                        effectiveOriginYard,
+                        transactionType: "Shipped",
+                        status: "Shipped",
+                        binLocation: string.IsNullOrWhiteSpace(item.KittedLocation) ? "SHIPPED" : item.KittedLocation.Trim(),
+                        previousBinLocation: string.IsNullOrWhiteSpace(item.SourceLocation) ? "Shop Stock" : item.SourceLocation.Trim(),
+                        notes: $"Shipped via BOL {bol.BolNumber} ({item.KittedLocation})");
+                    _context.Materials.Add(shippedRow);
+                    changed = true;
+                }
+            }
+        }
+
+        if (!bol.InventoryStaged || !bol.InventoryDeducted)
+        {
+            bol.InventoryStaged = true;
+            bol.InventoryDeducted = true;
+            changed = true;
+        }
+
+        if (!changed)
+        {
+            return false;
+        }
+
+        await _context.SaveChangesAsync();
+
+        var allBols = await _context.BillsOfLading.Include(b => b.LineItems).ToListAsync();
+        PersistBolsIfRelational(allBols);
+
+        return true;
+    }
+
+    /// <summary>
+    /// Processes digital driver signature, updates status to "Signed & Dispatched", and triggers closed-loop handoff/deduction.
     /// </summary>
     public async Task<bool> SignAndDispatchAsync(
         int bolId,
@@ -447,19 +617,19 @@ public class ShippingService
         await _context.SaveChangesAsync();
 
         var allBols = await _context.BillsOfLading.Include(b => b.LineItems).ToListAsync();
-        BillOfLading.SavePersistedBols(allBols);
+        PersistBolsIfRelational(allBols);
 
         return true;
     }
 
     /// <summary>
-    /// Syncs line items for a given Bill of Lading, recalculating PalletCount and CrateCount.
+    /// Syncs line items for a given Bill of Lading, recalculating PalletCount and CrateCount,
+    /// and updates Staged inventory rows if the BOL is not yet dispatched.
     /// </summary>
-    public async Task UpdateBolLineItemsAsync(BillOfLading bol, List<BolLineItem> lineItems)
+    public async Task UpdateBolLineItemsAsync(BillOfLading bol, List<BolLineItem> lineItems, string stagingLocation = "Walkway")
     {
         if (bol == null) return;
 
-        // Remove old items for this BOL
         var existing = await _context.BolLineItems
             .Where(l => l.BillOfLadingId == bol.Id || (l.BillOfLadingId == 0 && l.BolNumber == bol.BolNumber))
             .ToListAsync();
@@ -469,9 +639,9 @@ public class ShippingService
             _context.BolLineItems.RemoveRange(existing);
         }
 
-        // Add updated line items
         foreach (var item in lineItems)
         {
+            item.Id = 0;
             item.BillOfLadingId = bol.Id;
             item.BolNumber = bol.BolNumber;
             _context.BolLineItems.Add(item);
@@ -479,7 +649,6 @@ public class ShippingService
 
         bol.LineItems = lineItems;
 
-        // Auto-compute Pallet & Crate counts from item packaging locations
         if (lineItems.Count > 0)
         {
             var (pallets, crates) = ComputePalletAndCrateCounts(lineItems.Select(l => l.KittedLocation));
@@ -487,10 +656,88 @@ public class ShippingService
             bol.CrateCount = Math.Max(bol.CrateCount, crates);
         }
 
+        // If unsigned/not yet deducted, refresh Staged ledger rows cleanly
+        if (!bol.InventoryDeducted && !string.Equals(bol.Status, "Signed & Dispatched", StringComparison.OrdinalIgnoreCase))
+        {
+            var oldStaged = await _context.Materials
+                .Where(m => m.LinkedBolId == bol.Id && m.TransactionType == "Staged")
+                .ToListAsync();
+            if (oldStaged.Count > 0)
+            {
+                _context.Materials.RemoveRange(oldStaged);
+            }
+            bol.InventoryStaged = false;
+            await _context.SaveChangesAsync();
+
+            if (lineItems.Count > 0)
+            {
+                await StageBolInventoryAsync(bol, stagingLocation);
+                return;
+            }
+        }
+
         await _context.SaveChangesAsync();
 
         var allBols = await _context.BillsOfLading.Include(b => b.LineItems).ToListAsync();
-        BillOfLading.SavePersistedBols(allBols);
+        PersistBolsIfRelational(allBols);
+    }
+
+    private async Task<List<BolLineItem>> ResolveLineItemsForBolAsync(BillOfLading bol)
+    {
+        if (bol.LineItems != null && bol.LineItems.Count > 0)
+        {
+            return bol.LineItems;
+        }
+
+        return await _context.BolLineItems
+            .Where(l => l.BillOfLadingId == bol.Id || (l.BillOfLadingId == 0 && l.BolNumber == bol.BolNumber))
+            .ToListAsync();
+    }
+
+    private static string ResolveOriginYard(string? yardName)
+    {
+        if (string.IsNullOrWhiteSpace(yardName)) return "Shep North";
+        return UserPersonaService.NormalizeYardName(yardName) ?? yardName.Trim();
+    }
+
+    private static MaterialItem BuildLedgerRowFromLineItem(
+        BillOfLading bol,
+        BolLineItem item,
+        string originYard,
+        string transactionType,
+        string status,
+        string binLocation,
+        string previousBinLocation,
+        string notes)
+    {
+        return new MaterialItem
+        {
+            JobNumber = string.IsNullOrWhiteSpace(bol.JobNumber) ? "251078C" : bol.JobNumber.Trim(),
+            PoNumber = $"BOL-{bol.BolNumber}",
+            Description = item.Description,
+            BomId = item.BomId,
+            Category = string.IsNullOrWhiteSpace(item.Category) ? bol.Type : item.Category,
+            QuantityReceived = item.Quantity,
+            QuantityShipped = item.Quantity,
+            Unit = string.IsNullOrWhiteSpace(item.Unit) ? "EA" : item.Unit,
+            HeatNumber = item.HeatNumber,
+            SerialNumber = item.SerialOrTagNumber,
+            YardName = originYard,
+            OriginYard = originYard,
+            DestinationYard = bol.DestinationYard,
+            BinLocation = binLocation,
+            PreviousBinLocation = previousBinLocation,
+            ReceivedBy = string.IsNullOrWhiteSpace(bol.Kitter) ? "Shipping" : bol.Kitter,
+            ReceivedDate = DateTime.Now,
+            Status = status,
+            TransactionType = transactionType,
+            FormNumber = bol.BolNumber,
+            LinkedBolId = bol.Id,
+            KittingType = bol.Type,
+            ControlNumber = bol.ControlNumber,
+            Priority = bol.Priorities,
+            Notes = notes
+        };
     }
 
     private static string? ResolveAssmCsvPath()
@@ -569,6 +816,7 @@ public class ShippingService
 public class AvailableStockItem
 {
     public int? SourceMaterialItemId { get; set; }
+    public string YardName { get; set; } = "Shep North";
     public string BomId { get; set; } = string.Empty;
     public string Description { get; set; } = string.Empty;
     public string Category { get; set; } = string.Empty;
