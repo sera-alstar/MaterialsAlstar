@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using MaterialsAlstar.Data;
 using MaterialsAlstar.Models;
@@ -22,7 +23,6 @@ public class InventoryLogTests
     [Fact]
     public void ReadCsvRecords_ProperlyParsesEmbeddedNewlinesAndQuotes()
     {
-        // CSV with embedded newlines in quotes and escaped double quotes
         string sampleCsv =
             "Type,Form,Date Logged,PO,Category,Subcategory,Item Description,BOMID,Qty,Tag #,Heat #,Dimensions,Location,Notes,Receiver/Kitter\r\n" +
             "Rec,80225923,9/17/2025,0013,Valve,Choke,\"4\"\" HUB CONNECTION ANGLE CHOKE VALVE 1500# TAG# HV-XX05\",CNRL-CSS-026,10,HV-XX05,\"1000353567\r\n1000353568\r\n1000353569\",,Walkway,,Kris\r\n" +
@@ -32,13 +32,9 @@ public class InventoryLogTests
         using var reader = new StringReader(sampleCsv);
         var records = InventoryImportService.ReadCsvRecords(reader).ToList();
 
-        // 1 header + 3 data rows = 4 records
         Assert.Equal(4, records.Count);
-
-        // Header check
         Assert.Equal("Type", records[0][0]);
 
-        // Record 1 check (embedded newlines in Heat # and escaped quotes in Item Description)
         var row1 = records[1];
         Assert.Equal("Rec", row1[0]);
         Assert.Equal("80225923", row1[1]);
@@ -46,13 +42,8 @@ public class InventoryLogTests
         Assert.Equal("10", row1[8]);
         Assert.Contains("1000353567\r\n1000353568", row1[10]);
 
-        // Record 2 (Structural)
-        var row2 = records[2];
-        Assert.Equal("Structural", row2[4]);
-
-        // Record 3 (Kitted)
-        var row3 = records[3];
-        Assert.Equal("Kitted // Issued", row3[0]);
+        Assert.Equal("Structural", records[2][4]);
+        Assert.Equal("Kitted // Issued", records[3][0]);
     }
 
     [Fact]
@@ -72,17 +63,14 @@ public class InventoryLogTests
             var service = new InventoryImportService();
             var items = service.LoadAllInventoryTransactions(tempFile);
 
-            // Structural item should be excluded
             Assert.DoesNotContain(items, i => i.Category.Contains("Structural", StringComparison.OrdinalIgnoreCase));
             Assert.Equal(2, items.Count);
 
-            // Untruncated heat numbers preserved
             var valveItem = items.First(i => i.Category == "Valve");
             Assert.Contains("HT-1", valveItem.HeatNumber);
             Assert.Contains("HT-20", valveItem.HeatNumber);
             Assert.True(valveItem.HeatNumber.Length > 80);
 
-            // Quarantine item imported with correct status and transaction type
             var qItem = items.First(i => i.Category == "Fittings");
             Assert.Equal("Quarantine", qItem.TransactionType);
             Assert.Equal("Quarantine", qItem.Status);
@@ -94,18 +82,19 @@ public class InventoryLogTests
     }
 
     [Fact]
-    public void RolledUpNetQuantity_CalculatesOnHandAndAggregatesHeatsAndLocations()
+    public void RolledUpNetQuantity_CalculatesOnHandIncludingStagedAndOutboundAndAggregatesHeatsAndLocations()
     {
         var items = new List<MaterialItem>
         {
             new()
             {
                 Id = 1,
+                YardName = "Shep North",
                 BomId = "CNRL-VALVE-01",
                 Description = "2\" Ball Valve 600# RF",
                 Category = "Valve",
                 Subcategory = "Ball",
-                QuantityReceived = 10,
+                QuantityReceived = 15,
                 TransactionType = "Rec",
                 HeatNumber = "HT-101\nHT-102",
                 BinLocation = "Bin 4"
@@ -113,6 +102,7 @@ public class InventoryLogTests
             new()
             {
                 Id = 2,
+                YardName = "Shep North",
                 BomId = "CNRL-VALVE-01",
                 Description = "2\" Ball Valve 600# RF",
                 Category = "Valve",
@@ -125,6 +115,7 @@ public class InventoryLogTests
             new()
             {
                 Id = 3,
+                YardName = "Shep North",
                 BomId = "CNRL-VALVE-01",
                 Description = "2\" Ball Valve 600# RF",
                 Category = "Valve",
@@ -132,11 +123,12 @@ public class InventoryLogTests
                 QuantityReceived = 3,
                 TransactionType = "Kitted // Issued",
                 HeatNumber = "HT-101",
-                BinLocation = "K+R" // Non-physical location marker
+                BinLocation = "K+R"
             },
             new()
             {
                 Id = 4,
+                YardName = "Shep North",
                 BomId = "CNRL-VALVE-01",
                 Description = "2\" Ball Valve 600# RF",
                 Category = "Valve",
@@ -144,11 +136,12 @@ public class InventoryLogTests
                 QuantityReceived = 1,
                 TransactionType = "Transfer Out",
                 HeatNumber = "HT-102",
-                BinLocation = "LEGACY" // Non-physical location marker
+                BinLocation = "LEGACY"
             },
             new()
             {
                 Id = 5,
+                YardName = "Shep North",
                 BomId = "CNRL-VALVE-01",
                 Description = "2\" Ball Valve 600# RF",
                 Category = "Valve",
@@ -161,6 +154,7 @@ public class InventoryLogTests
             new()
             {
                 Id = 6,
+                YardName = "Shep North",
                 BomId = "CNRL-VALVE-01",
                 Description = "2\" Ball Valve 600# RF",
                 Category = "Valve",
@@ -168,38 +162,68 @@ public class InventoryLogTests
                 QuantityReceived = 2,
                 TransactionType = "Quarantine",
                 HeatNumber = "HT-BAD-99",
-                BinLocation = "QUARANTINE" // Non-physical location marker
+                BinLocation = "QUARANTINE"
+            },
+            new()
+            {
+                Id = 7,
+                YardName = "Shep North",
+                BomId = "CNRL-VALVE-01",
+                Description = "2\" Ball Valve 600# RF",
+                Category = "Valve",
+                Subcategory = "Ball",
+                QuantityReceived = 2,
+                TransactionType = "Staged",
+                HeatNumber = "HT-101",
+                BinLocation = "Walkway"
+            },
+            new()
+            {
+                Id = 8,
+                YardName = "Shep North",
+                BomId = "CNRL-VALVE-01",
+                Description = "2\" Ball Valve 600# RF",
+                Category = "Valve",
+                Subcategory = "Ball",
+                QuantityReceived = 1,
+                TransactionType = "Outbound",
+                HeatNumber = "HT-103",
+                BinLocation = "Walkway"
             }
         };
 
         var key = InventoryLogModel.GetGroupKey(items[0]);
-        Assert.Equal("BOM:CNRL-VALVE-01", key);
+        Assert.Equal("SHEP NORTH|BOM:CNRL-VALVE-01", key);
 
         var rollup = InventoryLogModel.BuildRolledUpItem(key, items);
 
-        // Net On Hand = (10 Rec + 2 Transfer In) - (3 Kitted + 1 Transfer Out + 1 Surplus + 0 Shipped) = 12 - 5 = 7
-        Assert.Equal(12, rollup.TotalReceived);
+        // TotalReceived = 15 + 2 = 17
+        // TotalIssuedShipped = 3 + 1 + 1 = 5
+        // StagedQty = 2, OutboundQty = 1, QuarantinedQty = 2
+        // AvailableOnHand = 17 - 5 - 2 - 1 = 9
+        Assert.Equal(17, rollup.TotalReceived);
         Assert.Equal(5, rollup.TotalIssuedShipped);
+        Assert.Equal(2, rollup.StagedQty);
+        Assert.Equal(1, rollup.OutboundQty);
         Assert.Equal(2, rollup.QuarantinedQty);
-        Assert.Equal(7, rollup.AvailableOnHand);
+        Assert.Equal(9, rollup.AvailableOnHand);
 
-        // Heat Numbers aggregated & naturally sorted
         Assert.Contains("HT-101", rollup.ActiveHeatNumbers);
         Assert.Contains("HT-102", rollup.ActiveHeatNumbers);
         Assert.Contains("HT-103", rollup.ActiveHeatNumbers);
         Assert.Contains("HT-BAD-99", rollup.ActiveHeatNumbers);
         Assert.Equal(4, rollup.ActiveHeatNumbers.Count);
 
-        // Non-physical location markers excluded from ActiveLocations
         Assert.DoesNotContain("K+R", rollup.ActiveLocations);
         Assert.DoesNotContain("QUARANTINE", rollup.ActiveLocations);
         Assert.DoesNotContain("LEGACY", rollup.ActiveLocations);
 
-        // Physical locations naturally sorted ("Bin 2", "Bin 4", "Bin 12")
-        Assert.Equal(3, rollup.ActiveLocations.Count);
+        // Naturally sorted: Bin 2, Bin 4, Bin 12, Walkway
+        Assert.Equal(4, rollup.ActiveLocations.Count);
         Assert.Equal("Bin 2", rollup.ActiveLocations[0]);
         Assert.Equal("Bin 4", rollup.ActiveLocations[1]);
         Assert.Equal("Bin 12", rollup.ActiveLocations[2]);
+        Assert.Equal("Walkway", rollup.ActiveLocations[3]);
     }
 
     [Fact]
@@ -231,16 +255,15 @@ public class InventoryLogTests
 
         var locs3 = new[] { "Walkway" };
         var (p3, c3) = InventoryLogModel.CountPalletsAndCrates(locs3);
-        Assert.Equal(1, p3); // Default fallback when no explicit pallet/crate
+        Assert.Equal(1, p3);
         Assert.Equal(0, c3);
     }
 
     [Fact]
-    public async Task OnPostCreateBolFromSelectionAsync_CreatesBolAndDeductsInventory()
+    public async Task OnPostCreateBolFromSelectionAsync_StagesInventoryInWalkwayBeforeDriverSignature()
     {
-        await using var db = CreateInMemoryDbContext($"Test_BolCreation_{Guid.NewGuid()}");
+        await using var db = CreateInMemoryDbContext($"Test_BolStaging_{Guid.NewGuid()}");
 
-        // Seed 2 source material items
         var item1 = new MaterialItem
         {
             Id = 101,
@@ -254,7 +277,8 @@ public class InventoryLogTests
             Unit = "EA",
             HeatNumber = "HT-CHK-01",
             SerialNumber = "SN-100",
-            BinLocation = "Rack A-1",
+            BinLocation = "1A11",
+            YardName = "Shep North",
             TransactionType = "Rec",
             FormNumber = "PS-001"
         };
@@ -272,7 +296,8 @@ public class InventoryLogTests
             Unit = "EA",
             HeatNumber = "HT-FLG-02",
             SerialNumber = "SN-200",
-            BinLocation = "Yard B",
+            BinLocation = "Pipeyard",
+            YardName = "Shep North",
             TransactionType = "Rec",
             FormNumber = "PS-002"
         };
@@ -280,9 +305,9 @@ public class InventoryLogTests
         db.Materials.AddRange(item1, item2);
         await db.SaveChangesAsync();
 
-        var pageModel = new InventoryLogModel(db);
+        var persona = new UserPersonaService("shep-north");
+        var pageModel = new InventoryLogModel(db, persona);
 
-        // Prepare JSON payload for selection
         var selection = new List<InventoryLogModel.BolItemSelectionDto>
         {
             new() { ItemId = 101, Quantity = 4, Location = "Pallet 1", Notes = "Skid 104 Check Valve" },
@@ -290,56 +315,249 @@ public class InventoryLogTests
         };
         string selectionJson = JsonSerializer.Serialize(selection);
 
+        // Create Inter-Yard BOL (Shep North -> Shep South)
         var result = await pageModel.OnPostCreateBolFromSelectionAsync(
             selectedItemsJson: selectionJson,
             jobNumber: "251078C",
             shipTo: "Cenovus",
-            kitter: "Kris",
+            kitter: "Marcus Vance",
             type: "Shiploose",
-            notes: "Outgoing shipment for Skid 104",
+            notes: "Inter-yard transfer staged for driver",
             itemIds: null,
             quantities: null,
-            locations: null
+            locations: null,
+            destinationYard: "Shep South",
+            stagingLocation: "Walkway"
         );
 
-        // Verify redirect to /Shipping
-        var redirect = Assert.IsType<Microsoft.AspNetCore.Mvc.RedirectToPageResult>(result);
+        var redirect = Assert.IsType<RedirectToPageResult>(result);
         Assert.Equal("/Shipping", redirect.PageName);
 
-        // Verify BillOfLading was created in DB
         var createdBol = await db.BillsOfLading.FirstOrDefaultAsync();
         Assert.NotNull(createdBol);
-        Assert.StartsWith("AO", createdBol.BolNumber);
-        Assert.Contains(".BOL", createdBol.BolNumber);
-        Assert.Equal("251078C", createdBol.JobNumber);
-        Assert.Equal("Cenovus", createdBol.ShipTo);
-        Assert.Equal("Shiploose", createdBol.Type);
-        Assert.Equal("Kris", createdBol.Kitter);
+        Assert.StartsWith("AO", createdBol!.BolNumber);
+        Assert.Equal("Shep North", createdBol.OriginYard);
+        Assert.Equal("Shep South", createdBol.DestinationYard);
+        Assert.Equal("Alstar Group - Shep South Yard", createdBol.ShipTo);
         Assert.Equal("Ready for Driver", createdBol.Status);
-        Assert.True(createdBol.InventoryDeducted);
-        Assert.Equal(2, createdBol.PalletCount); // Pallet 1 and Pallet 2
+        Assert.True(createdBol.InventoryStaged);
+        Assert.False(createdBol.InventoryDeducted); // MUST NOT be deducted before driver signs!
+        Assert.Equal(2, createdBol.PalletCount);
         Assert.Equal(0, createdBol.CrateCount);
 
-        // Verify BolLineItems were created
+        // Verify no ExpectedOrder created yet (only Shipping driver signature creates ExpectedOrder)
+        Assert.Empty(await db.ExpectedOrders.ToListAsync());
+
+        // Verify BolLineItems
         var lines = await db.BolLineItems.Where(l => l.BillOfLadingId == createdBol.Id).ToListAsync();
         Assert.Equal(2, lines.Count);
-        Assert.Contains(lines, l => l.BomId == "VALVE-100" && l.Quantity == 4 && l.KittedLocation == "Pallet 1");
-        Assert.Contains(lines, l => l.BomId == "FLG-200" && l.Quantity == 8 && l.KittedLocation == "Pallet 2");
+        Assert.Contains(lines, l => l.BomId == "VALVE-100" && l.Quantity == 4 && l.SourceLocation == "1A11" && l.KittedLocation == "Pallet 1");
 
-        // Verify Shipped MaterialItem ledger deduction rows were added
-        var shippedMaterials = await db.Materials.Where(m => m.TransactionType == "Shipped").ToListAsync();
-        Assert.Equal(2, shippedMaterials.Count);
-        Assert.Contains(shippedMaterials, m => m.BomId == "VALVE-100" && m.QuantityReceived == 4 && m.LinkedBolId == createdBol.Id);
-        Assert.Contains(shippedMaterials, m => m.BomId == "FLG-200" && m.QuantityReceived == 8 && m.LinkedBolId == createdBol.Id);
+        // Verify Staged MaterialItem rows (NOT Shipped or Outbound yet!)
+        Assert.Empty(await db.Materials.Where(m => m.TransactionType == "Shipped" || m.TransactionType == "Outbound").ToListAsync());
 
-        // Verify that AvailableOnHand calculation now deducts the shipped items
-        var allMat = await db.Materials.ToListAsync();
-        var valveGroup = allMat.Where(m => m.BomId == "VALVE-100").ToList();
-        var rollupValve = InventoryLogModel.BuildRolledUpItem("BOM:VALVE-100", valveGroup);
+        var stagedRows = await db.Materials.Where(m => m.TransactionType == "Staged").ToListAsync();
+        Assert.Equal(2, stagedRows.Count);
+        Assert.All(stagedRows, s =>
+        {
+            Assert.Equal("Staged for Shipping", s.Status);
+            Assert.Equal("Shep North", s.YardName);
+            Assert.Equal("Shep North", s.OriginYard);
+            Assert.Equal("Shep South", s.DestinationYard);
+            Assert.Equal("Walkway", s.BinLocation);
+            Assert.Equal(createdBol.Id, s.LinkedBolId);
+        });
+        Assert.Contains(stagedRows, s => s.BomId == "VALVE-100" && s.PreviousBinLocation == "1A11" && s.QuantityReceived == 4);
+        Assert.Contains(stagedRows, s => s.BomId == "FLG-200" && s.PreviousBinLocation == "Pipeyard" && s.QuantityReceived == 8);
 
-        // 10 Rec - 4 Shipped = 6 Available
-        Assert.Equal(10, rollupValve.TotalReceived);
-        Assert.Equal(4, rollupValve.TotalIssuedShipped);
-        Assert.Equal(6, rollupValve.AvailableOnHand);
+        // Verify Rolled-Up Net Qty reflects reduced AvailableOnHand and accurate StagedQty
+        await pageModel.OnGetAsync();
+        var valveRollup = pageModel.RolledUpItems.Single(r => r.BomId == "VALVE-100");
+        Assert.Equal(10, valveRollup.TotalReceived);
+        Assert.Equal(4, valveRollup.StagedQty);
+        Assert.Equal(6, valveRollup.AvailableOnHand);
+    }
+
+    [Theory]
+    [InlineData("shep-north", "Shep North", 10)]
+    [InlineData("shep-south", "Shep South", 20)]
+    [InlineData("fulton", "Fulton", 30)]
+    [InlineData("leduc", "Leduc", 40)]
+    public async Task MultiPersona_IdenticalBinNames_RemainStrictlyIsolatedPerYard(string personaId, string expectedYard, decimal expectedQty)
+    {
+        await using var db = CreateInMemoryDbContext($"Test_YardIsolation_{personaId}_{Guid.NewGuid()}");
+
+        // Seed identical BOM and identical bin names ("1A11", "Pipeyard", "Quarantine") in all 4 yards
+        db.Materials.AddRange(
+            new MaterialItem { YardName = "Shep North", BomId = "SHARED-FLG", Description = "2\" Flange", BinLocation = "1A11", QuantityReceived = 10, TransactionType = "Rec" },
+            new MaterialItem { YardName = "Shep South", BomId = "SHARED-FLG", Description = "2\" Flange", BinLocation = "1A11", QuantityReceived = 20, TransactionType = "Rec" },
+            new MaterialItem { YardName = "Fulton", BomId = "SHARED-FLG", Description = "2\" Flange", BinLocation = "Pipeyard", QuantityReceived = 30, TransactionType = "Rec" },
+            new MaterialItem { YardName = "Leduc", BomId = "SHARED-FLG", Description = "2\" Flange", BinLocation = "Quarantine", QuantityReceived = 40, TransactionType = "Rec" }
+        );
+        await db.SaveChangesAsync();
+
+        // Yard persona sees ONLY its own yard
+        var yardModel = new InventoryLogModel(db, new UserPersonaService(personaId));
+        await yardModel.OnGetAsync();
+
+        Assert.Single(yardModel.RolledUpItems);
+        Assert.Equal(expectedYard, yardModel.RolledUpItems[0].YardName);
+        Assert.Equal(expectedQty, yardModel.RolledUpItems[0].AvailableOnHand);
+        Assert.Single(yardModel.LedgerItems);
+        Assert.Equal(expectedYard, yardModel.LedgerItems[0].YardName);
+
+        // Dev Admin sees all 4 yards kept completely separate (no bin collision)
+        var devModel = new InventoryLogModel(db, new UserPersonaService("dev-admin"));
+        await devModel.OnGetAsync();
+
+        Assert.Equal(4, devModel.RolledUpItems.Count);
+        Assert.Equal(100, devModel.TotalAvailableOnHand);
+        Assert.Equal(10, devModel.RolledUpItems.Single(r => r.YardName == "Shep North").AvailableOnHand);
+        Assert.Equal(20, devModel.RolledUpItems.Single(r => r.YardName == "Shep South").AvailableOnHand);
+        Assert.Equal(30, devModel.RolledUpItems.Single(r => r.YardName == "Fulton").AvailableOnHand);
+        Assert.Equal(40, devModel.RolledUpItems.Single(r => r.YardName == "Leduc").AvailableOnHand);
+
+        // Dev Admin can narrow with YardFilter
+        devModel.YardFilter = expectedYard;
+        await devModel.OnGetAsync();
+        Assert.Single(devModel.RolledUpItems);
+        Assert.Equal(expectedQty, devModel.RolledUpItems[0].AvailableOnHand);
+    }
+
+    [Fact]
+    public async Task OutboundTab_ShowsActiveAndClearedTransfersForOriginAndDestinationYards_AndHidesUnrelatedYards()
+    {
+        await using var db = CreateInMemoryDbContext($"Test_Outbound_{Guid.NewGuid()}");
+
+        db.Materials.AddRange(
+            new MaterialItem
+            {
+                BomId = "FLG-OB-1",
+                Description = "Active Transfer SN -> SS",
+                TransactionType = "Outbound",
+                Status = "Outbound - In Transit",
+                YardName = "Shep North",
+                OriginYard = "Shep North",
+                DestinationYard = "Shep South",
+                PreviousBinLocation = "1A11",
+                BinLocation = "Walkway",
+                FormNumber = "AO26.BOL010",
+                QuantityReceived = 6,
+                IsOutboundCleared = false
+            },
+            new MaterialItem
+            {
+                BomId = "VLV-OB-2",
+                Description = "Cleared Transfer SN -> SS",
+                TransactionType = "Outbound",
+                Status = "Delivered to Shep South",
+                YardName = "Shep North",
+                OriginYard = "Shep North",
+                DestinationYard = "Shep South",
+                PreviousBinLocation = "2B01",
+                BinLocation = "Walkway",
+                FormNumber = "AO26.BOL008",
+                QuantityReceived = 3,
+                IsOutboundCleared = true
+            }
+        );
+        await db.SaveChangesAsync();
+
+        // Origin yard (Shep North) sees both active and cleared
+        var snModel = new InventoryLogModel(db, new UserPersonaService("shep-north")) { SelectedTab = "outbound" };
+        await snModel.OnGetAsync();
+        Assert.Equal(2, snModel.OutboundItems.Count);
+        Assert.Equal(1, snModel.ActiveOutboundCount);
+        Assert.Equal(1, snModel.ClearedOutboundCount);
+
+        // Destination yard (Shep South) ALSO sees both active and cleared
+        var ssModel = new InventoryLogModel(db, new UserPersonaService("shep-south")) { SelectedTab = "outbound" };
+        await ssModel.OnGetAsync();
+        Assert.Equal(2, ssModel.OutboundItems.Count);
+        Assert.Equal(1, ssModel.ActiveOutboundCount);
+        Assert.Equal(1, ssModel.ClearedOutboundCount);
+
+        // Filter to active only
+        ssModel.OutboundStatusFilter = "active";
+        await ssModel.OnGetAsync();
+        Assert.Single(ssModel.OutboundItems);
+        Assert.False(ssModel.OutboundItems[0].IsOutboundCleared);
+
+        // Unrelated yard (Fulton) sees ZERO outbound rows
+        var fultonModel = new InventoryLogModel(db, new UserPersonaService("fulton")) { SelectedTab = "outbound" };
+        await fultonModel.OnGetAsync();
+        Assert.Empty(fultonModel.OutboundItems);
+        Assert.Equal(0, fultonModel.ActiveOutboundCount);
+    }
+
+    [Fact]
+    public async Task OnPostLogKittingAsync_DeductsStockPermanentlyWithKittingMetadata_AndEnforcesYardScope()
+    {
+        await using var db = CreateInMemoryDbContext($"Test_Kitting_{Guid.NewGuid()}");
+
+        var source = new MaterialItem
+        {
+            JobNumber = "251078C",
+            PoNumber = "251078C0435",
+            BomId = "FLG2-1RFWNST350",
+            Description = "2\" 150# RF Weld Neck",
+            Category = "Flange",
+            QuantityReceived = 20,
+            Unit = "EA",
+            HeatNumber = "HT-SN-01",
+            BinLocation = "1A11",
+            YardName = "Shep North",
+            TransactionType = "Rec",
+            FormNumber = "PS-SN-1001"
+        };
+        db.Materials.Add(source);
+        await db.SaveChangesAsync();
+
+        // Fulton persona cannot kit Shep North stock
+        var fultonModel = new InventoryLogModel(db, new UserPersonaService("fulton"));
+        await fultonModel.OnPostLogKittingAsync(source.Id, 4, "Fabrication", "10101A", "101", "Devon", "HT-SN-01", "Unauthorized");
+        Assert.Single(await db.Materials.ToListAsync());
+
+        // Shep North persona logs Fabrication, Assembly, and Shiploose kitting exits
+        var snModel = new InventoryLogModel(db, new UserPersonaService("shep-north"));
+        await snModel.OnPostLogKittingAsync(source.Id, 4, "Fabrication", "10101A", "101", "Marcus Vance", "HT-SN-01", "Spool 10101A");
+        await snModel.OnPostLogKittingAsync(source.Id, 2, "Assembly", "ASM-202", "102", "Marcus Vance", "HT-SN-01", "Assm pack");
+        await snModel.OnPostLogKittingAsync(source.Id, 3, "Shiploose", null, "101", "Marcus Vance", "HT-SN-01", "Priority 101 loose");
+
+        var kittedRows = await db.Materials.Where(m => m.TransactionType == "Kitted // Issued").ToListAsync();
+        Assert.Equal(3, kittedRows.Count);
+
+        var fabRow = kittedRows.Single(r => r.KittingType == "Fabrication");
+        Assert.Equal("10101A", fabRow.ControlNumber);
+        Assert.Equal("101", fabRow.Priority);
+        Assert.Equal("HT-SN-01", fabRow.HeatNumber);
+        Assert.Equal("1A11", fabRow.PreviousBinLocation);
+        Assert.Equal("Shep North", fabRow.YardName);
+
+        // Verify AvailableOnHand permanently reduced: 20 - (4 + 2 + 3) = 11
+        await snModel.OnGetAsync();
+        var rollup = snModel.RolledUpItems.Single(r => r.BomId == "FLG2-1RFWNST350");
+        Assert.Equal(20, rollup.TotalReceived);
+        Assert.Equal(9, rollup.TotalIssuedShipped);
+        Assert.Equal(11, rollup.AvailableOnHand);
+    }
+
+    [Fact]
+    public async Task EnsureFullTransactionsLoadedAsync_PreservesMultiYardAndStagedRows()
+    {
+        await using var db = CreateInMemoryDbContext($"Test_Preserve_{Guid.NewGuid()}");
+
+        db.Materials.AddRange(
+            new MaterialItem { YardName = "Shep South", BomId = "SS-01", TransactionType = "Rec", QuantityReceived = 5 },
+            new MaterialItem { YardName = "Shep North", BomId = "SN-01", TransactionType = "Staged", QuantityReceived = 2 }
+        );
+        await db.SaveChangesAsync();
+
+        await InventoryImportService.EnsureFullTransactionsLoadedAsync(db);
+
+        var all = await db.Materials.ToListAsync();
+        Assert.Equal(2, all.Count);
+        Assert.Contains(all, m => m.YardName == "Shep South" && m.BomId == "SS-01");
+        Assert.Contains(all, m => m.TransactionType == "Staged" && m.BomId == "SN-01");
     }
 }

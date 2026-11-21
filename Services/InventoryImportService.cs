@@ -1,6 +1,5 @@
 using System.Globalization;
 using System.Text;
-using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
 using MaterialsAlstar.Data;
 using MaterialsAlstar.Models;
@@ -167,7 +166,6 @@ public class InventoryImportService
                 var notes = GetCol(cols, notesIdx);
                 var receiver = GetCol(cols, recIdx);
 
-                // Preserve untruncated Heat Numbers, normalizing line endings cleanly
                 string heat = CleanHeatNumber(rawHeat);
 
                 decimal qty = 1;
@@ -223,27 +221,42 @@ public class InventoryImportService
                     Category = cat,
                     Subcategory = subcat,
                     Dimensions = dim,
-                    Notes = notes
+                    Notes = notes,
+                    YardName = "Shep North"
                 });
             }
         }
-        catch
+        catch (IOException)
         {
-            // Fallback gracefully on parsing issues
+            // Fallback gracefully if CSV file is temporarily locked or inaccessible
         }
 
         return items;
     }
 
     /// <summary>
-    /// Ensures that the full set of inventory transactions (including Kitted // Issued, Quarantine, etc.)
-    /// is loaded into the database, upgrading the database if only Rec seed rows were present.
-    /// Preserves user created or modified records (such as Shipped records or BOL/Error linked items).
+    /// Upgrades a legacy Rec-only seed database (or seeds an empty database) with full CSV transactions
+    /// while strictly preserving YardName, multi-yard records, and any Staged/Outbound/Shipped/Error-linked rows.
     /// </summary>
     public static async Task EnsureFullTransactionsLoadedAsync(AppDbContext context, string? importsDir = null)
     {
-        bool hasFullTransactions = await context.Materials.AnyAsync(m => m.TransactionType == "Kitted // Issued");
-        if (hasFullTransactions)
+        // Never overwrite if full transactions, multi-yard data, or staged/outbound workflow rows already exist
+        bool hasMultiYardOrFullTransactions = await context.Materials.AnyAsync(m =>
+            m.TransactionType == "Kitted // Issued" ||
+            m.TransactionType == "Staged" ||
+            m.TransactionType == "Outbound" ||
+            m.TransactionType == "Transfer In" ||
+            m.TransactionType == "Shipped" ||
+            (m.YardName != "Shep North" && m.YardName != ""));
+
+        if (hasMultiYardOrFullTransactions)
+        {
+            return;
+        }
+
+        int existingCount = await context.Materials.CountAsync();
+        // Do not wipe small custom/test datasets (legacy ShipmentImportService Rec-only seed has ~1,850 rows)
+        if (existingCount > 0 && existingCount < 500)
         {
             return;
         }
@@ -255,28 +268,31 @@ public class InventoryImportService
             return;
         }
 
-        var existingMaterials = await context.Materials.ToListAsync();
-        if (existingMaterials.Count > 0)
+        var yards = UserPersonaService.AllYards;
+        for (int i = 0; i < allTransactions.Count; i++)
         {
-            // Preserve user-created transactions (e.g., Shipped rows, BOL linked items, Error linked items)
+            var item = allTransactions[i];
+            item.Id = 0;
+            int hash = Math.Abs((item.PoNumber ?? string.Empty).GetHashCode());
+            item.YardName = yards[hash % yards.Count];
+        }
+
+        if (existingCount > 0)
+        {
+            var existingMaterials = await context.Materials.ToListAsync();
             var preservedItems = existingMaterials.Where(m =>
                 m.LinkedBolId != null ||
                 m.LinkedErrorId != null ||
                 m.TransactionType == "Shipped" ||
+                m.TransactionType == "Staged" ||
+                m.TransactionType == "Outbound" ||
                 (m.TransactionType == "Quarantine" && m.LinkedErrorId != null)
             ).ToList();
 
-            // Clear old Rec-only records
             context.Materials.RemoveRange(existingMaterials);
             await context.SaveChangesAsync();
 
-            // Reset IDs for new batch to avoid identity collisions
-            foreach (var item in allTransactions)
-            {
-                item.Id = 0;
-            }
             context.Materials.AddRange(allTransactions);
-
             foreach (var preserved in preservedItems)
             {
                 preserved.Id = 0;
@@ -287,10 +303,6 @@ public class InventoryImportService
         }
         else
         {
-            foreach (var item in allTransactions)
-            {
-                item.Id = 0;
-            }
             context.Materials.AddRange(allTransactions);
             await context.SaveChangesAsync();
         }
