@@ -9,7 +9,6 @@ using MaterialsAlstar.Services;
 
 namespace MaterialsAlstar.Pages;
 
-[IgnoreAntiforgeryToken]
 public class InventoryLogModel : PageModel
 {
     private readonly AppDbContext _context;
@@ -145,7 +144,6 @@ public class InventoryLogModel : PageModel
 
         TotalLedgerTransactionsCount = yardScopedMaterials.Count;
 
-        // Build filter options from yard-scoped materials
         PopulateFilterOptions(yardScopedMaterials);
 
         // 1. Build Rolled-Up Net Quantity View (Tab 1)
@@ -376,6 +374,26 @@ public class InventoryLogModel : PageModel
         return item.QuantityReceived > 0 ? item.QuantityReceived : item.QuantityShipped;
     }
 
+    private static bool IsAvailableSourceTransaction(string? transactionType)
+    {
+        var t = (transactionType ?? string.Empty).Trim();
+        return string.Equals(t, "Rec", StringComparison.OrdinalIgnoreCase) ||
+               string.Equals(t, "Transfer In", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private async Task<decimal> ComputeAvailableOnHandForGroupAsync(string yardName, string groupKey)
+    {
+        string normalizedYard = NormalizeYardOrDefault(yardName);
+        var allMaterials = await _context.Materials.AsNoTracking().ToListAsync();
+        var groupItems = allMaterials
+            .Where(m => string.Equals(NormalizeYardOrDefault(m.YardName), normalizedYard, StringComparison.OrdinalIgnoreCase) &&
+                        string.Equals(GetGroupKey(m), groupKey, StringComparison.OrdinalIgnoreCase))
+            .ToList();
+
+        if (groupItems.Count == 0) return 0m;
+        return BuildRolledUpItem(groupKey, groupItems).AvailableOnHand;
+    }
+
     /// <summary>
     /// Groups rolled-up rows by (YardName, BomId/Description) so identical bin names
     /// across yards (e.g. "1A11", "Walkway", "Pipeyard") never collide.
@@ -427,7 +445,6 @@ public class InventoryLogModel : PageModel
             .OrderBy(h => h, NaturalComparerInstance)
             .ToList();
 
-        // Active physical locations exclude non-physical markers (K+R, QUARANTINE, LEGACY)
         var allLocs = items
             .Select(i => i.BinLocation)
             .Where(b => !string.IsNullOrWhiteSpace(b) && !NonPhysicalLocations.Contains(b.Trim()))
@@ -436,7 +453,7 @@ public class InventoryLogModel : PageModel
             .OrderBy(b => b, NaturalComparerInstance)
             .ToList();
 
-        var primaryItem = items.FirstOrDefault(i => string.Equals(i.TransactionType, "Rec", StringComparison.OrdinalIgnoreCase)) ?? first;
+        var primaryItem = items.FirstOrDefault(i => IsAvailableSourceTransaction(i.TransactionType)) ?? first;
 
         return new InventoryRolledUpItem
         {
@@ -486,6 +503,7 @@ public class InventoryLogModel : PageModel
 
     /// <summary>
     /// Permanently deducts approved on-hand stock from the item's yard for Fabrication, Assembly, or Shiploose kitting.
+    /// Enforces yard authorization, source transaction validity (Rec / Transfer In only), and AvailableOnHand bounds.
     /// </summary>
     public async Task<IActionResult> OnPostLogKittingAsync(
         int sourceMaterialItemId,
@@ -495,25 +513,43 @@ public class InventoryLogModel : PageModel
         string? priority,
         string? kitter,
         string? heatNumber,
-        string? notes)
+        string? notes,
+        string? yardFilter = null,
+        string? selectedTab = null)
     {
+        string targetTab = string.IsNullOrWhiteSpace(selectedTab) ? "ledger" : selectedTab;
+        string targetYard = string.IsNullOrWhiteSpace(yardFilter) ? YardFilter : yardFilter;
+
         if (quantity <= 0)
         {
             SetTempData("WarningMessage", "Kitting quantity must be greater than zero.");
-            return RedirectToPage(new { SelectedTab = "ledger" });
+            return RedirectToPage(new { SelectedTab = targetTab, YardFilter = targetYard });
         }
 
         var sourceMat = await _context.Materials.FirstOrDefaultAsync(m => m.Id == sourceMaterialItemId);
         if (sourceMat == null)
         {
             SetTempData("WarningMessage", "Source material item could not be found.");
-            return RedirectToPage(new { SelectedTab = "ledger" });
+            return RedirectToPage(new { SelectedTab = targetTab, YardFilter = targetYard });
         }
 
         if (!_personaService.CanAccessYard(sourceMat.YardName))
         {
-            SetTempData("WarningMessage", $"Access denied: your persona cannot kit inventory from {sourceMat.YardName}.");
-            return RedirectToPage(new { SelectedTab = "ledger" });
+            return Forbid();
+        }
+
+        if (!IsAvailableSourceTransaction(sourceMat.TransactionType))
+        {
+            SetTempData("WarningMessage", $"Cannot log kitting from a '{sourceMat.TransactionType}' row; select approved 'Rec' or 'Transfer In' inventory.");
+            return RedirectToPage(new { SelectedTab = targetTab, YardFilter = targetYard });
+        }
+
+        string effectiveYard = NormalizeYardOrDefault(sourceMat.YardName);
+        decimal availableOnHand = await ComputeAvailableOnHandForGroupAsync(effectiveYard, GetGroupKey(sourceMat));
+        if (quantity > availableOnHand)
+        {
+            SetTempData("WarningMessage", $"Cannot kit {quantity:N0} {sourceMat.Unit} of {sourceMat.BomId} in {effectiveYard}: only {availableOnHand:N0} available on hand.");
+            return RedirectToPage(new { SelectedTab = targetTab, YardFilter = targetYard });
         }
 
         string normalizedKittingType = kittingType?.Trim().ToLowerInvariant() switch
@@ -523,7 +559,6 @@ public class InventoryLogModel : PageModel
             _ => "Fabrication"
         };
 
-        string effectiveYard = NormalizeYardOrDefault(sourceMat.YardName);
         string effectiveControl = string.IsNullOrWhiteSpace(controlNumber) ? string.Empty : controlNumber.Trim();
         string effectivePriority = string.IsNullOrWhiteSpace(priority) ? string.Empty : priority.Trim();
         string effectiveKitter = string.IsNullOrWhiteSpace(kitter) ? CurrentPersona.DisplayName : kitter.Trim();
@@ -576,14 +611,14 @@ public class InventoryLogModel : PageModel
         await _context.SaveChangesAsync();
 
         SetTempData("SuccessMessage", $"Logged {quantity:N0} {kittingEntry.Unit} of {kittingEntry.BomId} to {normalizedKittingType} ({effectiveYard}).");
-        return RedirectToPage(new { SelectedTab = "ledger" });
+        return RedirectToPage(new { SelectedTab = targetTab, YardFilter = targetYard });
     }
 
     /// <summary>
     /// Multi-Select Create Outgoing BOL Workflow:
-    /// Stages selected items in the origin yard's staging location (default "Walkway") with
-    /// TransactionType = "Staged", InventoryStaged = true, InventoryDeducted = false,
-    /// Status = "Ready for Driver". Items transition to Outbound or Shipped upon driver signature in /Shipping.
+    /// Validates strict yard authorization, single-yard selection, and AvailableOnHand per group,
+    /// then stages selected items in the origin yard's staging location (default "Walkway") with
+    /// TransactionType = "Staged", SourceBolLineItemId = line.Id, InventoryStaged = true, InventoryDeducted = false.
     /// </summary>
     public async Task<IActionResult> OnPostCreateBolFromSelectionAsync(
         string? selectedItemsJson,
@@ -596,14 +631,19 @@ public class InventoryLogModel : PageModel
         List<decimal>? quantities,
         List<string>? locations,
         string? destinationYard = null,
-        string? stagingLocation = "Walkway")
+        string? stagingLocation = "Walkway",
+        string? yardFilter = null,
+        string? selectedTab = null)
     {
+        string targetTab = string.IsNullOrWhiteSpace(selectedTab) ? "rollup" : selectedTab;
+        string targetYard = string.IsNullOrWhiteSpace(yardFilter) ? YardFilter : yardFilter;
+
         var selectionList = ParseSelectionDtos(selectedItemsJson, itemIds, quantities, locations);
 
         if (selectionList.Count == 0)
         {
             SetTempData("WarningMessage", "Please select at least one inventory item to create a Bill of Lading.");
-            return RedirectToPage(new { SelectedTab = "rollup" });
+            return RedirectToPage(new { SelectedTab = targetTab, YardFilter = targetYard });
         }
 
         var targetIds = selectionList.Select(s => s.ItemId).Distinct().ToList();
@@ -614,14 +654,74 @@ public class InventoryLogModel : PageModel
         if (materials.Count == 0)
         {
             SetTempData("WarningMessage", "Selected items could not be found in the inventory database.");
-            return RedirectToPage(new { SelectedTab = "rollup" });
+            return RedirectToPage(new { SelectedTab = targetTab, YardFilter = targetYard });
         }
 
-        var unauthorized = materials.FirstOrDefault(m => !_personaService.CanAccessYard(m.YardName));
-        if (unauthorized != null)
+        if (materials.Any(m => !_personaService.CanAccessYard(m.YardName)))
         {
-            SetTempData("WarningMessage", $"Access denied: your persona cannot stage inventory from {unauthorized.YardName}.");
-            return RedirectToPage(new { SelectedTab = "rollup" });
+            return Forbid();
+        }
+
+        var distinctSourceYards = materials
+            .Select(m => NormalizeYardOrDefault(m.YardName))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        if (distinctSourceYards.Count > 1)
+        {
+            SetTempData("WarningMessage", $"Cannot mix items from multiple yards ({string.Join(", ", distinctSourceYards)}) into a single Bill of Lading.");
+            return RedirectToPage(new { SelectedTab = targetTab, YardFilter = targetYard });
+        }
+
+        string originYard = distinctSourceYards[0];
+
+        // Aggregate requested quantities per (YardName, GroupKey) and validate against AvailableOnHand
+        var requestedByGroup = new Dictionary<string, (decimal RequestedQty, string BomId)>(StringComparer.OrdinalIgnoreCase);
+        var resolvedSelections = new List<(BolItemSelectionDto Sel, MaterialItem Mat, string PkgLoc)>();
+
+        foreach (var sel in selectionList)
+        {
+            var mat = materials.FirstOrDefault(m => m.Id == sel.ItemId);
+            if (mat == null)
+            {
+                SetTempData("WarningMessage", $"Material item #{sel.ItemId} could not be found.");
+                return RedirectToPage(new { SelectedTab = targetTab, YardFilter = targetYard });
+            }
+
+            if (sel.Quantity <= 0)
+            {
+                SetTempData("WarningMessage", $"Requested quantity for {mat.BomId} must be greater than zero.");
+                return RedirectToPage(new { SelectedTab = targetTab, YardFilter = targetYard });
+            }
+
+            if (!IsAvailableSourceTransaction(mat.TransactionType))
+            {
+                SetTempData("WarningMessage", $"Cannot stage from a '{mat.TransactionType}' row ({mat.BomId}); select approved 'Rec' or 'Transfer In' inventory.");
+                return RedirectToPage(new { SelectedTab = targetTab, YardFilter = targetYard });
+            }
+
+            string groupKey = GetGroupKey(mat);
+            if (requestedByGroup.TryGetValue(groupKey, out var existing))
+            {
+                requestedByGroup[groupKey] = (existing.RequestedQty + sel.Quantity, existing.BomId);
+            }
+            else
+            {
+                requestedByGroup[groupKey] = (sel.Quantity, mat.BomId);
+            }
+
+            string pkgLoc = string.IsNullOrWhiteSpace(sel.Location) ? "Pallet 1" : sel.Location.Trim();
+            resolvedSelections.Add((sel, mat, pkgLoc));
+        }
+
+        foreach (var kvp in requestedByGroup)
+        {
+            decimal availableOnHand = await ComputeAvailableOnHandForGroupAsync(originYard, kvp.Key);
+            if (kvp.Value.RequestedQty > availableOnHand)
+            {
+                SetTempData("WarningMessage", $"Cannot stage {kvp.Value.RequestedQty:N0} of {kvp.Value.BomId} in {originYard}: only {availableOnHand:N0} available on hand.");
+                return RedirectToPage(new { SelectedTab = targetTab, YardFilter = targetYard });
+            }
         }
 
         var existingBolNumbers = await _context.BillsOfLading
@@ -631,10 +731,9 @@ public class InventoryLogModel : PageModel
         var now = DateTime.Now;
         var autoBolNumber = BillOfLading.GenerateNextBolNumber(existingBolNumbers, now);
 
-        var assignedLocations = selectionList.Select(s => s.Location).Where(l => !string.IsNullOrWhiteSpace(l)).ToList();
+        var assignedLocations = resolvedSelections.Select(r => r.PkgLoc).ToList();
         var (palletCount, crateCount) = CountPalletsAndCrates(assignedLocations);
 
-        string originYard = NormalizeYardOrDefault(materials[0].YardName ?? CurrentPersona.AssignedYard);
         string? normalizedDestYard = UserPersonaService.NormalizeYardName(destinationYard);
         string effectiveStagingLoc = string.IsNullOrWhiteSpace(stagingLocation) ? "Walkway" : stagingLocation.Trim();
 
@@ -662,25 +761,17 @@ public class InventoryLogModel : PageModel
             InventoryStaged = true,
             InventoryDeducted = false,
             Notes = string.IsNullOrWhiteSpace(notes)
-                ? $"Staged in {originYard} ({effectiveStagingLoc}) from Inventory Log multi-selection ({materials.Count} items)."
+                ? $"Staged in {originYard} ({effectiveStagingLoc}) from Inventory Log multi-selection ({resolvedSelections.Count} items)."
                 : notes.Trim()
         };
 
         _context.BillsOfLading.Add(newBol);
         await _context.SaveChangesAsync();
 
-        var bolLines = new List<BolLineItem>();
-        var stagedMaterials = new List<MaterialItem>();
-
-        foreach (var sel in selectionList)
+        // Save BolLineItems first so each Staged MaterialItem can stamp SourceBolLineItemId = line.Id
+        var linePairs = new List<(BolItemSelectionDto Sel, MaterialItem Mat, BolLineItem Line, string PkgLoc)>();
+        foreach (var (sel, mat, pkgLoc) in resolvedSelections)
         {
-            var mat = materials.FirstOrDefault(m => m.Id == sel.ItemId);
-            if (mat == null) continue;
-
-            decimal shipQty = sel.Quantity > 0 ? sel.Quantity : 1;
-            string pkgLoc = string.IsNullOrWhiteSpace(sel.Location) ? "Pallet 1" : sel.Location.Trim();
-            string matYard = NormalizeYardOrDefault(mat.YardName);
-
             var line = new BolLineItem
             {
                 BillOfLadingId = newBol.Id,
@@ -688,7 +779,7 @@ public class InventoryLogModel : PageModel
                 BomId = mat.BomId,
                 Description = mat.Description,
                 Category = mat.Category,
-                Quantity = shipQty,
+                Quantity = sel.Quantity,
                 Unit = string.IsNullOrWhiteSpace(mat.Unit) ? "EA" : mat.Unit,
                 HeatNumber = mat.HeatNumber,
                 SerialOrTagNumber = mat.SerialNumber,
@@ -697,9 +788,17 @@ public class InventoryLogModel : PageModel
                 Notes = sel.Notes ?? $"Staged from {mat.BinLocation} (Form {mat.FormNumber})",
                 SourceMaterialItemId = mat.Id
             };
-            bolLines.Add(line);
+            linePairs.Add((sel, mat, line, pkgLoc));
+        }
 
-            var stagedItem = new MaterialItem
+        _context.BolLineItems.AddRange(linePairs.Select(p => p.Line));
+        await _context.SaveChangesAsync();
+
+        var stagedMaterials = new List<MaterialItem>();
+        foreach (var (sel, mat, line, pkgLoc) in linePairs)
+        {
+            string matYard = NormalizeYardOrDefault(mat.YardName);
+            stagedMaterials.Add(new MaterialItem
             {
                 JobNumber = effectiveJobNumber,
                 PoNumber = mat.PoNumber,
@@ -707,8 +806,8 @@ public class InventoryLogModel : PageModel
                 VendorName = mat.VendorName,
                 Description = mat.Description,
                 BomId = mat.BomId,
-                QuantityShipped = shipQty,
-                QuantityReceived = shipQty,
+                QuantityShipped = sel.Quantity,
+                QuantityReceived = sel.Quantity,
                 Unit = string.IsNullOrWhiteSpace(mat.Unit) ? "EA" : mat.Unit,
                 HeatNumber = mat.HeatNumber,
                 SerialNumber = mat.SerialNumber,
@@ -726,21 +825,23 @@ public class InventoryLogModel : PageModel
                 Subcategory = mat.Subcategory,
                 Dimensions = mat.Dimensions,
                 LinkedBolId = newBol.Id,
+                SourceBolLineItemId = line.Id,
                 Notes = $"Staged in {effectiveStagingLoc} from {mat.BinLocation} for BOL {newBol.BolNumber} ({pkgLoc})"
-            };
-            stagedMaterials.Add(stagedItem);
+            });
         }
 
-        _context.BolLineItems.AddRange(bolLines);
         _context.Materials.AddRange(stagedMaterials);
         await _context.SaveChangesAsync();
 
-        var allBols = await _context.BillsOfLading.Include(b => b.LineItems).ToListAsync();
-        BillOfLading.SavePersistedBols(allBols);
+        if (!string.Equals(_context.Database.ProviderName, "Microsoft.EntityFrameworkCore.InMemory", StringComparison.OrdinalIgnoreCase))
+        {
+            var allBols = await _context.BillsOfLading.Include(b => b.LineItems).ToListAsync();
+            BillOfLading.SavePersistedBols(allBols);
+        }
 
         string transferLabel = normalizedDestYard != null ? $"Inter-Yard ({originYard} -> {normalizedDestYard})" : $"External ({effectiveShipTo})";
-        SetTempData("SuccessMessage", $"Outgoing Bill of Lading {newBol.BolNumber} ({transferLabel}) staged in {effectiveStagingLoc} with {bolLines.Count} line items and ready for driver signature.");
-        return RedirectToPage("/Shipping");
+        SetTempData("SuccessMessage", $"Outgoing Bill of Lading {newBol.BolNumber} ({transferLabel}) staged in {effectiveStagingLoc} with {linePairs.Count} line items and ready for driver signature.");
+        return RedirectToPage("/Shipping", new { YardFilter = targetYard });
     }
 
     private static List<BolItemSelectionDto> ParseSelectionDtos(

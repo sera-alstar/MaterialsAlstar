@@ -235,28 +235,12 @@ public class InventoryImportService
     }
 
     /// <summary>
-    /// Upgrades a legacy Rec-only seed database (or seeds an empty database) with full CSV transactions
-    /// while strictly preserving YardName, multi-yard records, and any Staged/Outbound/Shipped/Error-linked rows.
+    /// Seeds full CSV transactions ONLY when the database Materials table is completely empty,
+    /// using deterministic FNV-1a yard assignment. Never wipes or resets PKs on existing DBs.
     /// </summary>
     public static async Task EnsureFullTransactionsLoadedAsync(AppDbContext context, string? importsDir = null)
     {
-        // Never overwrite if full transactions, multi-yard data, or staged/outbound workflow rows already exist
-        bool hasMultiYardOrFullTransactions = await context.Materials.AnyAsync(m =>
-            m.TransactionType == "Kitted // Issued" ||
-            m.TransactionType == "Staged" ||
-            m.TransactionType == "Outbound" ||
-            m.TransactionType == "Transfer In" ||
-            m.TransactionType == "Shipped" ||
-            (m.YardName != "Shep North" && m.YardName != ""));
-
-        if (hasMultiYardOrFullTransactions)
-        {
-            return;
-        }
-
-        int existingCount = await context.Materials.CountAsync();
-        // Do not wipe small custom/test datasets (legacy ShipmentImportService Rec-only seed has ~1,850 rows)
-        if (existingCount > 0 && existingCount < 500)
+        if (await context.Materials.AnyAsync())
         {
             return;
         }
@@ -273,39 +257,12 @@ public class InventoryImportService
         {
             var item = allTransactions[i];
             item.Id = 0;
-            int hash = Math.Abs((item.PoNumber ?? string.Empty).GetHashCode());
-            item.YardName = yards[hash % yards.Count];
+            int bucket = UrlSafetyHelper.ComputeStableBucket(item.PoNumber, yards.Count);
+            item.YardName = yards[bucket];
         }
 
-        if (existingCount > 0)
-        {
-            var existingMaterials = await context.Materials.ToListAsync();
-            var preservedItems = existingMaterials.Where(m =>
-                m.LinkedBolId != null ||
-                m.LinkedErrorId != null ||
-                m.TransactionType == "Shipped" ||
-                m.TransactionType == "Staged" ||
-                m.TransactionType == "Outbound" ||
-                (m.TransactionType == "Quarantine" && m.LinkedErrorId != null)
-            ).ToList();
-
-            context.Materials.RemoveRange(existingMaterials);
-            await context.SaveChangesAsync();
-
-            context.Materials.AddRange(allTransactions);
-            foreach (var preserved in preservedItems)
-            {
-                preserved.Id = 0;
-                context.Materials.Add(preserved);
-            }
-
-            await context.SaveChangesAsync();
-        }
-        else
-        {
-            context.Materials.AddRange(allTransactions);
-            await context.SaveChangesAsync();
-        }
+        context.Materials.AddRange(allTransactions);
+        await context.SaveChangesAsync();
     }
 
     public static string CleanHeatNumber(string rawHeat)

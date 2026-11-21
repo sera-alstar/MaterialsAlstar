@@ -366,13 +366,26 @@
                                         {
                                             <button type="button"
                                                     class="btn btn-outline-dark btn-sm py-0 px-2 me-1"
-                                                    onclick="openKittingModal(@item.PrimaryMaterialItemId, '@item.YardName', '@item.BomId', '@item.Description.Replace("'", "\\'")', @item.AvailableOnHand, '@string.Join(", ", item.ActiveHeatNumbers).Replace("'", "\\'")')"
+                                                    data-id="@item.PrimaryMaterialItemId"
+                                                    data-yard="@item.YardName"
+                                                    data-bom="@item.BomId"
+                                                    data-desc="@item.Description"
+                                                    data-avail="@item.AvailableOnHand"
+                                                    data-heats="@string.Join(", ", item.ActiveHeatNumbers)"
+                                                    onclick="openKittingModalFromBtn(this)"
                                                     title="Log Kitting Issue (Fab / Assm / Shiploose)">
                                                 <i class="bi bi-tools me-1"></i>Kit
                                             </button>
                                             <button type="button"
                                                     class="btn btn-outline-primary btn-sm py-0 px-2"
-                                                    onclick="shipSingleItem(@item.PrimaryMaterialItemId, '@item.YardName', '@item.BomId', '@item.Description.Replace("'", "\\'")', @item.AvailableOnHand, '@(item.ActiveLocations.FirstOrDefault() ?? "Pallet 1")')"
+                                                    data-id="@item.PrimaryMaterialItemId"
+                                                    data-yard="@item.YardName"
+                                                    data-bom="@item.BomId"
+                                                    data-desc="@item.Description"
+                                                    data-avail="@item.AvailableOnHand"
+                                                    data-unit="@item.Unit"
+                                                    data-loc="@(item.ActiveLocations.FirstOrDefault() ?? "Pallet 1")"
+                                                    onclick="shipSingleItemFromBtn(this)"
                                                     title="Stage BOL for this item">
                                                 <i class="bi bi-truck me-1"></i>Stage
                                             </button>
@@ -544,11 +557,17 @@
                                     </td>
                                     <td>@item.ReceivedBy</td>
                                     <td class="text-nowrap">
-                                        @if (string.Equals(item.TransactionType, "Rec", StringComparison.OrdinalIgnoreCase))
+                                        @if (string.Equals(item.TransactionType, "Rec", StringComparison.OrdinalIgnoreCase) || string.Equals(item.TransactionType, "Transfer In", StringComparison.OrdinalIgnoreCase))
                                         {
                                             <button type="button"
                                                     class="btn btn-outline-dark btn-sm py-0 px-1 me-1"
-                                                    onclick="openKittingModal(@item.Id, '@item.YardName', '@item.BomId', '@item.Description.Replace("'", "\\'")', @item.QuantityReceived, '@item.HeatNumber.Replace("'", "\\'").Replace("\n", ", ")')"
+                                                    data-id="@item.Id"
+                                                    data-yard="@item.YardName"
+                                                    data-bom="@item.BomId"
+                                                    data-desc="@item.Description"
+                                                    data-avail="@item.QuantityReceived"
+                                                    data-heats="@item.HeatNumber.Replace("\r", "").Replace("\n", ", ")"
+                                                    onclick="openKittingModalFromBtn(this)"
                                                     title="Log Kitting Issue">
                                                 <i class="bi bi-tools"></i>
                                             </button>
@@ -701,7 +720,10 @@
     <div class="modal-dialog modal-xl modal-dialog-scrollable">
         <div class="modal-content">
             <form method="post" asp-page-handler="CreateBolFromSelection" id="createBolForm">
+                @Html.AntiForgeryToken()
                 <input type="hidden" name="SelectedItemsJson" id="selectedItemsJsonInput" />
+                <input type="hidden" name="yardFilter" value="@Model.YardFilter" />
+                <input type="hidden" name="selectedTab" value="@Model.SelectedTab" />
                 <div class="modal-header bg-dark text-white">
                     <h5 class="modal-title" id="createBolModalLabel">
                         <i class="bi bi-truck me-2 text-warning"></i>Stage Outgoing Bill of Lading (BOL)
@@ -793,7 +815,10 @@
     <div class="modal-dialog modal-lg">
         <div class="modal-content">
             <form method="post" asp-page-handler="LogKitting">
+                @Html.AntiForgeryToken()
                 <input type="hidden" name="sourceMaterialItemId" id="kitSourceItemId" />
+                <input type="hidden" name="yardFilter" value="@Model.YardFilter" />
+                <input type="hidden" name="selectedTab" value="ledger" />
                 <div class="modal-header bg-primary text-white">
                     <h5 class="modal-title" id="kittingModalLabel">
                         <i class="bi bi-tools me-2"></i>Log Kitting Issue (Permanent Stock Exit)
@@ -937,15 +962,17 @@
         openMultiBolModal();
     }
 
-    function shipSingleItem(itemId, yard, bomId, desc, available, loc) {
+    function shipSingleItemFromBtn(btn) {
+        const d = btn.dataset;
+        const itemId = parseInt(d.id, 10);
         selectedItems.clear();
         selectedItems.set(itemId, {
             itemId: itemId,
-            yard: yard,
-            bomId: bomId,
-            description: desc,
-            available: available,
-            unit: 'EA'
+            yard: d.yard || 'Shep North',
+            bomId: d.bom || 'N/A',
+            description: d.desc || '',
+            available: parseFloat(d.avail) || 0,
+            unit: d.unit || 'EA'
         });
         openMultiBolModal();
     }
@@ -961,34 +988,76 @@
 
         selectedItems.forEach((item) => {
             const tr = document.createElement('tr');
-            tr.innerHTML = `
-                <td><span class="badge bg-light text-dark border">${item.yard}</span></td>
-                <td><span class="badge bg-light text-primary border font-monospace">${item.bomId}</span></td>
-                <td><div class="small fw-semibold">${item.description}</div></td>
-                <td><span class="badge bg-success-subtle text-success">${item.available} ${item.unit}</span></td>
-                <td>
-                    <input type="number" class="form-control form-control-sm bol-item-qty"
-                           data-id="${item.itemId}"
-                           value="${item.available > 0 ? Math.min(item.available, 1) : 1}"
-                           min="0.01" step="any" max="${item.available > 0 ? item.available : 999999}" required />
-                </td>
-                <td>
-                    <input type="text" class="form-control form-control-sm bol-item-loc"
-                           data-id="${item.itemId}"
-                           list="packageLocationSuggestions"
-                           value="Pallet 1" placeholder="e.g. Pallet 1, Crate 1" required />
-                </td>
-                <td>
-                    <input type="text" class="form-control form-control-sm bol-item-notes"
-                           data-id="${item.itemId}"
-                           placeholder="Line notes..." />
-                </td>
-                <td class="text-center">
-                    <button type="button" class="btn btn-outline-danger btn-sm py-0 px-1" onclick="removeModalItem(${item.itemId}, this)">
-                        <i class="bi bi-trash"></i>
-                    </button>
-                </td>
-            `;
+
+            const tdYard = document.createElement('td');
+            const yardBadge = document.createElement('span');
+            yardBadge.className = 'badge bg-light text-dark border';
+            yardBadge.textContent = item.yard;
+            tdYard.appendChild(yardBadge);
+
+            const tdBom = document.createElement('td');
+            const bomBadge = document.createElement('span');
+            bomBadge.className = 'badge bg-light text-primary border font-monospace';
+            bomBadge.textContent = item.bomId;
+            tdBom.appendChild(bomBadge);
+
+            const tdDesc = document.createElement('td');
+            const descDiv = document.createElement('div');
+            descDiv.className = 'small fw-semibold';
+            descDiv.textContent = item.description;
+            tdDesc.appendChild(descDiv);
+
+            const tdAvail = document.createElement('td');
+            const availBadge = document.createElement('span');
+            availBadge.className = 'badge bg-success-subtle text-success';
+            availBadge.textContent = `${item.available} ${item.unit}`;
+            tdAvail.appendChild(availBadge);
+
+            const tdQty = document.createElement('td');
+            const qtyInput = document.createElement('input');
+            qtyInput.type = 'number';
+            qtyInput.className = 'form-control form-control-sm bol-item-qty';
+            qtyInput.setAttribute('data-id', String(item.itemId));
+            qtyInput.value = String(item.available > 0 ? Math.min(item.available, 1) : 1);
+            qtyInput.min = '0.01';
+            qtyInput.step = 'any';
+            qtyInput.max = String(item.available > 0 ? item.available : 999999);
+            qtyInput.required = true;
+            tdQty.appendChild(qtyInput);
+
+            const tdLoc = document.createElement('td');
+            const locInput = document.createElement('input');
+            locInput.type = 'text';
+            locInput.className = 'form-control form-control-sm bol-item-loc';
+            locInput.setAttribute('data-id', String(item.itemId));
+            locInput.setAttribute('list', 'packageLocationSuggestions');
+            locInput.value = 'Pallet 1';
+            locInput.placeholder = 'e.g. Pallet 1, Crate 1';
+            locInput.required = true;
+            tdLoc.appendChild(locInput);
+
+            const tdNotes = document.createElement('td');
+            const notesInput = document.createElement('input');
+            notesInput.type = 'text';
+            notesInput.className = 'form-control form-control-sm bol-item-notes';
+            notesInput.setAttribute('data-id', String(item.itemId));
+            notesInput.placeholder = 'Line notes...';
+            tdNotes.appendChild(notesInput);
+
+            const tdAct = document.createElement('td');
+            tdAct.className = 'text-center';
+            const delBtn = document.createElement('button');
+            delBtn.type = 'button';
+            delBtn.className = 'btn btn-outline-danger btn-sm py-0 px-1';
+            delBtn.addEventListener('click', function () {
+                removeModalItem(item.itemId, delBtn);
+            });
+            const trashIcon = document.createElement('i');
+            trashIcon.className = 'bi bi-trash';
+            delBtn.appendChild(trashIcon);
+            tdAct.appendChild(delBtn);
+
+            tr.append(tdYard, tdBom, tdDesc, tdAvail, tdQty, tdLoc, tdNotes, tdAct);
             tbody.appendChild(tr);
         });
 
@@ -1010,7 +1079,15 @@
         }
     }
 
-    function openKittingModal(itemId, yard, bomId, desc, available, heatsCsv) {
+    function openKittingModalFromBtn(btn) {
+        const d = btn.dataset;
+        const itemId = d.id;
+        const yard = d.yard || 'Shep North';
+        const bomId = d.bom || 'N/A';
+        const desc = d.desc || '';
+        const available = parseFloat(d.avail) || 0;
+        const heatsCsv = d.heats || '';
+
         document.getElementById('kitSourceItemId').value = itemId;
         document.getElementById('kitBomDisplay').innerText = bomId;
         document.getElementById('kitDescDisplay').innerText = desc;
@@ -1023,7 +1100,7 @@
 
         const datalist = document.getElementById('kitHeatSuggestions');
         datalist.innerHTML = '';
-        const heats = (heatsCsv || '').split(',').map(h => h.trim()).filter(Boolean);
+        const heats = heatsCsv.split(',').map(h => h.trim()).filter(Boolean);
         heats.forEach(h => {
             const opt = document.createElement('option');
             opt.value = h;
