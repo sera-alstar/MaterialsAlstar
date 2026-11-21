@@ -17,6 +17,8 @@
     }
 }
 
+<link rel="stylesheet" href="~/css/ordering-log.css" asp-append-version="true" />
+
 <!-- Notification Banners -->
 @if (TempData["SuccessMessage"] != null)
 {
@@ -54,173 +56,38 @@
     </div>
 }
 
-<!-- Page Sub-Header / Breadcrumb -->
+<!-- Compact Industrial Precision Page Header -->
 <div class="hs-page-header">
-    <div class="hs-breadcrumb">
-        <a asp-page="/Index">Materials &amp; QC</a> 
-        <i class="bi bi-chevron-right mx-1 small"></i> 
-        <span>Shipping &amp; Receiving</span> 
-        <i class="bi bi-chevron-right mx-1 small"></i> 
-        <span class="text-dark fw-semibold">Ordering Log (Expected Orders)</span>
-    </div>
-
-    <div class="hs-title-row">
-        <div class="d-flex align-items-center gap-3 flex-wrap">
+    <div class="d-flex flex-wrap align-items-center justify-content-between gap-2">
+        <div class="d-flex align-items-center gap-2 flex-wrap">
             <h1 class="hs-page-title mb-0">
                 Expected Shipments
-                <span class="hs-count-badge" id="recordCountBadge">@Model.Orders.Count shipments</span>
+                <span class="hs-count-badge" id="recordCountBadge">@Model.Orders.Count</span>
             </h1>
             @if (Model.IsDevAdmin)
             {
-                <span class="badge bg-dark text-white px-2 py-1 small">
-                    <i class="bi bi-shield-lock me-1"></i>Dev Admin &bull; @(string.IsNullOrWhiteSpace(Model.YardFilter) || Model.YardFilter == "all" ? "All 4 Yards" : Model.YardFilter)
+                <span class="alstar-yard-pill yard-all">
+                    <span class="alstar-yard-dot"></span>Dev Admin &bull; @(string.IsNullOrWhiteSpace(Model.YardFilter) || Model.YardFilter == "all" ? "All 4 Yards" : Model.YardFilter)
                 </span>
             }
             else
             {
-                <span class="badge bg-primary-subtle text-primary border border-primary-subtle px-2 py-1 small fw-semibold">
-                    <i class="bi bi-geo-alt-fill me-1"></i>Yard: @Model.CurrentPersona.AssignedYard
+                var yardSlug = (Model.CurrentPersona.AssignedYard ?? "shep-north").ToLowerInvariant().Replace(" ", "-");
+                <span class="alstar-yard-pill yard-@yardSlug">
+                    <span class="alstar-yard-dot"></span>@Model.CurrentPersona.AssignedYard
                 </span>
             }
-            <span class="badge bg-light text-muted border px-2 py-1 small">
-                <i class="bi bi-calendar-event me-1"></i> Monday &ndash; Friday receiving window
-            </span>
+            <span class="badge bg-secondary-subtle text-secondary border small">Mon&ndash;Fri &bull; Structural Excluded</span>
         </div>
 
         <div class="d-flex align-items-center gap-2">
-            <!-- Create New Shipment Button for Unscheduled/Client-supplied -->
-            <button class="btn btn-outline-primary btn-sm fw-semibold" type="button" onclick="openCreateShipmentModal('@Model.SearchTerm')">
-                <i class="bi bi-plus-circle me-1"></i> New Shipment (Not in Log)
+            <button class="hs-btn-primary btn-sm" type="button" onclick="openCreateShipmentModal('@Model.SearchTerm')">
+                <i class="bi bi-plus-circle"></i> New Shipment
             </button>
-
-            <!-- Date Context & Picker -->
-            <form method="get" class="d-flex align-items-center gap-2">
-                <input type="hidden" name="ViewMode" value="@Model.ViewMode" />
-                @if (!string.IsNullOrEmpty(Model.YardFilter)) { <input type="hidden" name="YardFilter" value="@Model.YardFilter" /> }
-                @if (!string.IsNullOrEmpty(Model.VendorFilter)) { <input type="hidden" name="VendorFilter" value="@Model.VendorFilter" /> }
-                @if (!string.IsNullOrEmpty(Model.LoadTypeFilter)) { <input type="hidden" name="LoadTypeFilter" value="@Model.LoadTypeFilter" /> }
-                @if (!string.IsNullOrEmpty(Model.YardStatusFilter)) { <input type="hidden" name="YardStatusFilter" value="@Model.YardStatusFilter" /> }
-                @if (!string.IsNullOrEmpty(Model.SearchTerm)) { <input type="hidden" name="SearchTerm" value="@Model.SearchTerm" /> }
-                @if (!string.IsNullOrEmpty(Model.SortBy)) { <input type="hidden" name="SortBy" value="@Model.SortBy" /> <input type="hidden" name="SortDir" value="@Model.SortDir" /> }
-
-                <div class="input-group input-group-sm" style="width: 250px;">
-                    <span class="input-group-text bg-white text-muted small"><i class="bi bi-calendar3"></i> As Of:</span>
-                    <input type="date" name="ReferenceDateStr" class="form-control form-control-sm" 
-                           value="@Model.ReferenceDate.ToString("yyyy-MM-dd")" onchange="this.form.submit()" />
-                </div>
-
-                @if (Model.ReferenceDate.Date != DateTime.Today)
-                {
-                    <a asp-page="/OrderingLog" asp-route-ViewMode="@Model.ViewMode" asp-route-YardFilter="@Model.YardFilter" asp-route-SortBy="@Model.SortBy" asp-route-SortDir="@Model.SortDir" class="hs-btn-secondary btn-sm py-1 px-2" title="Reset to Today">
-                        <i class="bi bi-arrow-counterclockwise"></i> Today
-                    </a>
-                }
-            </form>
-
-            <button class="hs-btn-secondary" type="button" onclick="exportOrdersToCsv()">
-                <i class="bi bi-download me-1"></i> Export CSV
+            <button class="hs-btn-secondary btn-sm" type="button" onclick="exportOrdersToCsv()">
+                <i class="bi bi-download"></i> Export CSV
             </button>
         </div>
-    </div>
-
-    <!-- Active Window Context Alert Banner -->
-    <div class="d-flex align-items-center justify-content-between p-2 px-3 mt-2 rounded-2 bg-light border text-muted small">
-        <div class="d-flex align-items-center gap-3">
-            <span>
-                <i class="bi bi-info-circle text-primary me-1"></i>
-                <strong>Operational Reference Date:</strong> @Model.ReferenceDate.ToString("dddd, MMMM d, yyyy")
-            </span>
-            <span class="text-secondary">|</span>
-            <span>
-                <strong>3-Day Window:</strong> 
-                Yesterday (@Model.YesterdayBusinessDay.ToString("ddd, MMM d")), 
-                Today (@Model.ReferenceDate.ToString("ddd, MMM d")), 
-                Tomorrow (@Model.TomorrowBusinessDay.ToString("ddd, MMM d"))
-            </span>
-        </div>
-        <div class="d-flex align-items-center gap-2">
-            <span class="badge bg-secondary-subtle text-secondary border">Structural Steel Excluded (Separate Handling)</span>
-        </div>
-    </div>
-
-    <!-- Saved View Navigation Tabs -->
-    <div class="hs-views-bar mt-3">
-        <!-- 3-Day Window (Default) -->
-        <a asp-page="/OrderingLog" 
-           asp-route-ViewMode="3day" 
-           asp-route-ReferenceDateStr="@Model.ReferenceDate.ToString("yyyy-MM-dd")"
-           asp-route-YardFilter="@Model.YardFilter"
-           asp-route-VendorFilter="@Model.VendorFilter"
-           asp-route-LoadTypeFilter="@Model.LoadTypeFilter"
-           asp-route-YardStatusFilter="@Model.YardStatusFilter"
-           asp-route-SearchTerm="@Model.SearchTerm"
-           asp-route-SortBy="@Model.SortBy"
-           asp-route-SortDir="@Model.SortDir"
-           class="hs-view-tab text-decoration-none @(Model.ViewMode == "3day" && string.IsNullOrEmpty(Model.SearchTerm) ? "active" : "")">
-            <i class="bi bi-calendar3-range"></i> 
-            3-Day Window (Yesterday, Today, Tomorrow) 
-            <span class="badge bg-primary text-white rounded-pill ms-1">@Model.TotalWindowOrders</span>
-        </a>
-
-        <!-- Past Due (> 1 Business Day) -->
-        <a asp-page="/OrderingLog" 
-           asp-route-ViewMode="pastdue" 
-           asp-route-ReferenceDateStr="@Model.ReferenceDate.ToString("yyyy-MM-dd")"
-           asp-route-YardFilter="@Model.YardFilter"
-           asp-route-VendorFilter="@Model.VendorFilter"
-           asp-route-LoadTypeFilter="@Model.LoadTypeFilter"
-           asp-route-YardStatusFilter="@Model.YardStatusFilter"
-           asp-route-SearchTerm="@Model.SearchTerm"
-           asp-route-SortBy="@Model.SortBy"
-           asp-route-SortDir="@Model.SortDir"
-           class="hs-view-tab text-decoration-none @(Model.ViewMode == "pastdue" && string.IsNullOrEmpty(Model.SearchTerm) ? "active" : "")">
-            <i class="bi bi-exclamation-octagon text-danger"></i> 
-            Past Due (&gt; 1 Day) 
-            <span class="badge @(Model.PastDueCount > 0 ? "bg-danger text-white" : "bg-secondary-subtle text-secondary") rounded-pill ms-1">@Model.PastDueCount</span>
-        </a>
-
-        <!-- Future / Rest of Week / Next Week -->
-        <a asp-page="/OrderingLog" 
-           asp-route-ViewMode="future" 
-           asp-route-ReferenceDateStr="@Model.ReferenceDate.ToString("yyyy-MM-dd")"
-           asp-route-YardFilter="@Model.YardFilter"
-           asp-route-VendorFilter="@Model.VendorFilter"
-           asp-route-LoadTypeFilter="@Model.LoadTypeFilter"
-           asp-route-YardStatusFilter="@Model.YardStatusFilter"
-           asp-route-SearchTerm="@Model.SearchTerm"
-           asp-route-SortBy="@Model.SortBy"
-           asp-route-SortDir="@Model.SortDir"
-           class="hs-view-tab text-decoration-none @(Model.ViewMode == "future" && string.IsNullOrEmpty(Model.SearchTerm) ? "active" : "")">
-            <i class="bi bi-arrow-right-circle text-info"></i> 
-            @(Model.IsThursdayOrFriday ? "Next Week (" + Model.NextWeekMonday.ToString("MMM d") + " - " + Model.NextWeekFriday.ToString("MMM d") + ")" : "Upcoming / Next Week")
-            <span class="badge bg-secondary-subtle text-secondary rounded-pill ms-1">@Model.NextWeekCount</span>
-        </a>
-
-        <!-- All Open Orders -->
-        <a asp-page="/OrderingLog" 
-           asp-route-ViewMode="all" 
-           asp-route-ReferenceDateStr="@Model.ReferenceDate.ToString("yyyy-MM-dd")"
-           asp-route-YardFilter="@Model.YardFilter"
-           asp-route-VendorFilter="@Model.VendorFilter"
-           asp-route-LoadTypeFilter="@Model.LoadTypeFilter"
-           asp-route-YardStatusFilter="@Model.YardStatusFilter"
-           asp-route-SearchTerm="@Model.SearchTerm"
-           asp-route-SortBy="@Model.SortBy"
-           asp-route-SortDir="@Model.SortDir"
-           class="hs-view-tab text-decoration-none @(Model.ViewMode == "all" && string.IsNullOrEmpty(Model.SearchTerm) ? "active" : "")">
-            <i class="bi bi-list-check"></i> 
-            All Unreceived Orders 
-            <span class="badge bg-secondary-subtle text-secondary rounded-pill ms-1">@Model.TotalOpenOrders</span>
-        </a>
-
-        @if (!string.IsNullOrEmpty(Model.SearchTerm))
-        {
-            <div class="hs-view-tab active text-decoration-none bg-white">
-                <i class="bi bi-search text-primary"></i> 
-                JP Key Search: <span class="fw-bold font-monospace">@Model.SearchTerm</span>
-                <span class="badge bg-dark text-white rounded-pill ms-1">@Model.Orders.Count</span>
-            </div>
-        }
     </div>
 </div>
 
@@ -228,101 +95,111 @@
 @if (Model.IsSearchNotFound)
 {
     <div class="px-3 pt-3">
-        <div class="alert alert-warning border-warning d-flex flex-wrap align-items-center justify-content-between p-3 rounded-3 shadow-sm">
+        <div class="alert alert-warning border-warning d-flex flex-wrap align-items-center justify-content-between p-3 rounded-3 shadow-sm mb-0">
             <div class="d-flex align-items-center mb-2 mb-md-0">
                 <i class="bi bi-search fs-3 text-warning me-3"></i>
                 <div>
-                    <h6 class="mb-1 fw-bold text-dark">No Expected Order Found for JP Key / Search "@Model.SearchTerm"</h6>
+                    <h6 class="mb-1 fw-bold">No Expected Order Found for "@Model.SearchTerm"</h6>
                     <div class="text-muted small">
-                        This shipment may be client-supplied, expedited, or has not yet been registered by SCM. You can accept and check it into the yard now.
+                        This shipment may be client-supplied, expedited, or not yet registered by SCM. You can check it into the yard now.
                     </div>
                 </div>
             </div>
             <button type="button" class="btn btn-warning text-dark fw-bold" onclick="openCreateShipmentModal('@Model.SearchTerm')">
-                <i class="bi bi-plus-circle-fill me-1"></i> Check In as New Shipment (Not in Log)
+                <i class="bi bi-plus-circle-fill me-1"></i> Check In as New Shipment
             </button>
         </div>
     </div>
 }
 
-<!-- KPI Summary Cards Row -->
+<!-- Compact Arrival Window Segmented KPI Strip -->
 <div class="px-3 pt-3">
-    <div class="row g-3">
-        <!-- 3-Day Expected -->
-        <div class="col-12 col-sm-6 col-lg-3">
-            <div class="card border-0 shadow-sm rounded-3 p-3 bg-white h-100 border-start border-4 border-primary">
-                <div class="d-flex align-items-center justify-content-between mb-1">
-                    <span class="text-muted small fw-semibold text-uppercase">Expected (3-Day Window)</span>
-                    <i class="bi bi-calendar3 text-primary fs-5"></i>
-                </div>
-                <div class="d-flex align-items-baseline gap-2">
-                    <span class="fs-2 fw-bold text-dark">@Model.TotalWindowOrders</span>
-                    <span class="text-muted small">orders</span>
-                </div>
-                <div class="text-muted small mt-1">
-                    @Model.YesterdayBusinessDay.ToString("MMM d") &ndash; @Model.TomorrowBusinessDay.ToString("MMM d")
-                </div>
-            </div>
-        </div>
+    @{
+        bool noSearch = string.IsNullOrEmpty(Model.SearchTerm);
+        bool isLandedSegment = noSearch && string.Equals(Model.YardStatusFilter, "Landed", StringComparison.OrdinalIgnoreCase);
+        bool is3DayActive = noSearch && !isLandedSegment && string.Equals(Model.ViewMode, "3day", StringComparison.OrdinalIgnoreCase);
+        bool isPastDueActive = noSearch && !isLandedSegment && string.Equals(Model.ViewMode, "pastdue", StringComparison.OrdinalIgnoreCase);
+        bool isFutureActive = noSearch && !isLandedSegment && string.Equals(Model.ViewMode, "future", StringComparison.OrdinalIgnoreCase);
+        bool isAllActive = noSearch && !isLandedSegment && string.Equals(Model.ViewMode, "all", StringComparison.OrdinalIgnoreCase);
+    }
+    <div class="alstar-metric-strip ordering-metric-strip">
+        <a asp-page="/OrderingLog"
+           asp-route-ViewMode="3day"
+           asp-route-ReferenceDateStr="@Model.ReferenceDate.ToString("yyyy-MM-dd")"
+           asp-route-YardFilter="@Model.YardFilter"
+           asp-route-VendorFilter="@Model.VendorFilter"
+           asp-route-LoadTypeFilter="@Model.LoadTypeFilter"
+           asp-route-SortBy="@Model.SortBy"
+           asp-route-SortDir="@Model.SortDir"
+           class="alstar-metric-card @(is3DayActive ? "active" : "")">
+            <span class="alstar-metric-label"><i class="bi bi-calendar3-range text-primary me-1"></i>3-Day Window</span>
+            <span class="alstar-metric-value">@Model.TotalWindowOrders</span>
+            <span class="metric-sub">@Model.YesterdayBusinessDay.ToString("MMM d") &ndash; @Model.TomorrowBusinessDay.ToString("MMM d")</span>
+        </a>
 
-        <!-- Landed in Yard (Awaiting Physical Receiving) -->
-        <div class="col-12 col-sm-6 col-lg-3">
-            <div class="card border-0 shadow-sm rounded-3 p-3 bg-white h-100 border-start border-4 border-success">
-                <div class="d-flex align-items-center justify-content-between mb-1">
-                    <span class="text-muted small fw-semibold text-uppercase">Landed in Yard</span>
-                    <i class="bi bi-geo-alt-fill text-success fs-5"></i>
-                </div>
-                <div class="d-flex align-items-baseline gap-2">
-                    <span class="fs-2 fw-bold text-success">@Model.LandedInYardCount</span>
-                    <span class="text-muted small">in yard</span>
-                </div>
-                <div class="text-muted small mt-1">
-                    Arrived on-site &bull; Pending check-in
-                </div>
-            </div>
-        </div>
+        <a asp-page="/OrderingLog"
+           asp-route-ViewMode="pastdue"
+           asp-route-ReferenceDateStr="@Model.ReferenceDate.ToString("yyyy-MM-dd")"
+           asp-route-YardFilter="@Model.YardFilter"
+           asp-route-VendorFilter="@Model.VendorFilter"
+           asp-route-LoadTypeFilter="@Model.LoadTypeFilter"
+           asp-route-SortBy="@Model.SortBy"
+           asp-route-SortDir="@Model.SortDir"
+           class="alstar-metric-card @(isPastDueActive ? "active" : "")">
+            <span class="alstar-metric-label"><i class="bi bi-clock-history text-danger me-1"></i>Past Due</span>
+            <span class="alstar-metric-value @(Model.PastDueCount > 0 ? "text-danger" : "")">@Model.PastDueCount</span>
+            <span class="metric-sub">Before @Model.YesterdayBusinessDay.ToString("MMM d")</span>
+        </a>
 
-        <!-- Past Due -->
-        <div class="col-12 col-sm-6 col-lg-3">
-            <div class="card border-0 shadow-sm rounded-3 p-3 bg-white h-100 border-start border-4 @(Model.PastDueCount > 0 ? "border-danger" : "border-secondary")">
-                <div class="d-flex align-items-center justify-content-between mb-1">
-                    <span class="text-muted small fw-semibold text-uppercase">Past Due (&gt; 1 Day)</span>
-                    <i class="bi bi-clock-history @(Model.PastDueCount > 0 ? "text-danger" : "text-muted") fs-5"></i>
-                </div>
-                <div class="d-flex align-items-baseline gap-2">
-                    <span class="fs-2 fw-bold @(Model.PastDueCount > 0 ? "text-danger" : "text-dark")">@Model.PastDueCount</span>
-                    <span class="text-muted small">orders</span>
-                </div>
-                <div class="text-muted small mt-1">
-                    Due before @Model.YesterdayBusinessDay.ToString("ddd, MMM d")
-                </div>
-            </div>
-        </div>
+        <a asp-page="/OrderingLog"
+           asp-route-ViewMode="future"
+           asp-route-ReferenceDateStr="@Model.ReferenceDate.ToString("yyyy-MM-dd")"
+           asp-route-YardFilter="@Model.YardFilter"
+           asp-route-VendorFilter="@Model.VendorFilter"
+           asp-route-LoadTypeFilter="@Model.LoadTypeFilter"
+           asp-route-SortBy="@Model.SortBy"
+           asp-route-SortDir="@Model.SortDir"
+           class="alstar-metric-card @(isFutureActive ? "active" : "")">
+            <span class="alstar-metric-label"><i class="bi bi-arrow-right-circle text-info me-1"></i>Next 7 Days</span>
+            <span class="alstar-metric-value">@Model.NextWeekCount</span>
+            <span class="metric-sub">@(Model.IsThursdayOrFriday ? $"{Model.NextWeekMonday:MMM d} – {Model.NextWeekFriday:MMM d}" : $"Thru {Model.NextWeekFriday:MMM d}")</span>
+        </a>
 
-        <!-- Next Week Forecast -->
-        <div class="col-12 col-sm-6 col-lg-3">
-            <div class="card border-0 shadow-sm rounded-3 p-3 bg-white h-100 border-start border-4 border-info">
-                <div class="d-flex align-items-center justify-content-between mb-1">
-                    <span class="text-muted small fw-semibold text-uppercase">Next Week Forecast</span>
-                    <i class="bi bi-truck text-info fs-5"></i>
-                </div>
-                <div class="d-flex align-items-baseline gap-2">
-                    <span class="fs-2 fw-bold text-dark">@Model.NextWeekCount</span>
-                    <span class="text-muted small">orders</span>
-                </div>
-                <div class="text-muted small mt-1">
-                    @Model.NextWeekMonday.ToString("MMM d") &ndash; @Model.NextWeekFriday.ToString("MMM d")
-                </div>
-            </div>
-        </div>
+        <a asp-page="/OrderingLog"
+           asp-route-ViewMode="all"
+           asp-route-ReferenceDateStr="@Model.ReferenceDate.ToString("yyyy-MM-dd")"
+           asp-route-YardFilter="@Model.YardFilter"
+           asp-route-VendorFilter="@Model.VendorFilter"
+           asp-route-LoadTypeFilter="@Model.LoadTypeFilter"
+           asp-route-SortBy="@Model.SortBy"
+           asp-route-SortDir="@Model.SortDir"
+           class="alstar-metric-card @(isAllActive ? "active" : "")">
+            <span class="alstar-metric-label"><i class="bi bi-list-check me-1"></i>All Open</span>
+            <span class="alstar-metric-value">@Model.TotalOpenOrders</span>
+            <span class="metric-sub">All unreceived POs</span>
+        </a>
+
+        <a asp-page="/OrderingLog"
+           asp-route-ViewMode="all"
+           asp-route-YardStatusFilter="Landed"
+           asp-route-ReferenceDateStr="@Model.ReferenceDate.ToString("yyyy-MM-dd")"
+           asp-route-YardFilter="@Model.YardFilter"
+           asp-route-VendorFilter="@Model.VendorFilter"
+           asp-route-LoadTypeFilter="@Model.LoadTypeFilter"
+           asp-route-SortBy="@Model.SortBy"
+           asp-route-SortDir="@Model.SortDir"
+           class="alstar-metric-card @(isLandedSegment ? "active" : "")">
+            <span class="alstar-metric-label"><i class="bi bi-geo-alt-fill text-success me-1"></i>Landed in Yard</span>
+            <span class="alstar-metric-value text-success">@Model.LandedInYardCount</span>
+            <span class="metric-sub">On-site &bull; Pending QC</span>
+        </a>
     </div>
 </div>
 
-<!-- Toolbar: Search, Filters & Yard Status -->
-<div class="hs-toolbar px-3 py-2 mt-3">
+<!-- Toolbar: Search, Filters, Inline As-Of Date & Yard Status -->
+<div class="hs-toolbar px-3 py-2">
     <form method="get" class="d-flex flex-wrap align-items-center justify-content-between gap-2 w-100">
         <input type="hidden" name="ViewMode" value="@Model.ViewMode" />
-        <input type="hidden" name="ReferenceDateStr" value="@Model.ReferenceDate.ToString("yyyy-MM-dd")" />
         @if (!string.IsNullOrEmpty(Model.SortBy))
         {
             <input type="hidden" name="SortBy" value="@Model.SortBy" />
@@ -331,12 +208,33 @@
 
         <div class="d-flex flex-wrap align-items-center gap-2">
             <!-- Search Input with JP Key prompt -->
-            <div class="hs-search-box position-relative" style="min-width: 320px;">
+            <div class="hs-search-box position-relative" style="min-width: 260px;">
                 <i class="bi bi-search position-absolute top-50 start-0 translate-middle-y ms-2 text-muted"></i>
                 <input type="text" name="SearchTerm" value="@Model.SearchTerm" 
                        class="form-control form-control-sm ps-4" 
-                       placeholder="Search Job#, PO#, or JP Key (e.g. 251078C0123)..." />
+                       placeholder="Search Job#, PO#, BOL#, or JP Key..." />
             </div>
+
+            <!-- Inline As-Of Date Picker -->
+            <div class="input-group input-group-sm" style="width: 195px;" title="Operational Reference Date (Mon–Fri 3-day window)">
+                <span class="input-group-text small"><i class="bi bi-calendar3 me-1"></i>As Of</span>
+                <input type="date" name="ReferenceDateStr" class="form-control form-control-sm" 
+                       value="@Model.ReferenceDate.ToString("yyyy-MM-dd")" onchange="this.form.submit()" aria-label="As Of Date" />
+            </div>
+
+            @if (Model.ReferenceDate.Date != DateTime.Today)
+            {
+                <a asp-page="/OrderingLog"
+                   asp-route-ViewMode="@Model.ViewMode"
+                   asp-route-ReferenceDateStr="@DateTime.Today.ToString("yyyy-MM-dd")"
+                   asp-route-YardFilter="@Model.YardFilter"
+                   asp-route-SortBy="@Model.SortBy"
+                   asp-route-SortDir="@Model.SortDir"
+                   class="btn btn-outline-secondary btn-sm py-1 px-2"
+                   title="Reset As-Of Date to Today">
+                    Today
+                </a>
+            }
 
             <!-- Yard Filter Dropdown (Dev Admin Only) -->
             @if (Model.IsDevAdmin)
@@ -421,7 +319,7 @@
 <div class="px-3 pb-4">
     <div class="hs-table-container rounded-3 overflow-hidden shadow-sm">
         <div class="table-responsive">
-            <table class="hs-table align-middle" id="orderingLogTable">
+            <table class="hs-table align-middle alstar-table-responsive" id="orderingLogTable">
                 <thead>
                     <tr>
                         <th style="width: 130px;" class="sortable-header">
@@ -551,7 +449,7 @@
                     @if (Model.Orders.Count == 0)
                     {
                         <tr>
-                            <td colspan="9" class="text-center py-5 text-muted">
+                            <td colspan="9" data-label="" class="text-center py-5 text-muted">
                                 <div class="py-4">
                                     <i class="bi bi-inbox fs-1 text-secondary mb-2 d-block"></i>
                                     <h6>No shipments found matching this window or filter</h6>
@@ -890,16 +788,24 @@
                             </select>
                         </div>
 
-                        <!-- Staging Location (Required) -->
+                        <!-- Staging Location (1-Tap Quick-Chips + Dropdown) -->
                         <div class="col-md-6">
                             <label class="form-label fw-semibold small">Staging Location <span class="text-danger">*</span></label>
-                            <select name="stagingLocation" id="acceptStagingLocation" class="form-select" required>
+                            <div class="alstar-bay-chips" id="acceptStagingChips" role="group" aria-label="Quick staging bay selection">
+                                <button type="button" class="alstar-bay-chip active" data-bay="Walkway" onclick="selectStagingChip('Walkway')">Walkway</button>
+                                <button type="button" class="alstar-bay-chip" data-bay="Bay 1" onclick="selectStagingChip('Bay 1')">Bay 1</button>
+                                <button type="button" class="alstar-bay-chip" data-bay="Bay 2" onclick="selectStagingChip('Bay 2')">Bay 2</button>
+                                <button type="button" class="alstar-bay-chip" data-bay="Pipeyard" onclick="selectStagingChip('Pipeyard')">Pipeyard</button>
+                                <button type="button" class="alstar-bay-chip" data-bay="Quarantine" onclick="selectStagingChip('Quarantine')">Quarantine</button>
+                            </div>
+                            <select name="stagingLocation" id="acceptStagingLocation" class="form-select" required onchange="syncStagingChips(this.value)">
                                 <option value="Walkway">📍 Walkway (Immediate Receiving Pad)</option>
-                                <option value="Bay 1 - Receiving Floor">📍 Bay 1 - Receiving Floor</option>
-                                <option value="Bay 2 - Fabrication Staging">📍 Bay 2 - Fabrication Staging</option>
+                                <option value="Bay 1">📍 Bay 1 (Receiving Floor)</option>
+                                <option value="Bay 2">📍 Bay 2 (Fabrication Staging)</option>
+                                <option value="Pipeyard">📍 Pipeyard (Pipe Racks)</option>
+                                <option value="Quarantine">📍 Quarantine (Inspection Hold)</option>
                                 <option value="Yard Row A - Pipe Racks">📍 Yard Row A - Pipe Racks</option>
                                 <option value="Yard Row B - Large Equipment">📍 Yard Row B - Large Equipment</option>
-                                <option value="Quarantine / Inspection Pad">📍 Quarantine / Inspection Pad</option>
                                 <option value="Receiving Dock">📍 Receiving Dock</option>
                             </select>
                         </div>
@@ -1465,6 +1371,8 @@
         if (crateEl) crateEl.value = (crates !== undefined && crates !== '') ? crates : '0';
         if (boxEl) boxEl.value = (boxes !== undefined && boxes !== '') ? boxes : '0';
 
+        selectStagingChip('Walkway');
+
         // Dynamically populate Load Type select with ONLY what was marked on this order by SCM
         var select = document.getElementById('acceptLoadTypeSelect');
         select.innerHTML = '';
@@ -1495,6 +1403,20 @@
 
         var modal = new bootstrap.Modal(document.getElementById('acceptShipmentModal'));
         modal.show();
+    }
+
+    function selectStagingChip(bay) {
+        var select = document.getElementById('acceptStagingLocation');
+        if (select) {
+            select.value = bay;
+        }
+        syncStagingChips(bay);
+    }
+
+    function syncStagingChips(bay) {
+        document.querySelectorAll('#acceptStagingChips .alstar-bay-chip').forEach(function(btn) {
+            btn.classList.toggle('active', btn.dataset.bay === bay);
+        });
     }
 
     // Opens Create New Shipment Modal for unscheduled or client-supplied arrivals

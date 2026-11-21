@@ -508,6 +508,59 @@ public class ReceivingLogModel : PageModel
         return ("bi-box-seam", "bg-dark text-white");
     }
 
+    private IActionResult RedirectWithFilters() =>
+        RedirectToPage(new { GroupBy, StagingFilter, LoadTypeFilter, EntryStatusFilter, StatusFilter, SearchTerm, YardFilter, SortBy, SortDir });
+
+    public async Task<IActionResult> OnPostApproveQaMtrAsync(int id, string? mrrNumber)
+    {
+        var entry = await _context.ReceivingLogs.FindAsync(id);
+        if (entry == null) return NotFound();
+        if (!_personaService.CanAccessYard(entry.YardName)) return Forbid();
+
+        if (!string.Equals(entry.Status, "Approved - Pending QA", StringComparison.OrdinalIgnoreCase))
+        {
+            if (TempData != null)
+            {
+                TempData["WarningMessage"] = $"Shipment {entry.JpKey} is '{entry.Status}' and cannot be QA MTR released (must be 'Approved - Pending QA').";
+            }
+            return RedirectWithFilters();
+        }
+
+        entry.Status = "Complete";
+        entry.QcMtrCheck = "Complete";
+        entry.MaterialsMtrCheck = "Complete";
+        if (!string.IsNullOrWhiteSpace(mrrNumber))
+        {
+            entry.MrrNumber = mrrNumber.Trim();
+        }
+
+        var entryYard = ResolveYardName(entry.YardName);
+        var receiverId = !string.IsNullOrWhiteSpace(entry.RecId) ? entry.RecId : $"REC-{entry.Id:D4}";
+
+        var candidates = await _context.Materials
+            .Where(m => m.Status == "Received - Pending QA" &&
+                        m.PoNumber == entry.PoNumber &&
+                        ((!string.IsNullOrWhiteSpace(entry.PackingSlipNumber) && m.FormNumber == entry.PackingSlipNumber) ||
+                         m.ReceiverId == receiverId))
+            .ToListAsync();
+
+        int releasedCount = 0;
+        foreach (var mat in candidates.Where(m => string.Equals(ResolveYardName(m.YardName), entryYard, StringComparison.OrdinalIgnoreCase)))
+        {
+            mat.Status = "Received";
+            releasedCount++;
+        }
+
+        await _context.SaveChangesAsync();
+
+        if (TempData != null)
+        {
+            TempData["SuccessMessage"] = $"QA MTR Release complete for {entry.JpKey} (Status -> Complete, {releasedCount} inventory row(s) upgraded to Received).";
+        }
+
+        return RedirectWithFilters();
+    }
+
     public async Task<IActionResult> OnPostApproveShipmentAsync(
         int entryId,
         string? jobNumber,
@@ -554,7 +607,7 @@ public class ReceivingLogModel : PageModel
             TempData["SuccessMessage"] = $"Shipment {entry.JpKey} (PO {entry.PoNumber} - {entry.VendorName}) verified and approved into Receiving Queue at {entry.StagingLocation}.";
         }
 
-        return RedirectToPage(new { GroupBy, StagingFilter, LoadTypeFilter, EntryStatusFilter, StatusFilter, SearchTerm, YardFilter });
+        return RedirectWithFilters();
     }
 
     public async Task<IActionResult> OnPostStartInspectionAsync(int entryId, string receiverName)
@@ -573,7 +626,7 @@ public class ReceivingLogModel : PageModel
             TempData["SuccessMessage"] = $"Physical receiving started for {entry.JpKey} by {entry.ReceiverName}.";
         }
 
-        return RedirectToPage(new { GroupBy, StagingFilter, LoadTypeFilter, EntryStatusFilter, StatusFilter, SearchTerm, YardFilter });
+        return RedirectWithFilters();
     }
 
     public async Task<IActionResult> OnPostUpdateStagingAsync(int entryId, string newStagingLocation)
@@ -590,7 +643,7 @@ public class ReceivingLogModel : PageModel
             TempData["SuccessMessage"] = $"Shipment {entry.JpKey} relocated to {newStagingLocation}.";
         }
 
-        return RedirectToPage(new { GroupBy, StagingFilter, LoadTypeFilter, EntryStatusFilter, StatusFilter, SearchTerm, YardFilter });
+        return RedirectWithFilters();
     }
 
     // -------------------------------------------------------------
@@ -1052,7 +1105,7 @@ public class ReceivingLogModel : PageModel
             {
                 TempData["WarningMessage"] = $"Shipment {entry.JpKey} has already been approved ({entry.Status}).";
             }
-            return RedirectToPage(new { GroupBy, StagingFilter, LoadTypeFilter, EntryStatusFilter, StatusFilter, SearchTerm, YardFilter });
+            return RedirectWithFilters();
         }
 
         entry.Status = "Approved - Pending QA";
@@ -1249,7 +1302,7 @@ public class ReceivingLogModel : PageModel
             TempData["SuccessMessage"] = $"Shipment {entry.JpKey} (PO {entry.PoNumber} - {entry.VendorName}) approved by Materials Admin! {addedCount} line items posted to {entryYard} Materials Inventory.";
         }
 
-        return RedirectToPage(new { GroupBy, StagingFilter, LoadTypeFilter, EntryStatusFilter, StatusFilter, SearchTerm, YardFilter });
+        return RedirectWithFilters();
     }
 
     private void ClearOutboundRowsProportionally(
@@ -1449,6 +1502,6 @@ public class ReceivingLogModel : PageModel
             TempData["SuccessMessage"] = $"Shipment {entry.JpKey} returned to inspector ({entry.ReceiverName}) for revision: {returnReason}";
         }
 
-        return RedirectToPage(new { GroupBy, StagingFilter, LoadTypeFilter, EntryStatusFilter, StatusFilter, SearchTerm, YardFilter });
+        return RedirectWithFilters();
     }
 }

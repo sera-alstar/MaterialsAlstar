@@ -81,7 +81,10 @@
             }
         </div>
 
-        <div class="d-flex align-items-center gap-2">
+        <div class="d-flex align-items-center gap-2 flex-wrap">
+            <button type="button" class="btn btn-outline-secondary btn-sm fw-semibold" id="toggleAnalyticsBtn" onclick="toggleAnalyticsChart()">
+                <i class="bi bi-pie-chart me-1"></i> <span id="toggleAnalyticsText">Show Analytics Chart</span>
+            </button>
             <button class="btn btn-outline-danger btn-sm fw-semibold" type="button" data-bs-toggle="modal" data-bs-target="#createManualErrorModal">
                 <i class="bi bi-plus-circle me-1"></i> Log Inspection Discrepancy
             </button>
@@ -92,203 +95,64 @@
     </div>
 </div>
 
-<!-- Minimizable KPI Cards & Status Pie Chart Section -->
+<!-- Compact Interactive Ball-in-Court Stage Ribbon + Collapsible Analytics Chart -->
 <div class="px-3 pt-3">
-    <div class="card border-0 shadow-sm rounded-3 bg-white overflow-hidden">
-        <!-- Collapsible Header Bar -->
-        <div class="card-header bg-white border-bottom py-2 px-3 d-flex flex-wrap align-items-center justify-content-between gap-2"
-             style="cursor: pointer;" onclick="toggleErrorKpiSection()">
-            <div class="d-flex align-items-center gap-2 flex-wrap">
-                <i class="bi bi-bar-chart-fill text-primary"></i>
-                <span class="fw-bold text-dark small text-uppercase">KPI Summary &amp; Ball-in-Court Stages</span>
-                <!-- Compact Summary Pills -->
-                <div class="d-flex align-items-center gap-1 flex-wrap ms-1" id="kpiCompactPills">
-                    <span class="badge bg-light text-dark border font-monospace">Total: @Model.TotalErrorsCount</span>
-                    <span class="badge bg-danger-subtle text-danger border border-danger-subtle font-monospace">Open: @Model.OpenStatusCount</span>
-                    <span class="badge bic-stage-pill bic-qa">QA Admin: @Model.BicQaCount</span>
-                    <span class="badge bic-stage-pill bic-pm">PM: @Model.BicPmCount</span>
-                    <span class="badge bic-stage-pill bic-vendor">Vendor: @Model.BicVendorCount</span>
-                    <span class="badge bic-stage-pill bic-client">Client: @Model.BicClientCount</span>
-                    <span class="quarantine-tag-active"><i class="bi bi-shield-slash"></i> Quarantined: @Model.QuarantinedCount</span>
-                    <span class="badge bg-success-subtle text-success border border-success-subtle font-monospace">Resolved: @Model.ResolvedErrorsCount</span>
-                </div>
-            </div>
-            <button type="button" class="btn btn-sm btn-light border py-0 px-2 text-muted small fw-semibold d-flex align-items-center gap-1"
-                    id="toggleKpiSectionBtn" onclick="event.stopPropagation(); toggleErrorKpiSection();" title="Minimize or expand KPI cards">
-                <span id="toggleKpiSectionText">Minimize KPIs</span>
-                <i class="bi bi-chevron-up" id="toggleKpiSectionIcon"></i>
-            </button>
+    <div class="alstar-metric-strip">
+        <a asp-page="/ErrorLog" asp-route-StatusFilter="all" asp-route-BallInCourtFilter="all" asp-route-YardFilter="@Model.YardFilter"
+           class="alstar-metric-card @(Model.StatusFilter == "all" && Model.BallInCourtFilter == "all" ? "is-active" : "")">
+            <span class="alstar-metric-label">Total Discrepancies</span>
+            <span class="alstar-metric-value">@Model.TotalErrorsCount</span>
+        </a>
+        <a asp-page="/ErrorLog" asp-route-BallInCourtFilter="Materials / QA Admin" asp-route-YardFilter="@Model.YardFilter"
+           class="alstar-metric-card @(Model.BallInCourtFilter == "Materials / QA Admin" ? "is-active" : "")">
+            <span class="alstar-metric-label" style="color: #6366f1;">QA / Admin Court</span>
+            <span class="alstar-metric-value" style="color: #6366f1;">@Model.BicQaCount</span>
+        </a>
+        <a asp-page="/ErrorLog" asp-route-BallInCourtFilter="Project Manager" asp-route-YardFilter="@Model.YardFilter"
+           class="alstar-metric-card @(Model.BallInCourtFilter == "Project Manager" ? "is-active" : "")">
+            <span class="alstar-metric-label text-warning">PM Assessment</span>
+            <span class="alstar-metric-value text-warning">@Model.BicPmCount</span>
+        </a>
+        <a asp-page="/ErrorLog" asp-route-BallInCourtFilter="Vendor" asp-route-YardFilter="@Model.YardFilter"
+           class="alstar-metric-card @(Model.BallInCourtFilter == "Vendor" ? "is-active" : "")">
+            <span class="alstar-metric-label" style="color: var(--accent-violet);">Vendor Court</span>
+            <span class="alstar-metric-value" style="color: var(--accent-violet);">@Model.BicVendorCount</span>
+        </a>
+        <a asp-page="/ErrorLog" asp-route-BallInCourtFilter="Client" asp-route-YardFilter="@Model.YardFilter"
+           class="alstar-metric-card @(Model.BallInCourtFilter == "Client" ? "is-active" : "")">
+            <span class="alstar-metric-label" style="color: var(--accent-cyan);">Client Concession</span>
+            <span class="alstar-metric-value" style="color: var(--accent-cyan);">@Model.BicClientCount</span>
+        </a>
+        <a asp-page="/ErrorLog" asp-route-StatusFilter="open" asp-route-YardFilter="@Model.YardFilter"
+           class="alstar-metric-card @(Model.StatusFilter == "open" ? "is-active" : "")">
+            <span class="alstar-metric-label" style="color: var(--accent-crimson);">Quarantined</span>
+            <span class="alstar-metric-value" style="color: var(--accent-crimson);">@Model.QuarantinedCount</span>
+        </a>
+        <a asp-page="/ErrorLog" asp-route-StatusFilter="resolved" asp-route-BallInCourtFilter="Resolved" asp-route-YardFilter="@Model.YardFilter"
+           class="alstar-metric-card @(Model.StatusFilter == "resolved" || Model.BallInCourtFilter == "Resolved" ? "is-active" : "")">
+            <span class="alstar-metric-label" style="color: var(--accent-emerald);">Resolved</span>
+            <span class="alstar-metric-value" style="color: var(--accent-emerald);">@Model.ResolvedErrorsCount</span>
+        </a>
+    </div>
+
+    <!-- Collapsible Analytics Chart Panel (Collapsed by Default for Above-the-Fold Table Density) -->
+    <div id="errorAnalyticsChartPanel" class="error-analytics-panel rounded-3 shadow-sm p-3 mb-3" style="display: none;">
+        <div class="d-flex align-items-center justify-content-between mb-2 pb-1 border-bottom">
+            <span class="small fw-bold text-uppercase d-flex align-items-center gap-2">
+                <i class="bi bi-pie-chart-fill text-primary"></i> Ball-in-Court &amp; Resolution Breakdown
+            </span>
+            <span class="badge bg-light text-muted border font-monospace" id="pieChartActiveTotalBadge">
+                @(Model.BicQaCount + Model.BicPmCount + Model.BicVendorCount + Model.BicClientCount + Model.ResolvedErrorsCount) Active
+            </span>
         </div>
-
-        <!-- Collapsible Body -->
-        <div id="errorKpiSectionBody" class="p-3 bg-light bg-opacity-50">
-            <div class="row g-3 align-items-stretch">
-                <!-- KPI Cards Grid (Left / Main Area) -->
-                <div class="col-12 col-xl-7">
-                    <div class="row g-3 h-100">
-                        <!-- 1. Total Errors Logged -->
-                        <div class="col-12 col-sm-6 col-md-4">
-                            <div class="card border-0 shadow-sm rounded-3 p-3 bg-white h-100 border-start border-4 border-primary kpi-interactive-card @(Model.StatusFilter == "all" && Model.BallInCourtFilter == "all" && Model.QcFilter == "all" && Model.ScmFilter == "all" && Model.YardFilter == "all" ? "ring-active-card" : "")" id="kpiCard_total">
-                                <div class="d-flex align-items-center justify-content-between mb-1">
-                                    <a asp-page="/ErrorLog" asp-route-StatusFilter="all" asp-route-YardFilter="@Model.YardFilter" class="text-muted small fw-semibold text-uppercase text-decoration-none stretched-link-title">Total Discrepancies</a>
-                                    <div class="d-flex align-items-center gap-1">
-                                        <span class="badge bg-light text-dark border font-monospace kpi-min-badge d-none">@Model.TotalErrorsCount</span>
-                                        <i class="bi bi-exclamation-diamond-fill text-primary fs-6"></i>
-                                        <button type="button" class="btn btn-sm btn-link text-muted p-0 ms-1 kpi-card-min-btn" onclick="toggleSingleKpiCard(event, 'kpiCard_total')" title="Minimize card">
-                                            <i class="bi bi-dash-lg"></i>
-                                        </button>
-                                    </div>
-                                </div>
-                                <a asp-page="/ErrorLog" asp-route-StatusFilter="all" asp-route-YardFilter="@Model.YardFilter" class="text-decoration-none kpi-card-details">
-                                    <div class="d-flex align-items-baseline gap-2">
-                                        <span class="fs-2 fw-bold text-dark">@Model.TotalErrorsCount</span>
-                                        <span class="text-muted small">logged</span>
-                                    </div>
-                                    <div class="text-muted small mt-1">All accessible discrepancies</div>
-                                </a>
-                            </div>
-                        </div>
-
-                        <!-- 2. Materials / QA Admin Stage -->
-                        <div class="col-12 col-sm-6 col-md-4">
-                            <div class="card border-0 shadow-sm rounded-3 p-3 bg-white h-100 border-start border-4 border-indigo kpi-interactive-card @(Model.BallInCourtFilter == "Materials / QA Admin" ? "ring-active-card" : "")" style="border-left-color: #4f46e5 !important;" id="kpiCard_qa">
-                                <div class="d-flex align-items-center justify-content-between mb-1">
-                                    <a asp-page="/ErrorLog" asp-route-BallInCourtFilter="Materials / QA Admin" asp-route-YardFilter="@Model.YardFilter" class="text-muted small fw-semibold text-uppercase text-decoration-none">QA / Admin Court</a>
-                                    <div class="d-flex align-items-center gap-1">
-                                        <span class="badge bg-indigo-subtle text-indigo border font-monospace kpi-min-badge d-none">@Model.BicQaCount</span>
-                                        <i class="bi bi-person-gear fs-6" style="color: #4f46e5;"></i>
-                                        <button type="button" class="btn btn-sm btn-link text-muted p-0 ms-1 kpi-card-min-btn" onclick="toggleSingleKpiCard(event, 'kpiCard_qa')" title="Minimize card">
-                                            <i class="bi bi-dash-lg"></i>
-                                        </button>
-                                    </div>
-                                </div>
-                                <a asp-page="/ErrorLog" asp-route-BallInCourtFilter="Materials / QA Admin" asp-route-YardFilter="@Model.YardFilter" class="text-decoration-none kpi-card-details">
-                                    <div class="d-flex align-items-baseline gap-2">
-                                        <span class="fs-2 fw-bold" style="color: #4f46e5;">@Model.BicQaCount</span>
-                                        <span class="text-muted small">active</span>
-                                    </div>
-                                    <div class="text-muted small mt-1">With Receiving &amp; QA Admin</div>
-                                </a>
-                            </div>
-                        </div>
-
-                        <!-- 3. Project Manager Stage -->
-                        <div class="col-12 col-sm-6 col-md-4">
-                            <div class="card border-0 shadow-sm rounded-3 p-3 bg-white h-100 border-start border-4 border-warning kpi-interactive-card @(Model.BallInCourtFilter == "Project Manager" ? "ring-active-card" : "")" id="kpiCard_pm">
-                                <div class="d-flex align-items-center justify-content-between mb-1">
-                                    <a asp-page="/ErrorLog" asp-route-BallInCourtFilter="Project Manager" asp-route-YardFilter="@Model.YardFilter" class="text-muted small fw-semibold text-uppercase text-decoration-none">PM Assessment</a>
-                                    <div class="d-flex align-items-center gap-1">
-                                        <span class="badge bg-warning-subtle text-dark border font-monospace kpi-min-badge d-none">@Model.BicPmCount</span>
-                                        <i class="bi bi-briefcase-fill text-warning fs-6"></i>
-                                        <button type="button" class="btn btn-sm btn-link text-muted p-0 ms-1 kpi-card-min-btn" onclick="toggleSingleKpiCard(event, 'kpiCard_pm')" title="Minimize card">
-                                            <i class="bi bi-dash-lg"></i>
-                                        </button>
-                                    </div>
-                                </div>
-                                <a asp-page="/ErrorLog" asp-route-BallInCourtFilter="Project Manager" asp-route-YardFilter="@Model.YardFilter" class="text-decoration-none kpi-card-details">
-                                    <div class="d-flex align-items-baseline gap-2">
-                                        <span class="fs-2 fw-bold text-warning">@Model.BicPmCount</span>
-                                        <span class="text-muted small">routed to PM</span>
-                                    </div>
-                                    <div class="text-muted small mt-1">Awaiting Project Manager review</div>
-                                </a>
-                            </div>
-                        </div>
-
-                        <!-- 4. Vendor Court -->
-                        <div class="col-12 col-sm-6 col-md-4">
-                            <div class="card border-0 shadow-sm rounded-3 p-3 bg-white h-100 border-start border-4 border-purple kpi-interactive-card @(Model.BallInCourtFilter == "Vendor" ? "ring-active-card" : "")" style="border-left-color: #9333ea !important;" id="kpiCard_vendor">
-                                <div class="d-flex align-items-center justify-content-between mb-1">
-                                    <a asp-page="/ErrorLog" asp-route-BallInCourtFilter="Vendor" asp-route-YardFilter="@Model.YardFilter" class="text-muted small fw-semibold text-uppercase text-decoration-none">Vendor Court</a>
-                                    <div class="d-flex align-items-center gap-1">
-                                        <span class="badge bg-purple-subtle text-purple border font-monospace kpi-min-badge d-none">@Model.BicVendorCount</span>
-                                        <i class="bi bi-truck fs-6" style="color: #9333ea;"></i>
-                                        <button type="button" class="btn btn-sm btn-link text-muted p-0 ms-1 kpi-card-min-btn" onclick="toggleSingleKpiCard(event, 'kpiCard_vendor')" title="Minimize card">
-                                            <i class="bi bi-dash-lg"></i>
-                                        </button>
-                                    </div>
-                                </div>
-                                <a asp-page="/ErrorLog" asp-route-BallInCourtFilter="Vendor" asp-route-YardFilter="@Model.YardFilter" class="text-decoration-none kpi-card-details">
-                                    <div class="d-flex align-items-baseline gap-2">
-                                        <span class="fs-2 fw-bold" style="color: #9333ea;">@Model.BicVendorCount</span>
-                                        <span class="text-muted small">at vendor</span>
-                                    </div>
-                                    <div class="text-muted small mt-1">RMA / Replacement / Credit</div>
-                                </a>
-                            </div>
-                        </div>
-
-                        <!-- 5. Client Court -->
-                        <div class="col-12 col-sm-6 col-md-4">
-                            <div class="card border-0 shadow-sm rounded-3 p-3 bg-white h-100 border-start border-4 border-info kpi-interactive-card @(Model.BallInCourtFilter == "Client" ? "ring-active-card" : "")" id="kpiCard_client">
-                                <div class="d-flex align-items-center justify-content-between mb-1">
-                                    <a asp-page="/ErrorLog" asp-route-BallInCourtFilter="Client" asp-route-YardFilter="@Model.YardFilter" class="text-muted small fw-semibold text-uppercase text-decoration-none">Client Concession</a>
-                                    <div class="d-flex align-items-center gap-1">
-                                        <span class="badge bg-info-subtle text-dark border font-monospace kpi-min-badge d-none">@Model.BicClientCount</span>
-                                        <i class="bi bi-building-check text-info fs-6"></i>
-                                        <button type="button" class="btn btn-sm btn-link text-muted p-0 ms-1 kpi-card-min-btn" onclick="toggleSingleKpiCard(event, 'kpiCard_client')" title="Minimize card">
-                                            <i class="bi bi-dash-lg"></i>
-                                        </button>
-                                    </div>
-                                </div>
-                                <a asp-page="/ErrorLog" asp-route-BallInCourtFilter="Client" asp-route-YardFilter="@Model.YardFilter" class="text-decoration-none kpi-card-details">
-                                    <div class="d-flex align-items-baseline gap-2">
-                                        <span class="fs-2 fw-bold text-info">@Model.BicClientCount</span>
-                                        <span class="text-muted small">at client</span>
-                                    </div>
-                                    <div class="text-muted small mt-1">Spec waiver / deviation waiver</div>
-                                </a>
-                            </div>
-                        </div>
-
-                        <!-- 6. Quarantined in Inventory -->
-                        <div class="col-12 col-sm-6 col-md-4">
-                            <div class="card border-0 shadow-sm rounded-3 p-3 bg-white h-100 border-start border-4 border-danger kpi-interactive-card" id="kpiCard_quarantine">
-                                <div class="d-flex align-items-center justify-content-between mb-1">
-                                    <span class="text-muted small fw-semibold text-uppercase">Quarantine Ledger</span>
-                                    <div class="d-flex align-items-center gap-1">
-                                        <span class="badge bg-danger-subtle text-danger border font-monospace kpi-min-badge d-none">@Model.QuarantinedCount</span>
-                                        <i class="bi bi-shield-slash-fill text-danger fs-6"></i>
-                                        <button type="button" class="btn btn-sm btn-link text-muted p-0 ms-1 kpi-card-min-btn" onclick="toggleSingleKpiCard(event, 'kpiCard_quarantine')" title="Minimize card">
-                                            <i class="bi bi-dash-lg"></i>
-                                        </button>
-                                    </div>
-                                </div>
-                                <div class="kpi-card-details">
-                                    <div class="d-flex align-items-baseline gap-2">
-                                        <span class="fs-2 fw-bold text-danger">@Model.QuarantinedCount</span>
-                                        <span class="text-muted small">quarantined</span>
-                                    </div>
-                                    <div class="text-muted small mt-1">Material synced in yard quarantine</div>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-
-                <!-- Right / Interactive Status Distribution -->
-                <div class="col-12 col-xl-5">
-                    <div class="card border-0 shadow-sm rounded-3 p-3 bg-white h-100">
-                        <div class="d-flex align-items-center justify-content-between mb-2 pb-1 border-bottom">
-                            <span class="text-dark small fw-bold text-uppercase d-flex align-items-center gap-2">
-                                <i class="bi bi-pie-chart-fill text-primary"></i> Discrepancy Breakdown
-                            </span>
-                            <span class="badge bg-light text-muted border font-monospace" id="pieChartActiveTotalBadge">
-                                @(Model.OpenStatusCount + Model.InReviewCount + Model.ResolvedErrorsCount) Active
-                            </span>
-                        </div>
-                        <div class="row align-items-center g-2 flex-grow-1">
-                            <div class="col-sm-5 d-flex justify-content-center position-relative">
-                                <canvas id="errorStatusPieChart" width="140" height="140" style="max-width: 140px; max-height: 140px; cursor: pointer;"></canvas>
-                                <div id="pieChartTooltip" class="position-absolute bg-dark text-white px-2 py-1 rounded small shadow-sm pointer-events-none" style="display: none; font-size: 11px; z-index: 10;"></div>
-                            </div>
-                            <div class="col-sm-7">
-                                <div class="d-flex flex-column gap-1" id="pieStatusToggleList">
-                                    <!-- Rendered dynamically via JS -->
-                                </div>
-                            </div>
-                        </div>
-                    </div>
+        <div class="row align-items-center g-3">
+            <div class="col-sm-4 col-md-3 d-flex justify-content-center position-relative">
+                <canvas id="errorStatusPieChart" width="140" height="140" style="max-width: 140px; max-height: 140px; cursor: pointer;"></canvas>
+                <div id="pieChartTooltip" class="position-absolute bg-dark text-white px-2 py-1 rounded small shadow-sm pointer-events-none" style="display: none; font-size: 11px; z-index: 10;"></div>
+            </div>
+            <div class="col-sm-8 col-md-9">
+                <div class="row g-2" id="pieStatusToggleList">
+                    <!-- Rendered dynamically via JS -->
                 </div>
             </div>
         </div>
@@ -296,8 +160,8 @@
 </div>
 
 <!-- Search & Filtering Section -->
-<div class="px-3 pt-3">
-    <form method="get" id="filterForm" class="d-flex flex-wrap align-items-center justify-content-between gap-3 bg-white p-3 rounded-3 shadow-sm border">
+<div class="px-3">
+    <form method="get" id="filterForm" class="error-filter-bar d-flex flex-wrap align-items-center justify-content-between gap-3 p-3 rounded-3 shadow-sm">
         <input type="hidden" name="SortBy" value="@Model.SortBy" />
         <input type="hidden" name="SortDir" value="@Model.SortDir" />
         <!-- Left: Search Box -->
@@ -431,7 +295,7 @@
     else
     {
         <div class="table-responsive">
-            <table class="table hs-table table-hover align-middle mb-0" id="errorLogTable">
+            <table class="table hs-table alstar-table-responsive table-hover align-middle mb-0" id="errorLogTable">
                 <thead class="table-light">
                     <tr>
                         <th class="sortable-header" style="min-width: 125px;">
@@ -564,8 +428,10 @@
                                 <div class="d-flex align-items-center gap-1 mt-1 flex-wrap">
                                     @if (!string.IsNullOrWhiteSpace(err.HeatNumber))
                                     {
-                                        <span class="badge bg-light text-dark border font-monospace" style="font-size: 10.5px;">
-                                            <i class="bi bi-fire text-danger me-1"></i>HT: @err.HeatNumber
+                                        <span class="hs-badge-heat"
+                                              data-trace-heat="@err.HeatNumber"
+                                              title="Click for Heat # Chain-of-Custody">
+                                            <i class="bi bi-fire me-1"></i>HT: @err.HeatNumber
                                         </span>
                                     }
                                     @if (err.IsQuarantinedInInventory && !err.IsResolved)
@@ -1212,85 +1078,14 @@
 </div>
 
 @section Scripts {
-    <style>
-        .ring-active-card {
-            box-shadow: 0 0 0 2px rgba(45, 62, 80, 0.25), 0 4px 10px rgba(45, 62, 80, 0.08) !important;
-        }
-        .kpi-interactive-card {
-            transition: transform 0.15s ease, box-shadow 0.15s ease, padding 0.15s ease;
-        }
-        .kpi-interactive-card:hover {
-            transform: translateY(-2px);
-            box-shadow: 0 6px 14px rgba(45, 62, 80, 0.12) !important;
-        }
-        .kpi-interactive-card.is-minimized {
-            padding-top: 0.5rem !important;
-            padding-bottom: 0.5rem !important;
-            height: auto !important;
-        }
-        .kpi-interactive-card.is-minimized .kpi-card-details {
-            display: none !important;
-        }
-        .kpi-interactive-card.is-minimized .kpi-min-badge {
-            display: inline-block !important;
-        }
-        .pie-status-row {
-            transition: opacity 0.15s ease, background-color 0.15s ease;
-            cursor: pointer;
-            user-select: none;
-        }
-        .pie-status-row.is-disabled {
-            opacity: 0.5;
-        }
-        .pie-status-row.is-disabled .pie-status-label {
-            text-decoration: line-through;
-        }
-    </style>
     <script>
-        function toggleErrorKpiSection(forceMinimized) {
-            var body = document.getElementById('errorKpiSectionBody');
-            var textEl = document.getElementById('toggleKpiSectionText');
-            var iconEl = document.getElementById('toggleKpiSectionIcon');
-            if (!body) return;
-
-            var isCurrentlyHidden = body.style.display === 'none';
-            var nextMinimized = (typeof forceMinimized === 'boolean') ? forceMinimized : !isCurrentlyHidden;
-
-            body.style.display = nextMinimized ? 'none' : 'block';
-            if (textEl) textEl.innerText = nextMinimized ? 'Expand KPIs' : 'Minimize KPIs';
-            if (iconEl) iconEl.className = nextMinimized ? 'bi bi-chevron-down' : 'bi bi-chevron-up';
-
-            try {
-                localStorage.setItem('alstar_errorlog_kpi_minimized', nextMinimized ? '1' : '0');
-            } catch (e) { }
-        }
-
-        function toggleSingleKpiCard(evt, cardId, forceMinimized) {
-            if (evt) {
-                evt.preventDefault();
-                evt.stopPropagation();
-            }
-            var card = document.getElementById(cardId);
-            if (!card) return;
-
-            var isMin = (typeof forceMinimized === 'boolean')
-                ? forceMinimized
-                : !card.classList.contains('is-minimized');
-
-            if (isMin) {
-                card.classList.add('is-minimized');
-            } else {
-                card.classList.remove('is-minimized');
-            }
-
-            var btnIcon = card.querySelector('.kpi-card-min-btn i');
-            if (btnIcon) {
-                btnIcon.className = isMin ? 'bi bi-plus-lg' : 'bi bi-dash-lg';
-            }
-
-            try {
-                localStorage.setItem('alstar_errorlog_card_' + cardId, isMin ? '1' : '0');
-            } catch (e) { }
+        function toggleAnalyticsChart() {
+            var panel = document.getElementById('errorAnalyticsChartPanel');
+            var textEl = document.getElementById('toggleAnalyticsText');
+            if (!panel) return;
+            var isHidden = panel.style.display === 'none';
+            panel.style.display = isHidden ? 'block' : 'none';
+            if (textEl) textEl.innerText = isHidden ? 'Hide Analytics Chart' : 'Show Analytics Chart';
         }
 
         // Status Pie Chart
@@ -1333,20 +1128,22 @@
                 var html = '';
                 dataSlices.forEach(function(s, idx) {
                     var pct = (s.enabled && activeTotal > 0) ? Math.round((s.count / activeTotal) * 100) : 0;
-                    var rowClass = s.enabled ? 'bg-light border' : 'bg-light border is-disabled';
+                    var rowClass = s.enabled ? '' : 'is-disabled';
                     html +=
-                        '<div class="d-flex align-items-center justify-content-between px-2 py-1 rounded pie-status-row ' + rowClass + '" ' +
+                        '<div class="col-12 col-sm-6 col-lg-4">' +
+                        '<div class="d-flex align-items-center justify-content-between px-2 py-2 rounded pie-status-row ' + rowClass + '" ' +
                              'onclick="togglePieStatus(' + idx + ')" title="Click to toggle ' + s.label + '">' +
                             '<div class="d-flex align-items-center gap-2">' +
                                 '<input class="form-check-input m-0" type="checkbox" ' + (s.enabled ? 'checked' : '') + ' ' +
                                        'onclick="event.stopPropagation(); togglePieStatus(' + idx + ');" style="cursor: pointer;" />' +
                                 '<span class="rounded-circle d-inline-block" style="width: 10px; height: 10px; background-color: ' + s.color + ';"></span>' +
-                                '<span class="small fw-semibold text-dark pie-status-label" style="font-size: 11.5px;">' + s.label + '</span>' +
+                                '<span class="small fw-semibold pie-status-label" style="font-size: 11.5px;">' + s.label + '</span>' +
                             '</div>' +
                             '<div class="d-flex align-items-center gap-2">' +
                                 '<span class="fw-bold small font-monospace" style="color: ' + s.color + '; font-size: 12px;">' + s.count + '</span>' +
                                 '<span class="text-muted font-monospace" style="font-size: 11px; min-width: 32px; text-align: right;">' + (s.enabled ? '(' + pct + '%)' : '(off)') + '</span>' +
                             '</div>' +
+                        '</div>' +
                         '</div>';
                 });
                 toggleListEl.innerHTML = html;
@@ -1395,7 +1192,7 @@
 
                     if (nonZeroSlices > 1) {
                         ctx.lineWidth = 2;
-                        ctx.strokeStyle = '#ffffff';
+                        ctx.strokeStyle = getComputedStyle(document.documentElement).getPropertyValue('--bg-surface').trim() || '#ffffff';
                         ctx.stroke();
                     }
 

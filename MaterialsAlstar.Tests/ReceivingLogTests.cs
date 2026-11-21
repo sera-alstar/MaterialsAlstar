@@ -1252,4 +1252,125 @@ public class ReceivingLogTests
         await pkgAsc.OnGetAsync();
         Assert.Equal(new[] { 1, 3, 5 }, pkgAsc.Items.Select(i => i.PalletCount).ToArray());
     }
+
+    [Fact]
+    public async Task OnPostApproveQaMtrAsync_TransitionsApprovedPendingQaToComplete_AndUpgradesInventoryRows()
+    {
+        // Arrange
+        using var db = CreateInMemoryDbContext(Guid.NewGuid().ToString());
+        db.ReceivingLogs.Add(new ReceivingLogEntry
+        {
+            Id = 1201,
+            JpKey = "251078C1201",
+            JobNumber = "251078C",
+            PoNumber = "1201",
+            VendorName = "Comco Pipe & Supply",
+            PackingSlipNumber = "PS-1201",
+            BolNumber = "BOL-1201",
+            RecId = "REC-1201",
+            YardName = "Shep North",
+            Status = "Approved - Pending QA",
+            QcMtrCheck = "Pending",
+            MaterialsMtrCheck = "Pending"
+        });
+        db.Materials.AddRange(
+            new MaterialItem
+            {
+                Id = 12011,
+                JobNumber = "251078C",
+                PoNumber = "1201",
+                FormNumber = "PS-1201",
+                ReceiverId = "REC-1201",
+                Description = "2\" Gate Valve",
+                YardName = "Shep North",
+                Status = "Received - Pending QA",
+                TransactionType = "Rec"
+            },
+            new MaterialItem
+            {
+                Id = 12012,
+                JobNumber = "251078C",
+                PoNumber = "1201",
+                FormNumber = "PS-OTHER",
+                ReceiverId = "REC-OTHER",
+                Description = "Other Receipt Same PO",
+                YardName = "Shep North",
+                Status = "Received - Pending QA",
+                TransactionType = "Rec"
+            },
+            new MaterialItem
+            {
+                Id = 12013,
+                JobNumber = "251078C",
+                PoNumber = "1201",
+                FormNumber = "PS-1201",
+                ReceiverId = "REC-1201",
+                Description = "Different Yard Same Slip",
+                YardName = "Shep South",
+                Status = "Received - Pending QA",
+                TransactionType = "Rec"
+            });
+        await db.SaveChangesAsync();
+
+        var model = new ReceivingLogModel(db, null!, new UserPersonaService("shep-north"))
+        {
+            TempData = new TempDataDictionary(new DefaultHttpContext(), new DummyTempDataProvider())
+        };
+
+        // Act
+        var result = await model.OnPostApproveQaMtrAsync(1201, "MRR-251078-01");
+
+        // Assert
+        Assert.IsType<RedirectToPageResult>(result);
+        var updatedEntry = await db.ReceivingLogs.FindAsync(1201);
+        Assert.NotNull(updatedEntry);
+        Assert.Equal("Complete", updatedEntry.Status);
+        Assert.Equal("Complete", updatedEntry.QcMtrCheck);
+        Assert.Equal("Complete", updatedEntry.MaterialsMtrCheck);
+        Assert.Equal("MRR-251078-01", updatedEntry.MrrNumber);
+
+        Assert.Equal("Received", (await db.Materials.FindAsync(12011))!.Status);
+        Assert.Equal("Received - Pending QA", (await db.Materials.FindAsync(12012))!.Status);
+        Assert.Equal("Received - Pending QA", (await db.Materials.FindAsync(12013))!.Status);
+    }
+
+    [Fact]
+    public async Task OnPostApproveQaMtrAsync_CrossYardReturnsForbid_AndNonPendingQaReturnsWarning()
+    {
+        // Arrange
+        using var db = CreateInMemoryDbContext(Guid.NewGuid().ToString());
+        db.ReceivingLogs.AddRange(
+            new ReceivingLogEntry
+            {
+                Id = 1251,
+                JpKey = "251078C1251",
+                PoNumber = "1251",
+                PackingSlipNumber = "PS-1251",
+                YardName = "Shep North",
+                Status = "Approved - Pending QA"
+            },
+            new ReceivingLogEntry
+            {
+                Id = 1252,
+                JpKey = "251078C1252",
+                PoNumber = "1252",
+                PackingSlipNumber = "PS-1252",
+                YardName = "Shep South",
+                Status = "Complete"
+            });
+        await db.SaveChangesAsync();
+
+        var southModel = new ReceivingLogModel(db, null!, new UserPersonaService("shep-south"))
+        {
+            TempData = new TempDataDictionary(new DefaultHttpContext(), new DummyTempDataProvider())
+        };
+
+        // Cross-yard attempt returns ForbidResult
+        Assert.IsType<ForbidResult>(await southModel.OnPostApproveQaMtrAsync(1251, "MRR-X"));
+
+        // Already Complete entry sets WarningMessage and redirects cleanly
+        var res = await southModel.OnPostApproveQaMtrAsync(1252, "MRR-Y");
+        Assert.IsType<RedirectToPageResult>(res);
+        Assert.NotNull(southModel.TempData["WarningMessage"]);
+    }
 }

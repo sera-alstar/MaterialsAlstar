@@ -6,7 +6,7 @@
 
 <link rel="stylesheet" href="~/css/inventory-log.css" asp-append-version="true" />
 
-<div class="container-fluid px-4 py-3">
+<div class="container-fluid px-3 px-lg-4 py-3">
     <!-- Header & Active Scope Banner -->
     <div class="d-flex flex-wrap justify-content-between align-items-center mb-3 pb-2 border-bottom">
         <div>
@@ -15,22 +15,59 @@
                     <li class="breadcrumb-item active" aria-current="page">Pipeline Home</li>
                 </ol>
             </nav>
-            <h1 class="h3 mb-0 text-dark fw-bold">
-                <i class="bi bi-diagram-3-fill text-primary me-2"></i>MaterialsAlstar Operations Pipeline
+            <h1 class="h3 mb-0 fw-bold">
+                <i class="bi bi-diagram-3-fill text-amber me-2"></i>MaterialsAlstar Operations Pipeline
             </h1>
             <p class="text-muted small mb-0">
                 Interactive end-to-end dependency map across In-Scope warehouse logs and Out-of-Scope external systems. Hover or tap any node to inspect upstream/downstream reliances.
             </p>
         </div>
         <div class="d-flex flex-wrap align-items-center gap-2 mt-2 mt-md-0">
-            <span class="badge bg-dark text-white px-3 py-2 rounded-pill">
-                <i class="bi bi-funnel-fill text-warning me-1"></i>Active Scope: @Model.ScopeSummary
+            <span class="alstar-yard-pill @(Model.IsDevAdmin ? "yard-all" : "")">
+                <i class="bi bi-funnel-fill me-1"></i>@Model.ScopeSummary
             </span>
         </div>
     </div>
 
+    <!-- "My Court" Quick Actions Strip -->
+    <div class="mb-3">
+        <div class="small fw-bold text-uppercase text-muted mb-2">
+            <i class="bi bi-lightning-charge-fill text-amber me-1"></i>My Court — Quick Actions
+        </div>
+        <div class="my-court-strip">
+            <a asp-page="/ReceivingLog" class="my-court-action court-receiving">
+                <div>
+                    <div class="small fw-bold">Pending Receiving</div>
+                    <div class="text-muted" style="font-size: 0.75rem;">@Model.ReceivingPendingApprovalCount awaiting approval • @Model.ReceivingInspectingCount inspecting</div>
+                </div>
+                <span class="my-court-count text-success">@Model.ReceivingQueueCount</span>
+            </a>
+            <a asp-page="/ErrorLog" class="my-court-action court-error">
+                <div>
+                    <div class="small fw-bold">Open Errors (OS&amp;D / QA)</div>
+                    <div class="text-muted" style="font-size: 0.75rem;">@Model.ErrorQuarantinedCount held in yard Quarantine</div>
+                </div>
+                <span class="my-court-count text-danger">@Model.ErrorOpenCount</span>
+            </a>
+            <a asp-page="/Shipping" class="my-court-action court-shipping">
+                <div>
+                    <div class="small fw-bold">Ready-for-Driver BOLs</div>
+                    <div class="text-muted" style="font-size: 0.75rem;">@Model.ShippingInterYardCount inter-yard • @Model.InventoryStagedCount staged lines</div>
+                </div>
+                <span class="my-court-count text-amber">@Model.ShippingReadyCount</span>
+            </a>
+            <a asp-page="/InventoryLog" asp-route-SelectedTab="outbound" class="my-court-action court-inventory">
+                <div>
+                    <div class="small fw-bold">Outbound In-Transit</div>
+                    <div class="text-muted" style="font-size: 0.75rem;">@Model.OrderingInterYardCount awaiting Ordering check-in</div>
+                </div>
+                <span class="my-court-count text-info">@Model.InventoryOutboundCount</span>
+            </a>
+        </div>
+    </div>
+
     <!-- Legend Bar -->
-    <div class="pipeline-legend card border-0 shadow-sm mb-3">
+    <div class="pipeline-legend card shadow-sm mb-3">
         <div class="card-body py-2 px-3 d-flex flex-wrap align-items-center justify-content-between gap-2 small">
             <div class="d-flex flex-wrap align-items-center gap-3">
                 <span class="d-inline-flex align-items-center gap-1">
@@ -53,7 +90,7 @@
     </div>
 
     <!-- Interactive Pipeline Graph Canvas -->
-    <div class="pipeline-canvas card border-0 shadow-sm mb-3">
+    <div class="pipeline-canvas card shadow-sm mb-3">
         <div class="card-body p-3 p-lg-4">
             <!-- TIER 1: UPSTREAM EXTERNAL INPUTS (OUT OF SCOPE) -->
             <div class="pipeline-tier-label text-uppercase small fw-bold text-muted mb-2">
@@ -64,11 +101,11 @@
                     <div class="pipeline-node node-out-scope" tabindex="0" role="button" data-node-id="ext-ordering">
                         <div class="d-flex justify-content-between align-items-start mb-1">
                             <span class="badge badge-out-scope">OUT OF SCOPE</span>
-                            <i class="bi bi-calendar2-week text-secondary"></i>
+                            <i class="bi bi-calendar2-week text-muted"></i>
                         </div>
-                        <div class="fw-bold text-dark">Ordering Dashboard</div>
+                        <div class="fw-bold">Ordering Dashboard</div>
                         <div class="small text-muted">SCM / PM&amp;PC Purchase Orders &amp; Expected Ship Dates</div>
-                        <div class="pipeline-connector-hint text-primary small mt-2">
+                        <div class="pipeline-connector-hint text-info small mt-2">
                             <i class="bi bi-arrow-down-short"></i>Feeds <strong>Ordering Log</strong> (<code>JpKey</code>)
                         </div>
                     </div>
@@ -77,11 +114,11 @@
                     <div class="pipeline-node node-out-scope" tabindex="0" role="button" data-node-id="ext-review">
                         <div class="d-flex justify-content-between align-items-start mb-1">
                             <span class="badge badge-out-scope">OUT OF SCOPE</span>
-                            <i class="bi bi-file-earmark-check text-secondary"></i>
+                            <i class="bi bi-file-earmark-check text-muted"></i>
                         </div>
-                        <div class="fw-bold text-dark">Review Dashboard</div>
+                        <div class="fw-bold">Review Dashboard</div>
                         <div class="small text-muted">QA / MTR Document Audit &amp; Heat # Approval</div>
-                        <div class="pipeline-connector-hint text-primary small mt-2">
+                        <div class="pipeline-connector-hint text-info small mt-2">
                             <i class="bi bi-arrow-down-short"></i>Authorizes approved <strong>Heat #s</strong> for Kitting
                         </div>
                     </div>
@@ -90,11 +127,11 @@
                     <div class="pipeline-node node-out-scope" tabindex="0" role="button" data-node-id="ext-drafting">
                         <div class="d-flex justify-content-between align-items-start mb-1">
                             <span class="badge badge-out-scope">OUT OF SCOPE</span>
-                            <i class="bi bi-layers text-secondary"></i>
+                            <i class="bi bi-layers text-muted"></i>
                         </div>
-                        <div class="fw-bold text-dark">Drafting / MMT</div>
+                        <div class="fw-bold">Drafting / MMT</div>
                         <div class="small text-muted">Control #s (<code>10101A</code>) &amp; Priority Shiploose / Assm Lists</div>
-                        <div class="pipeline-connector-hint text-primary small mt-2">
+                        <div class="pipeline-connector-hint text-info small mt-2">
                             <i class="bi bi-arrow-down-short"></i>Drives <strong>Kitting</strong> &amp; <strong>Priority BOLs</strong>
                         </div>
                     </div>
@@ -102,7 +139,7 @@
             </div>
 
             <!-- TIER 2: CORE 5 IN-SCOPE MODULES -->
-            <div class="pipeline-tier-label text-uppercase small fw-bold text-primary mb-2 mt-3">
+            <div class="pipeline-tier-label text-uppercase small fw-bold text-amber mb-2 mt-3">
                 <i class="bi bi-diagram-3-fill me-1"></i>In-Scope Core Operations Pipeline
             </div>
             <div class="pipeline-core-row">
@@ -110,15 +147,15 @@
                 <div class="pipeline-node node-in-scope" tabindex="0" role="button" data-node-id="mod-ordering">
                     <div class="d-flex justify-content-between align-items-center mb-2">
                         <span class="badge badge-in-scope">IN SCOPE</span>
-                        <span class="badge bg-primary-subtle text-primary">Step 1</span>
+                        <span class="badge bg-primary-subtle text-primary-emphasis">Step 1</span>
                     </div>
-                    <h6 class="fw-bold text-dark mb-1">
+                    <h6 class="fw-bold mb-1">
                         <i class="bi bi-clock-history text-primary me-1"></i>Ordering Log
                     </h6>
                     <div class="pipeline-metrics my-2">
-                        <div class="metric-pill"><span>Active Expected</span><strong>@Model.OrderingActiveCount</strong></div>
-                        <div class="metric-pill"><span>Past Due</span><strong class="text-danger">@Model.OrderingPastDueCount</strong></div>
-                        <div class="metric-pill"><span>Inter-Yard In</span><strong class="text-info">@Model.OrderingInterYardCount</strong></div>
+                        <div class="metric-pill"><span>Active Expected</span><strong class="font-mono">@Model.OrderingActiveCount</strong></div>
+                        <div class="metric-pill"><span>Past Due</span><strong class="font-mono text-danger">@Model.OrderingPastDueCount</strong></div>
+                        <div class="metric-pill"><span>Inter-Yard In</span><strong class="font-mono text-info">@Model.OrderingInterYardCount</strong></div>
                     </div>
                     <a asp-page="/OrderingLog" class="btn btn-sm btn-outline-primary w-100 mt-1">
                         Open Ordering Log &rarr;
@@ -131,15 +168,15 @@
                 <div class="pipeline-node node-in-scope" tabindex="0" role="button" data-node-id="mod-receiving">
                     <div class="d-flex justify-content-between align-items-center mb-2">
                         <span class="badge badge-in-scope">IN SCOPE</span>
-                        <span class="badge bg-primary-subtle text-primary">Step 2</span>
+                        <span class="badge bg-primary-subtle text-primary-emphasis">Step 2</span>
                     </div>
-                    <h6 class="fw-bold text-dark mb-1">
+                    <h6 class="fw-bold mb-1">
                         <i class="bi bi-geo-alt text-success me-1"></i>Receiving Log
                     </h6>
                     <div class="pipeline-metrics my-2">
-                        <div class="metric-pill"><span>Active Queue</span><strong>@Model.ReceivingQueueCount</strong></div>
-                        <div class="metric-pill"><span>Inspecting</span><strong class="text-primary">@Model.ReceivingInspectingCount</strong></div>
-                        <div class="metric-pill"><span>Pending Approval</span><strong class="text-warning-emphasis">@Model.ReceivingPendingApprovalCount</strong></div>
+                        <div class="metric-pill"><span>Active Queue</span><strong class="font-mono">@Model.ReceivingQueueCount</strong></div>
+                        <div class="metric-pill"><span>Inspecting</span><strong class="font-mono text-primary">@Model.ReceivingInspectingCount</strong></div>
+                        <div class="metric-pill"><span>Pending Approval</span><strong class="font-mono text-amber">@Model.ReceivingPendingApprovalCount</strong></div>
                     </div>
                     <a asp-page="/ReceivingLog" class="btn btn-sm btn-outline-success w-100 mt-1">
                         Open Receiving Log &rarr;
@@ -154,14 +191,14 @@
                         <span class="badge badge-in-scope">IN SCOPE</span>
                         <span class="badge bg-warning-subtle text-warning-emphasis">Step 3 (OS&amp;D / QA)</span>
                     </div>
-                    <h6 class="fw-bold text-dark mb-1">
+                    <h6 class="fw-bold mb-1">
                         <i class="bi bi-exclamation-triangle text-warning me-1"></i>Error Log
                     </h6>
                     <div class="pipeline-metrics my-2">
-                        <div class="metric-pill"><span>Open Errors</span><strong class="text-danger">@Model.ErrorOpenCount</strong></div>
-                        <div class="metric-pill"><span>Quarantined</span><strong class="text-warning-emphasis">@Model.ErrorQuarantinedCount</strong></div>
+                        <div class="metric-pill"><span>Open Errors</span><strong class="font-mono text-danger">@Model.ErrorOpenCount</strong></div>
+                        <div class="metric-pill"><span>Quarantined</span><strong class="font-mono text-amber">@Model.ErrorQuarantinedCount</strong></div>
                     </div>
-                    <a asp-page="/ErrorLog" class="btn btn-sm btn-outline-warning text-dark w-100 mt-1">
+                    <a asp-page="/ErrorLog" class="btn btn-sm btn-outline-warning w-100 mt-1">
                         Open Error Log &rarr;
                     </a>
                 </div>
@@ -172,18 +209,18 @@
                 <div class="pipeline-node node-in-scope" tabindex="0" role="button" data-node-id="mod-inventory">
                     <div class="d-flex justify-content-between align-items-center mb-2">
                         <span class="badge badge-in-scope">IN SCOPE</span>
-                        <span class="badge bg-primary-subtle text-primary">Step 4</span>
+                        <span class="badge bg-primary-subtle text-primary-emphasis">Step 4</span>
                     </div>
-                    <h6 class="fw-bold text-dark mb-1">
-                        <i class="bi bi-boxes text-primary me-1"></i>Inventory Log
+                    <h6 class="fw-bold mb-1">
+                        <i class="bi bi-boxes text-info me-1"></i>Inventory Log
                     </h6>
                     <div class="pipeline-metrics my-2">
-                        <div class="metric-pill"><span>Unique BOMs</span><strong>@Model.InventoryUniqueBomCount</strong></div>
-                        <div class="metric-pill"><span>Shipments</span><strong>@Model.InventoryShipmentCount</strong></div>
-                        <div class="metric-pill"><span>Staged</span><strong class="text-warning-emphasis">@Model.InventoryStagedCount</strong></div>
-                        <div class="metric-pill"><span>Outbound</span><strong class="text-info">@Model.InventoryOutboundCount</strong></div>
+                        <div class="metric-pill"><span>Unique BOMs</span><strong class="font-mono">@Model.InventoryUniqueBomCount</strong></div>
+                        <div class="metric-pill"><span>Shipments</span><strong class="font-mono">@Model.InventoryShipmentCount</strong></div>
+                        <div class="metric-pill"><span>Staged</span><strong class="font-mono text-amber">@Model.InventoryStagedCount</strong></div>
+                        <div class="metric-pill"><span>Outbound</span><strong class="font-mono text-info">@Model.InventoryOutboundCount</strong></div>
                     </div>
-                    <a asp-page="/InventoryLog" class="btn btn-sm btn-outline-primary w-100 mt-1">
+                    <a asp-page="/InventoryLog" class="btn btn-sm btn-outline-info w-100 mt-1">
                         Open Inventory Log &rarr;
                     </a>
                 </div>
@@ -194,17 +231,17 @@
                 <div class="pipeline-node node-in-scope" tabindex="0" role="button" data-node-id="mod-shipping">
                     <div class="d-flex justify-content-between align-items-center mb-2">
                         <span class="badge badge-in-scope">IN SCOPE</span>
-                        <span class="badge bg-primary-subtle text-primary">Step 5</span>
+                        <span class="badge bg-primary-subtle text-primary-emphasis">Step 5</span>
                     </div>
-                    <h6 class="fw-bold text-dark mb-1">
-                        <i class="bi bi-truck text-dark me-1"></i>Shipping (BOL)
+                    <h6 class="fw-bold mb-1">
+                        <i class="bi bi-truck text-amber me-1"></i>Shipping (BOL)
                     </h6>
                     <div class="pipeline-metrics my-2">
-                        <div class="metric-pill"><span>Ready / Draft</span><strong>@Model.ShippingReadyCount</strong></div>
-                        <div class="metric-pill"><span>Dispatched</span><strong class="text-success">@Model.ShippingDispatchedCount</strong></div>
-                        <div class="metric-pill"><span>Inter-Yard BOLs</span><strong class="text-info">@Model.ShippingInterYardCount</strong></div>
+                        <div class="metric-pill"><span>Ready / Draft</span><strong class="font-mono">@Model.ShippingReadyCount</strong></div>
+                        <div class="metric-pill"><span>Dispatched</span><strong class="font-mono text-success">@Model.ShippingDispatchedCount</strong></div>
+                        <div class="metric-pill"><span>Inter-Yard BOLs</span><strong class="font-mono text-info">@Model.ShippingInterYardCount</strong></div>
                     </div>
-                    <a asp-page="/Shipping" class="btn btn-sm btn-outline-dark w-100 mt-1">
+                    <a asp-page="/Shipping" class="btn btn-sm btn-outline-secondary w-100 mt-1">
                         Open Shipping Log &rarr;
                     </a>
                 </div>
@@ -213,16 +250,16 @@
             <!-- INTER-YARD TRANSFER LOOP CONNECTOR -->
             <div class="pipeline-loop-bar mt-3" tabindex="0" role="button" data-node-id="loop-interyard">
                 <div class="d-flex flex-wrap align-items-center justify-content-between gap-2">
-                    <div class="d-flex align-items-center gap-2">
+                    <div class="d-flex flex-wrap align-items-center gap-2">
                         <span class="badge bg-info text-dark">CLOSED-LOOP TRANSFER</span>
-                        <span class="fw-semibold small text-dark">
+                        <span class="fw-semibold small">
                             Shipping Log &rarr; Ordering Log (Inter-Yard Loop):
                         </span>
                         <span class="small text-muted">
                             Driver sign-off moves <code>Staged &rarr; Outbound</code> and creates an incoming <code>ExpectedOrder</code> (<code>SourceBolId</code>) at the destination yard; Receiving clears <code>Outbound &rarr; Transfer In</code>.
                         </span>
                     </div>
-                    <span class="badge bg-light text-dark border">@Model.InventoryOutboundCount Active In-Transit</span>
+                    <span class="badge bg-info-subtle text-info-emphasis border font-mono">@Model.InventoryOutboundCount Active In-Transit</span>
                 </div>
             </div>
 
@@ -235,11 +272,11 @@
                     <div class="pipeline-node node-out-scope" tabindex="0" role="button" data-node-id="ext-kitting">
                         <div class="d-flex justify-content-between align-items-start mb-1">
                             <span class="badge badge-out-scope">OUT OF SCOPE</span>
-                            <i class="bi bi-tools text-secondary"></i>
+                            <i class="bi bi-tools text-muted"></i>
                         </div>
-                        <div class="fw-bold text-dark">Kitting Log (Fab / Assembly / Shiploose)</div>
+                        <div class="fw-bold">Kitting Log (Fab / Assembly / Shiploose)</div>
                         <div class="small text-muted">Shop fabrication &amp; assembly spool consumption outside warehouse storage</div>
-                        <div class="pipeline-connector-hint text-primary small mt-2">
+                        <div class="pipeline-connector-hint text-info small mt-2">
                             <i class="bi bi-arrow-up-short"></i>Exits <strong>Inventory Log</strong> via <code>Kitted // Issued</code> (<code>ControlNumber</code> / <code>Priority</code>)
                         </div>
                     </div>
@@ -248,11 +285,11 @@
                     <div class="pipeline-node node-out-scope" tabindex="0" role="button" data-node-id="ext-client">
                         <div class="d-flex justify-content-between align-items-start mb-1">
                             <span class="badge badge-out-scope">OUT OF SCOPE</span>
-                            <i class="bi bi-building-check text-secondary"></i>
+                            <i class="bi bi-building-check text-muted"></i>
                         </div>
-                        <div class="fw-bold text-dark">External Client / Field Site</div>
+                        <div class="fw-bold">External Client / Field Site</div>
                         <div class="small text-muted">CNRL / Cenovus site delivery after driver signature</div>
-                        <div class="pipeline-connector-hint text-primary small mt-2">
+                        <div class="pipeline-connector-hint text-info small mt-2">
                             <i class="bi bi-arrow-up-short"></i>Exits <strong>Shipping Log</strong> via <code>Signed &amp; Dispatched</code> (<code>Shipped</code>)
                         </div>
                     </div>
@@ -262,10 +299,10 @@
     </div>
 
     <!-- Interactive Dependency Inspector Panel -->
-    <div class="card border-0 shadow-sm" id="pipelineInspectorCard">
-        <div class="card-header bg-dark text-white d-flex flex-wrap justify-content-between align-items-center py-2 px-3">
+    <div class="card shadow-sm" id="pipelineInspectorCard">
+        <div class="card-header d-flex flex-wrap justify-content-between align-items-center py-2 px-3" style="background: var(--bg-sidebar); color: #f8fafc;">
             <div class="d-flex align-items-center gap-2">
-                <i class="bi bi-compass text-warning"></i>
+                <i class="bi bi-compass text-amber"></i>
                 <span class="fw-bold" id="inspectorTitle">Select or hover a pipeline node to inspect dependencies</span>
                 <span class="badge" id="inspectorScopeBadge"></span>
             </div>
@@ -277,15 +314,15 @@
             </p>
             <div class="row g-3">
                 <div class="col-12 col-md-4">
-                    <div class="p-2 bg-light rounded border h-100">
+                    <div class="p-2 inspector-box h-100">
                         <div class="small fw-bold text-uppercase text-muted mb-2">
-                            <i class="bi bi-box-arrow-in-right text-primary me-1"></i>Upstream Reliances (Inputs)
+                            <i class="bi bi-box-arrow-in-right text-info me-1"></i>Upstream Reliances (Inputs)
                         </div>
                         <ul class="list-unstyled small mb-0" id="inspectorUpstreamList"></ul>
                     </div>
                 </div>
                 <div class="col-12 col-md-4">
-                    <div class="p-2 bg-light rounded border h-100">
+                    <div class="p-2 inspector-box h-100">
                         <div class="small fw-bold text-uppercase text-muted mb-2">
                             <i class="bi bi-box-arrow-right text-success me-1"></i>Downstream Consumers (Outputs)
                         </div>
@@ -293,9 +330,9 @@
                     </div>
                 </div>
                 <div class="col-12 col-md-4">
-                    <div class="p-2 bg-light rounded border h-100">
+                    <div class="p-2 inspector-box h-100">
                         <div class="small fw-bold text-uppercase text-muted mb-2">
-                            <i class="bi bi-key-fill text-warning me-1"></i>Relational Keys &amp; Invariants
+                            <i class="bi bi-key-fill text-amber me-1"></i>Relational Keys &amp; Invariants
                         </div>
                         <div class="d-flex flex-wrap gap-1" id="inspectorKeysList"></div>
                     </div>
@@ -501,7 +538,7 @@
             keysListEl.innerHTML = '';
             info.keys.forEach(k => {
                 const badge = document.createElement('span');
-                badge.className = 'badge bg-white text-dark border font-monospace';
+                badge.className = 'badge inspector-key-pill font-mono';
                 badge.textContent = k;
                 keysListEl.appendChild(badge);
             });
@@ -525,7 +562,6 @@
             });
         });
 
-        // Default highlight on load: Inventory Log hub
         inspectNode('mod-inventory');
     })();
 </script>

@@ -1,0 +1,62 @@
+/* Scoped Receiving Log styles — Field Daylight & Control Room Dark compatible */
+
+.hs-drawer-backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(15, 23, 42, 0.45);
+    backdrop-filter: blur(2px);
+    z-index: 1040;
+    display: none;
+}
+
+.hs-drawer-backdrop.active {
+    display: block;
+}
+
+.hs-drawer {
+    position: fixed;
+    top: 0;
+    right: -540px;
+    width: min(520px, 100vw);
+    height: 100vh;
+    background: var(--bg-surface);
+    color: var(--text-primary);
+    border-left: 1px solid var(--border-subtle);
+    z-index: 1045;
+    display: flex;
+    flex-direction: column;
+    transition: right 0.22s ease;
+    box-shadow: -8px 0 30px rgba(0, 0, 0, 0.18);
+}
+
+.alstar-metric-card.metric-success { border-left: 3px solid var(--accent-emerald, #059669); }
+.alstar-metric-card.metric-primary { border-left: 3px solid #2563eb; }
+.alstar-metric-card.metric-info { border-left: 3px solid var(--accent-cyan, #0284c7); }
+.alstar-metric-card.metric-warning { border-left: 3px solid var(--accent-amber, #d97706); }
+
+[data-theme="control-room"] .badge.bg-light,
+[data-theme="control-room"] .badge.bg-dark-subtle {
+    background-color: var(--bg-elevated) !important;
+    color: var(--text-primary) !important;
+    border-color: var(--border-strong) !important;
+}
+
+[data-theme="control-room"] .badge.bg-warning-subtle,
+[data-theme="control-room"] .badge.bg-info-subtle,
+[data-theme="control-room"] .badge.bg-secondary-subtle {
+    background-color: rgba(148, 163, 184, 0.16) !important;
+    color: var(--text-primary) !important;
+    border-color: var(--border-strong) !important;
+}
+
+[data-theme="control-room"] .badge.bg-primary-subtle {
+    background-color: rgba(56, 189, 248, 0.16) !important;
+    color: #7dd3fc !important;
+    border-color: rgba(56, 189, 248, 0.35) !important;
+}
+
+[data-theme="control-room"] .badge.bg-success-subtle {
+    background-color: rgba(16, 185, 129, 0.16) !important;
+    color: #6ee7b7 !important;
+    border-color: rgba(16, 185, 129, 0.35) !important;
+}
