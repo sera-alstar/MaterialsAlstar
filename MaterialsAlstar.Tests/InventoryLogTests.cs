@@ -370,6 +370,12 @@ public class InventoryLogTests
         Assert.Contains(stagedRows, s => s.BomId == "VALVE-100" && s.PreviousBinLocation == "1A11" && s.QuantityReceived == 4);
         Assert.Contains(stagedRows, s => s.BomId == "FLG-200" && s.PreviousBinLocation == "Pipeyard" && s.QuantityReceived == 8);
 
+        // Verify SourceBolLineItemId is stamped on every Staged MaterialItem row
+        var valveLine = lines.Single(l => l.BomId == "VALVE-100");
+        var flgLine = lines.Single(l => l.BomId == "FLG-200");
+        Assert.Equal(valveLine.Id, stagedRows.Single(s => s.BomId == "VALVE-100").SourceBolLineItemId);
+        Assert.Equal(flgLine.Id, stagedRows.Single(s => s.BomId == "FLG-200").SourceBolLineItemId);
+
         // Verify Rolled-Up Net Qty reflects reduced AvailableOnHand and accurate StagedQty
         await pageModel.OnGetAsync();
         var valveRollup = pageModel.RolledUpItems.Single(r => r.BomId == "VALVE-100");
@@ -513,9 +519,10 @@ public class InventoryLogTests
         db.Materials.Add(source);
         await db.SaveChangesAsync();
 
-        // Fulton persona cannot kit Shep North stock
+        // Fulton persona cannot kit Shep North stock -> returns ForbidResult
         var fultonModel = new InventoryLogModel(db, new UserPersonaService("fulton"));
-        await fultonModel.OnPostLogKittingAsync(source.Id, 4, "Fabrication", "10101A", "101", "Devon", "HT-SN-01", "Unauthorized");
+        var unauthResult = await fultonModel.OnPostLogKittingAsync(source.Id, 4, "Fabrication", "10101A", "101", "Devon", "HT-SN-01", "Unauthorized");
+        Assert.IsType<ForbidResult>(unauthResult);
         Assert.Single(await db.Materials.ToListAsync());
 
         // Shep North persona logs Fabrication, Assembly, and Shiploose kitting exits
@@ -559,5 +566,189 @@ public class InventoryLogTests
         Assert.Equal(2, all.Count);
         Assert.Contains(all, m => m.YardName == "Shep South" && m.BomId == "SS-01");
         Assert.Contains(all, m => m.TransactionType == "Staged" && m.BomId == "SN-01");
+    }
+
+    [Fact]
+    public async Task IndexModel_OnGetAsync_ScopesMaterialsByYardPersona()
+    {
+        await using var db = CreateInMemoryDbContext($"Test_IndexScope_{Guid.NewGuid()}");
+
+        db.Materials.AddRange(
+            new MaterialItem { YardName = "Shep North", BomId = "SN-01", Description = "North Valve", QuantityReceived = 5, BinLocation = "1A11" },
+            new MaterialItem { YardName = "Shep South", BomId = "SS-01", Description = "South Flange", QuantityReceived = 8, BinLocation = "1A11" },
+            new MaterialItem { YardName = "Fulton", BomId = "FL-01", Description = "Fulton Pipe", QuantityReceived = 12, BinLocation = "Pipeyard" }
+        );
+        await db.SaveChangesAsync();
+
+        var ssIndex = new IndexModel(db, new UserPersonaService("shep-south"));
+        await ssIndex.OnGetAsync();
+        Assert.Single(ssIndex.Materials);
+        Assert.Equal("SS-01", ssIndex.Materials[0].BomId);
+        Assert.Equal(8m, ssIndex.TotalQuantityReceived);
+
+        var devIndex = new IndexModel(db, new UserPersonaService("dev-admin"));
+        await devIndex.OnGetAsync();
+        Assert.Equal(3, devIndex.TotalItems);
+        Assert.Equal(25m, devIndex.TotalQuantityReceived);
+    }
+
+    [Fact]
+    public async Task OnPostCreateBolFromSelectionAsync_CrossYardAuthorization_ReturnsForbid()
+    {
+        await using var db = CreateInMemoryDbContext($"Test_BolForbid_{Guid.NewGuid()}");
+
+        var northItem = new MaterialItem
+        {
+            JobNumber = "251078C",
+            BomId = "VLV-AUTH",
+            Description = "North Only Valve",
+            QuantityReceived = 10,
+            YardName = "Shep North",
+            BinLocation = "1A11",
+            TransactionType = "Rec"
+        };
+        db.Materials.Add(northItem);
+        await db.SaveChangesAsync();
+
+        var southModel = new InventoryLogModel(db, new UserPersonaService("shep-south"));
+        var payload = JsonSerializer.Serialize(new[] { new { ItemId = northItem.Id, Quantity = 2m, Location = "Pallet 1" } });
+
+        var result = await southModel.OnPostCreateBolFromSelectionAsync(
+            selectedItemsJson: payload,
+            jobNumber: "251078C",
+            shipTo: "Cenovus",
+            kitter: "Elena",
+            type: "Shiploose",
+            notes: null,
+            itemIds: null,
+            quantities: null,
+            locations: null);
+
+        Assert.IsType<ForbidResult>(result);
+        Assert.Empty(await db.BillsOfLading.ToListAsync());
+        Assert.Empty(await db.Materials.Where(m => m.TransactionType == "Staged").ToListAsync());
+    }
+
+    [Fact]
+    public async Task OnPostLogKittingAsync_RejectsQuarantineAndNonAvailableSourceRows()
+    {
+        await using var db = CreateInMemoryDbContext($"Test_KitQuar_{Guid.NewGuid()}");
+
+        var quarItem = new MaterialItem
+        {
+            JobNumber = "251078C",
+            BomId = "Q-VALVE",
+            Description = "Damaged Valve",
+            QuantityReceived = 5,
+            YardName = "Shep North",
+            BinLocation = "Quarantine",
+            TransactionType = "Quarantine",
+            Status = "Quarantine"
+        };
+        db.Materials.Add(quarItem);
+        await db.SaveChangesAsync();
+
+        var snModel = new InventoryLogModel(db, new UserPersonaService("shep-north"));
+        var result = await snModel.OnPostLogKittingAsync(quarItem.Id, 1m, "Fabrication", "10101A", "101", "Marcus", null, null);
+
+        Assert.IsType<RedirectToPageResult>(result);
+        Assert.Empty(await db.Materials.Where(m => m.TransactionType == "Kitted // Issued").ToListAsync());
+    }
+
+    [Fact]
+    public async Task OnPostLogKittingAsync_RejectsOverKittingExceedingAvailableOnHand()
+    {
+        await using var db = CreateInMemoryDbContext($"Test_OverKit_{Guid.NewGuid()}");
+
+        var recItem = new MaterialItem
+        {
+            JobNumber = "251078C",
+            BomId = "FLG-LIMIT",
+            Description = "Limited Flange",
+            QuantityReceived = 5,
+            YardName = "Shep North",
+            BinLocation = "1A11",
+            TransactionType = "Rec"
+        };
+        db.Materials.Add(recItem);
+        await db.SaveChangesAsync();
+
+        var snModel = new InventoryLogModel(db, new UserPersonaService("shep-north"));
+
+        // Attempt to kit 6 when only 5 are available -> rejected
+        await snModel.OnPostLogKittingAsync(recItem.Id, 6m, "Fabrication", "10101A", "101", "Marcus", null, null);
+        Assert.Empty(await db.Materials.Where(m => m.TransactionType == "Kitted // Issued").ToListAsync());
+
+        // Kit 3 -> succeeds, leaving 2 available
+        await snModel.OnPostLogKittingAsync(recItem.Id, 3m, "Fabrication", "10101A", "101", "Marcus", null, null);
+        Assert.Single(await db.Materials.Where(m => m.TransactionType == "Kitted // Issued").ToListAsync());
+
+        // Attempt to kit 3 more when only 2 remain -> rejected (zero negative AvailableOnHand)
+        await snModel.OnPostLogKittingAsync(recItem.Id, 3m, "Assembly", "ASM-1", "101", "Marcus", null, null);
+        Assert.Single(await db.Materials.Where(m => m.TransactionType == "Kitted // Issued").ToListAsync());
+
+        await snModel.OnGetAsync();
+        Assert.Equal(2m, snModel.RolledUpItems.Single(r => r.BomId == "FLG-LIMIT").AvailableOnHand);
+    }
+
+    [Fact]
+    public async Task OnPostCreateBolFromSelectionAsync_RejectsOverStagingAndMultiBolDoubleStaging()
+    {
+        await using var db = CreateInMemoryDbContext($"Test_OverStage_{Guid.NewGuid()}");
+
+        var recItem = new MaterialItem
+        {
+            JobNumber = "251078C",
+            BomId = "VLV-STAGE",
+            Description = "Stage Limit Valve",
+            QuantityReceived = 6,
+            YardName = "Shep North",
+            BinLocation = "1A11",
+            TransactionType = "Rec"
+        };
+        db.Materials.Add(recItem);
+        await db.SaveChangesAsync();
+
+        var snModel = new InventoryLogModel(db, new UserPersonaService("shep-north"));
+
+        // Stage 4 -> succeeds (2 left)
+        var payload1 = JsonSerializer.Serialize(new[] { new { ItemId = recItem.Id, Quantity = 4m, Location = "Pallet 1" } });
+        await snModel.OnPostCreateBolFromSelectionAsync(payload1, "251078C", "Cenovus", "Marcus", "Shiploose", null, null, null, null);
+        Assert.Single(await db.BillsOfLading.ToListAsync());
+
+        // Second BOL tries to stage 4 more (total 8 > 6) -> rejected (prevents multi-BOL double-staging!)
+        var payload2 = JsonSerializer.Serialize(new[] { new { ItemId = recItem.Id, Quantity = 4m, Location = "Pallet 2" } });
+        var overResult = await snModel.OnPostCreateBolFromSelectionAsync(payload2, "251078C", "Cenovus", "Marcus", "Shiploose", null, null, null, null);
+        var redirect = Assert.IsType<RedirectToPageResult>(overResult);
+        Assert.Null(redirect.PageName); // Redirects back to InventoryLog, not /Shipping
+        Assert.Single(await db.BillsOfLading.ToListAsync());
+        Assert.Single(await db.Materials.Where(m => m.TransactionType == "Staged").ToListAsync());
+
+        await snModel.OnGetAsync();
+        Assert.Equal(2m, snModel.RolledUpItems.Single(r => r.BomId == "VLV-STAGE").AvailableOnHand);
+    }
+
+    [Fact]
+    public async Task OnPostCreateBolFromSelectionAsync_RejectsMultiYardMixedSelections()
+    {
+        await using var db = CreateInMemoryDbContext($"Test_MixedYard_{Guid.NewGuid()}");
+
+        var snItem = new MaterialItem { BomId = "MIX-1", Description = "North Item", YardName = "Shep North", BinLocation = "1A11", QuantityReceived = 5, TransactionType = "Rec" };
+        var ssItem = new MaterialItem { BomId = "MIX-2", Description = "South Item", YardName = "Shep South", BinLocation = "1A11", QuantityReceived = 5, TransactionType = "Rec" };
+        db.Materials.AddRange(snItem, ssItem);
+        await db.SaveChangesAsync();
+
+        var devModel = new InventoryLogModel(db, new UserPersonaService("dev-admin"));
+        var payload = JsonSerializer.Serialize(new[]
+        {
+            new { ItemId = snItem.Id, Quantity = 1m, Location = "Pallet 1" },
+            new { ItemId = ssItem.Id, Quantity = 1m, Location = "Pallet 1" }
+        });
+
+        var result = await devModel.OnPostCreateBolFromSelectionAsync(payload, "251078C", "Cenovus", "Aaron", "Shiploose", null, null, null, null);
+        var redirect = Assert.IsType<RedirectToPageResult>(result);
+        Assert.Null(redirect.PageName);
+        Assert.Empty(await db.BillsOfLading.ToListAsync());
+        Assert.Empty(await db.Materials.Where(m => m.TransactionType == "Staged").ToListAsync());
     }
 }

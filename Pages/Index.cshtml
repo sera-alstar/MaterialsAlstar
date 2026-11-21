@@ -689,12 +689,19 @@
     }
 
     // 8. CSV Export
+    function safeCsvCell(value) {
+        const str = String(value ?? "");
+        const prefixed = /^[=+\-@@\t\r]/.test(str) ? "'" + str : str;
+        return `"${prefixed.replace(/"/g, '""')}"`;
+    }
+
     function exportToCsv() {
         let csv = "Job #,PO #,Receiver ID,BOMID,Description,Vendor,Heat #,Bin Location,Qty Shipped,Qty Received,Unit,Status\n";
         document.querySelectorAll(".hs-row").forEach(row => {
             if (row.style.display !== "none") {
                 const d = row.dataset;
-                csv += `"${d.job}","${d.po}","${d.receiver}","${d.bomid}","${d.desc}","${d.vendor}","${d.heat}","${d.bin}","${d.qtyShip}","${d.qtyRecv}","${d.unit}","${d.status}"\n`;
+                const cells = [d.job, d.po, d.receiver, d.bomid, d.desc, d.vendor, d.heat, d.bin, d.qtyShip, d.qtyRecv, d.unit, d.status].map(safeCsvCell);
+                csv += cells.join(",") + "\n";
             }
         });
         const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });

@@ -2,17 +2,23 @@ using Microsoft.AspNetCore.Mvc.RazorPages;
 using Microsoft.EntityFrameworkCore;
 using MaterialsAlstar.Data;
 using MaterialsAlstar.Models;
+using MaterialsAlstar.Services;
 
 namespace MaterialsAlstar.Pages;
 
 public class IndexModel : PageModel
 {
     private readonly AppDbContext _context;
+    private readonly IUserPersonaService _personaService;
 
-    public IndexModel(AppDbContext context)
+    public IndexModel(AppDbContext context, IUserPersonaService? personaService = null)
     {
         _context = context;
+        _personaService = personaService ?? new UserPersonaService();
     }
+
+    public UserPersona CurrentPersona => _personaService.CurrentPersona;
+    public bool IsDevAdmin => CurrentPersona.IsDevAdmin;
 
     public IList<MaterialItem> Materials { get; set; } = new List<MaterialItem>();
     public int TotalItems => Materials.Count;
@@ -27,10 +33,15 @@ public class IndexModel : PageModel
 
     public async Task OnGetAsync()
     {
-        Materials = await _context.Materials
+        var allMaterials = await _context.Materials
+            .AsNoTracking()
             .OrderBy(m => m.JobNumber)
             .ThenBy(m => m.PoNumber)
             .ThenBy(m => m.Id)
             .ToListAsync();
+
+        Materials = allMaterials
+            .Where(m => _personaService.CanAccessYard(m.YardName))
+            .ToList();
     }
 }
