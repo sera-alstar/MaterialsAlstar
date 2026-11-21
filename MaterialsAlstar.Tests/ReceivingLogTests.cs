@@ -8,7 +8,9 @@ using MaterialsAlstar.Models;
 using MaterialsAlstar.Pages;
 using MaterialsAlstar.Services;
 using static MaterialsAlstar.Pages.ReceivingLogModel;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.ViewFeatures;
 using Microsoft.EntityFrameworkCore;
 using Xunit;
 
@@ -636,7 +638,7 @@ public class ReceivingLogTests
             ReceivingLogEntryId = 301,
             PoLineNumber = "2",
             ItemDescription = "6\" Sch 40 Pipe (Damaged Bevel)",
-            BomId = "PIPE-601",
+            BomId = "PIPE-600",
             QuantityOrdered = 2,
             QuantityDue = 2,
             QuantityReceivedThisShipment = 2,
@@ -752,5 +754,422 @@ public class ReceivingLogTests
         Assert.Contains("Quarantine", bins);
         Assert.DoesNotContain("SN-Custom-9", bins);
         Assert.DoesNotContain("FUL-Bay-4", bins);
+    }
+
+    private sealed class DummyTempDataProvider : ITempDataProvider
+    {
+        public IDictionary<string, object> LoadTempData(HttpContext context) => new Dictionary<string, object>();
+        public void SaveTempData(HttpContext context, IDictionary<string, object> values) { }
+    }
+
+    [Fact]
+    public async Task CrossYardAuthorization_ReturnsForbid_AcrossAllHandlersForNonAssignedYard()
+    {
+        // Arrange: Entry belongs to Shep North; caller is Shep South persona
+        using var db = CreateInMemoryDbContext(Guid.NewGuid().ToString());
+        db.ReceivingLogs.Add(new ReceivingLogEntry
+        {
+            Id = 501,
+            JpKey = "251078C0501",
+            PoNumber = "0501",
+            VendorName = "Vendor",
+            PackingSlipNumber = "PS-501",
+            BolNumber = "BOL-501",
+            YardName = "Shep North",
+            Status = "Landed - Pending Inspection"
+        });
+        await db.SaveChangesAsync();
+
+        var southModel = new ReceivingLogModel(db, null!, new UserPersonaService("shep-south"));
+
+        // Act & Assert: Every mutating and JSON handler returns ForbidResult
+        Assert.IsType<ForbidResult>(await southModel.OnPostApproveShipmentAsync(501, "251078", "Pipe", "Walkway", null));
+        Assert.IsType<ForbidResult>(await southModel.OnPostStartInspectionAsync(501, "Elena"));
+        Assert.IsType<ForbidResult>(await southModel.OnPostUpdateStagingAsync(501, "Bay 2"));
+        Assert.IsType<ForbidResult>(await southModel.OnGetInspectionDataAsync(501, "Elena"));
+        Assert.IsType<ForbidResult>(await southModel.OnPostSaveInspectionDraftAsync(new InspectionDraftRequest { EntryId = 501 }));
+        Assert.IsType<ForbidResult>(await southModel.OnPostSubmitInspectionAsync(new InspectionSubmitRequest { EntryId = 501 }));
+        Assert.IsType<ForbidResult>(await southModel.OnPostApproveInspectionAsync(501, null));
+        Assert.IsType<ForbidResult>(await southModel.OnPostReturnInspectionAsync(501, "Reason"));
+    }
+
+    [Fact]
+    public async Task OnGetInspectionDataAsync_IsStrictlyReadOnly_AndHydratesBolLinesWithoutFakeVistaFallback()
+    {
+        // Arrange
+        using var db = CreateInMemoryDbContext(Guid.NewGuid().ToString());
+
+        var bolWithItems = new BillOfLading
+        {
+            Id = 777,
+            BolNumber = "AO26.BOL777",
+            JobNumber = "251078C",
+            OriginYard = "Shep North",
+            DestinationYard = "Shep South",
+            LineItems = new List<BolLineItem>
+            {
+                new BolLineItem
+                {
+                    Id = 7701,
+                    BillOfLadingId = 777,
+                    BolNumber = "AO26.BOL777",
+                    BomId = "VLV-777",
+                    Description = "6\" Ball Valve",
+                    Quantity = 6,
+                    Unit = "EA",
+                    HeatNumber = "HT-777"
+                }
+            }
+        };
+        var emptyBol = new BillOfLading
+        {
+            Id = 778,
+            BolNumber = "AO26.BOL778",
+            JobNumber = "251078C",
+            OriginYard = "Shep North",
+            DestinationYard = "Shep South"
+        };
+        db.BillsOfLading.AddRange(bolWithItems, emptyBol);
+
+        db.ReceivingLogs.AddRange(
+            new ReceivingLogEntry
+            {
+                Id = 601,
+                JpKey = "251078C0435",
+                PoNumber = "0435",
+                VendorName = "Alstar Group - Shep North",
+                PackingSlipNumber = "AO26.BOL777",
+                BolNumber = "AO26.BOL777",
+                YardName = "Shep South",
+                OriginYard = "Shep North",
+                SourceBolId = 777,
+                StagingLocation = "Pipeyard",
+                Status = "Landed - Pending Inspection",
+                ReceiveStartTime = null
+            },
+            new ReceivingLogEntry
+            {
+                Id = 602,
+                JpKey = "251078C0435",
+                PoNumber = "0435",
+                VendorName = "Alstar Group - Shep North",
+                PackingSlipNumber = "AO26.BOL778",
+                BolNumber = "AO26.BOL778",
+                YardName = "Shep South",
+                OriginYard = "Shep North",
+                SourceBolId = 778,
+                StagingLocation = "Walkway",
+                Status = "Landed - Pending Inspection"
+            });
+        await db.SaveChangesAsync();
+
+        var model = new ReceivingLogModel(db, null!, new UserPersonaService("shep-south"));
+
+        // Act
+        var resWithItems = await model.OnGetInspectionDataAsync(601, "Elena");
+        var resEmpty = await model.OnGetInspectionDataAsync(602, "Elena");
+
+        // Assert 1: Strictly read-only (no status/timestamp mutation)
+        var entryAfter = await db.ReceivingLogs.FindAsync(601);
+        Assert.NotNull(entryAfter);
+        Assert.Equal("Landed - Pending Inspection", entryAfter.Status);
+        Assert.Null(entryAfter.ReceiveStartTime);
+
+        // Assert 2: Inter-yard BOL hydrates directly from BolLineItems with SourceBolLineItemId
+        var camelOpts = new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
+        var jsonWithItems = Assert.IsType<JsonResult>(resWithItems);
+        using var doc1 = JsonDocument.Parse(JsonSerializer.Serialize(jsonWithItems.Value, camelOpts));
+        var lines1 = doc1.RootElement.GetProperty("lines").EnumerateArray().ToList();
+        Assert.Single(lines1);
+        Assert.Equal("VLV-777", lines1[0].GetProperty("bomId").GetString());
+        Assert.Equal(7701, lines1[0].GetProperty("sourceBolLineItemId").GetInt32());
+
+        // Assert 3: Empty inter-yard BOL returns empty lines (never fake VISTA GEN-ITEM-01)
+        var jsonEmpty = Assert.IsType<JsonResult>(resEmpty);
+        using var doc2 = JsonDocument.Parse(JsonSerializer.Serialize(jsonEmpty.Value, camelOpts));
+        var lines2 = doc2.RootElement.GetProperty("lines").EnumerateArray().ToList();
+        Assert.Empty(lines2);
+    }
+
+    [Fact]
+    public async Task OnPostApproveInspectionAsync_DoubleApproval_IsIdempotent_AndSetsWarning()
+    {
+        // Arrange
+        using var db = CreateInMemoryDbContext(Guid.NewGuid().ToString());
+        db.ReceivingLogs.Add(new ReceivingLogEntry
+        {
+            Id = 701,
+            JpKey = "251078C0701",
+            PoNumber = "0701",
+            VendorName = "Vendor",
+            PackingSlipNumber = "PS-701",
+            BolNumber = "BOL-701",
+            YardName = "Shep North",
+            Status = "Pending Admin Approval"
+        });
+        db.InspectionLines.Add(new InspectionLineItem
+        {
+            ReceivingLogEntryId = 701,
+            PoLineNumber = "1",
+            ItemDescription = "2\" Elbow",
+            QuantityOrdered = 5,
+            QuantityDue = 5,
+            QuantityReceivedThisShipment = 5,
+            StorageLocation = "1A11",
+            HasError = false
+        });
+        await db.SaveChangesAsync();
+
+        var model = new ReceivingLogModel(db, null!, new UserPersonaService("shep-north"))
+        {
+            TempData = new TempDataDictionary(new DefaultHttpContext(), new DummyTempDataProvider())
+        };
+
+        // Act
+        await model.OnPostApproveInspectionAsync(701, "First approval");
+        await model.OnPostApproveInspectionAsync(701, "Duplicate click");
+
+        // Assert: Only 1 Rec row posted, and warning message set on second call
+        var materials = await db.Materials.ToListAsync();
+        Assert.Single(materials);
+        Assert.NotNull(model.TempData["WarningMessage"]);
+    }
+
+    [Fact]
+    public async Task OnPostApproveInspectionAsync_PartialInterYardReceipt_SplitsOutboundProportionally()
+    {
+        // Arrange: Shep North sent 6 EA of PIPE-600 on BOL 888 (BolLineItem Id 42)
+        using var db = CreateInMemoryDbContext(Guid.NewGuid().ToString());
+        db.Materials.Add(new MaterialItem
+        {
+            Id = 8801,
+            JobNumber = "251078",
+            PoNumber = "0435",
+            Description = "6\" Seamless Pipe",
+            BomId = "PIPE-600",
+            QuantityShipped = 6,
+            QuantityReceived = 6,
+            TransactionType = "Outbound",
+            Status = "In Transit",
+            YardName = "Shep North",
+            OriginYard = "Shep North",
+            DestinationYard = "Shep South",
+            BinLocation = "Walkway",
+            LinkedBolId = 888,
+            SourceBolLineItemId = 42,
+            IsOutboundCleared = false
+        });
+        db.ReceivingLogs.Add(new ReceivingLogEntry
+        {
+            Id = 801,
+            JpKey = "251078C0435",
+            PoNumber = "0435",
+            VendorName = "Alstar Group - Shep North",
+            PackingSlipNumber = "AO26.BOL888",
+            BolNumber = "AO26.BOL888",
+            YardName = "Shep South",
+            OriginYard = "Shep North",
+            SourceBolId = 888,
+            StagingLocation = "Pipeyard",
+            Status = "Pending Admin Approval"
+        });
+        db.InspectionLines.Add(new InspectionLineItem
+        {
+            ReceivingLogEntryId = 801,
+            PoLineNumber = "1",
+            BomId = "PIPE-600",
+            ItemDescription = "6\" Seamless Pipe",
+            QuantityOrdered = 6,
+            QuantityDue = 6,
+            QuantityReceivedThisShipment = 4, // Partial: 4 of 6
+            StorageLocation = "Pipeyard",
+            SourceBolLineItemId = 42,
+            HasError = false
+        });
+        await db.SaveChangesAsync();
+
+        var southModel = new ReceivingLogModel(db, null!, new UserPersonaService("shep-south"));
+
+        // Act
+        await southModel.OnPostApproveInspectionAsync(801, "Partial 4 of 6 arrived");
+
+        // Assert: Transfer In = 4 with SourceBolLineItemId = 42
+        var transferIn = await db.Materials.SingleAsync(m => m.TransactionType == "Transfer In");
+        Assert.Equal(4, transferIn.QuantityReceived);
+        Assert.Equal(42, transferIn.SourceBolLineItemId);
+        Assert.Equal("Shep South", transferIn.YardName);
+
+        // Original Outbound split: 2 active in-transit, 4 cleared audit row
+        var outboundRows = await db.Materials.Where(m => m.TransactionType == "Outbound").ToListAsync();
+        Assert.Equal(2, outboundRows.Count);
+
+        var remainingActive = Assert.Single(outboundRows, m => !m.IsOutboundCleared);
+        Assert.Equal(2, remainingActive.QuantityReceived);
+        Assert.Equal(2, remainingActive.QuantityShipped);
+        Assert.Equal("Outbound - Partially Delivered", remainingActive.Status);
+
+        var clearedPortion = Assert.Single(outboundRows, m => m.IsOutboundCleared);
+        Assert.Equal(4, clearedPortion.QuantityReceived);
+        Assert.Equal(4, clearedPortion.QuantityShipped);
+        Assert.Equal(42, clearedPortion.SourceBolLineItemId);
+        Assert.Equal("Delivered to Shep South", clearedPortion.Status);
+    }
+
+    [Fact]
+    public async Task OnPostApproveInspectionAsync_PureQuantityShortage_PostsGoodUnitsToRec_NotQuarantine()
+    {
+        // Arrange
+        using var db = CreateInMemoryDbContext(Guid.NewGuid().ToString());
+        db.ReceivingLogs.Add(new ReceivingLogEntry
+        {
+            Id = 901,
+            JpKey = "251078C0901",
+            PoNumber = "0901",
+            VendorName = "Comco",
+            PackingSlipNumber = "PS-901",
+            BolNumber = "BOL-901",
+            LoadType = "SNG",
+            YardName = "Shep North",
+            StagingLocation = "1A11",
+            Status = "Pending Admin Approval"
+        });
+        db.InspectionLines.Add(new InspectionLineItem
+        {
+            ReceivingLogEntryId = 901,
+            PoLineNumber = "1",
+            ItemDescription = "3/4\" Stud Bolt",
+            QuantityOrdered = 100,
+            QuantityDue = 100,
+            QuantityReceivedThisShipment = 80,
+            IsDescriptionMatched = true,
+            StorageLocation = "1A11",
+            HasError = true,
+            Notes = "Short 20 EA"
+        });
+        db.InspectionErrors.Add(new InspectionError
+        {
+            ReceivingLogEntryId = 901,
+            AffectedLineNumber = "1",
+            ErrorType = "Quantity Shortage",
+            YardName = "Shep North"
+        });
+        await db.SaveChangesAsync();
+
+        var model = new ReceivingLogModel(db, null!, new UserPersonaService("shep-north"));
+
+        // Act
+        await model.OnPostApproveInspectionAsync(901, "80 good units received, 20 backordered");
+
+        // Assert: 80 EA goes to Rec, 0 Quarantine rows created
+        var rec = await db.Materials.SingleAsync(m => m.TransactionType == "Rec");
+        Assert.Equal(80, rec.QuantityReceived);
+        Assert.Equal("1A11", rec.BinLocation);
+        Assert.Empty(await db.Materials.Where(m => m.TransactionType == "Quarantine").ToListAsync());
+    }
+
+    [Fact]
+    public async Task SyncInspectionLinesAndErrors_UncheckingHasError_RemovesLinkedOrphanQuarantineRow()
+    {
+        // Arrange
+        using var db = CreateInMemoryDbContext(Guid.NewGuid().ToString());
+        db.ReceivingLogs.Add(new ReceivingLogEntry
+        {
+            Id = 950,
+            JpKey = "251078C0950",
+            PoNumber = "0950",
+            VendorName = "Comco",
+            PackingSlipNumber = "PS-950",
+            BolNumber = "BOL-950",
+            YardName = "Shep North",
+            Status = "Inspecting"
+        });
+        var err = new InspectionError
+        {
+            Id = 955,
+            ReceivingLogEntryId = 950,
+            AffectedLineNumber = "1",
+            ErrorType = "Damaged Goods",
+            IsQuarantinedInInventory = true,
+            QuarantineMaterialItemId = 956
+        };
+        db.InspectionErrors.Add(err);
+        db.Materials.Add(new MaterialItem
+        {
+            Id = 956,
+            JobNumber = "251078",
+            Description = "Valve",
+            TransactionType = "Quarantine",
+            Status = "Quarantine",
+            BinLocation = "Quarantine",
+            YardName = "Shep North",
+            LinkedErrorId = 955
+        });
+        await db.SaveChangesAsync();
+
+        var model = new ReceivingLogModel(db, null!, new UserPersonaService("shep-north"));
+
+        // Act: Re-save draft with HasError = false on line 1
+        await model.OnPostSaveInspectionDraftAsync(new InspectionDraftRequest
+        {
+            EntryId = 950,
+            Lines = new List<InspectionLineDto>
+            {
+                new InspectionLineDto
+                {
+                    PoLineNumber = "1",
+                    ItemDescription = "Valve",
+                    QuantityOrdered = 2,
+                    QuantityDue = 2,
+                    QuantityReceivedThisShipment = 2,
+                    IsDescriptionMatched = true,
+                    HasError = false
+                }
+            }
+        });
+
+        // Assert: Both InspectionError and linked Quarantine MaterialItem removed
+        Assert.Empty(await db.InspectionErrors.Where(e => e.ReceivingLogEntryId == 950).ToListAsync());
+        Assert.Empty(await db.Materials.Where(m => m.LinkedErrorId == 955).ToListAsync());
+    }
+
+    [Fact]
+    public async Task OnPostApproveInspectionAsync_BlankStorageLocation_FallsBackToStagingLocation()
+    {
+        // Arrange
+        using var db = CreateInMemoryDbContext(Guid.NewGuid().ToString());
+        db.ReceivingLogs.Add(new ReceivingLogEntry
+        {
+            Id = 960,
+            JpKey = "251078C0960",
+            PoNumber = "0960",
+            VendorName = "Comco",
+            PackingSlipNumber = "PS-960",
+            BolNumber = "BOL-960",
+            YardName = "Fulton",
+            StagingLocation = "Bay 2",
+            Status = "Pending Admin Approval"
+        });
+        db.InspectionLines.Add(new InspectionLineItem
+        {
+            ReceivingLogEntryId = 960,
+            PoLineNumber = "1",
+            ItemDescription = "Gasket",
+            QuantityOrdered = 5,
+            QuantityDue = 5,
+            QuantityReceivedThisShipment = 5,
+            StorageLocation = "",
+            HasError = false
+        });
+        await db.SaveChangesAsync();
+
+        var model = new ReceivingLogModel(db, null!, new UserPersonaService("fulton"));
+
+        // Act
+        await model.OnPostApproveInspectionAsync(960, null);
+
+        // Assert
+        var mat = await db.Materials.SingleAsync(m => m.PoNumber == "0960");
+        Assert.Equal("Bay 2", mat.BinLocation);
+        Assert.Equal("Fulton", mat.YardName);
     }
 }

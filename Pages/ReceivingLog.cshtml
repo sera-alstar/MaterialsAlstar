@@ -17,6 +17,18 @@
         <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
     </div>
 }
+@if (TempData["WarningMessage"] != null)
+{
+    <div class="alert alert-warning alert-dismissible fade show m-3 mb-0 d-flex align-items-center justify-content-between shadow-sm" role="alert">
+        <div class="d-flex align-items-center">
+            <i class="bi bi-exclamation-triangle-fill fs-4 me-2 text-warning"></i>
+            <div>
+                <strong>Notice:</strong> @TempData["WarningMessage"]
+            </div>
+        </div>
+        <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+    </div>
+}
 
 <!-- Page Sub-Header / Breadcrumb -->
 <div class="hs-page-header">
@@ -520,7 +532,7 @@
                                 data-matmtrcomm="@(item.MaterialsMtrComments ?? "")"
                                 data-qcmtr="@(item.QcMtrCheck ?? "--")"
                                 data-qcmtrcomm="@(item.QcMtrComments ?? "")"
-                                data-doclink="@(item.DocumentLink ?? "")"
+                                data-doclink="@(MaterialsAlstar.Services.UrlSafetyHelper.SanitizeExternalUrl(item.DocumentLink) ?? "")"
                                 data-notes="@(item.Notes ?? "")"
                                 data-photo="@(item.PhotoPath ?? "")"
                                 onclick="openReceivingDrawerFromRow(this)"
@@ -803,7 +815,7 @@
             </div>
             <div class="col-12" id="recDrawerDocLinkSection">
                 <label class="text-muted d-block">Document / MRR Link</label>
-                <a id="recDrawerDocLink" href="#" target="_blank" class="text-primary text-break small">
+                <a id="recDrawerDocLink" href="#" target="_blank" rel="noopener noreferrer" class="text-primary text-break small">
                     <i class="bi bi-box-arrow-up-right me-1"></i> Open Receiving Documents
                 </a>
             </div>
@@ -1276,10 +1288,12 @@
         document.getElementById('recDrawerQcMtrComm').innerText = d.qcmtrcomm || '';
 
         var docLinkSection = document.getElementById('recDrawerDocLinkSection');
-        if (d.doclink && d.doclink.trim() !== '') {
-            document.getElementById('recDrawerDocLink').href = d.doclink;
+        var rawDocLink = (d.doclink || '').trim();
+        if (rawDocLink && /^https:\/\//i.test(rawDocLink)) {
+            document.getElementById('recDrawerDocLink').href = rawDocLink;
             docLinkSection.classList.remove('d-none');
         } else {
+            document.getElementById('recDrawerDocLink').href = '#';
             docLinkSection.classList.add('d-none');
         }
 
@@ -1897,9 +1911,14 @@
             .replace(/'/g, '&#39;');
     }
 
-    function getAntiForgeryToken() {
+    var _localGetAntiForgeryToken = function() {
+        var metaToken = document.querySelector('meta[name="RequestVerificationToken"]')?.getAttribute('content');
+        if (metaToken) return metaToken;
         var tokenInput = document.querySelector('input[name="__RequestVerificationToken"]');
         return tokenInput ? tokenInput.value : '';
+    };
+    if (typeof window.getAntiForgeryToken !== 'function') {
+        window.getAntiForgeryToken = _localGetAntiForgeryToken;
     }
 
     function openReceivingDrawer(id, jpkey, job, po, vendor, slip, bol, packages, loadtype, staging, arrival, status, receiver, notes, photo) {
@@ -2627,7 +2646,7 @@
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json',
-                'RequestVerificationToken': getAntiForgeryToken()
+                'RequestVerificationToken': window.getAntiForgeryToken()
             },
             body: JSON.stringify(payload)
         })
@@ -2702,7 +2721,7 @@
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json',
-                'RequestVerificationToken': getAntiForgeryToken()
+                'RequestVerificationToken': window.getAntiForgeryToken()
             },
             body: JSON.stringify(payload)
         })
@@ -2876,7 +2895,7 @@
         reasonInput.value = reason;
         form.appendChild(reasonInput);
 
-        var token = getAntiForgeryToken();
+        var token = window.getAntiForgeryToken();
         if (token) {
             var tokenInput = document.createElement('input');
             tokenInput.type = 'hidden';

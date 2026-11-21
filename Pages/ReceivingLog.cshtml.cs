@@ -8,7 +8,6 @@ using MaterialsAlstar.Services;
 
 namespace MaterialsAlstar.Pages;
 
-[IgnoreAntiforgeryToken]
 public class ReceivingLogModel : PageModel
 {
     private readonly AppDbContext _context;
@@ -132,6 +131,7 @@ public class ReceivingLogModel : PageModel
         public string? Notes { get; set; }
         public bool IsAdHoc { get; set; }
         public bool HasError { get; set; }
+        public int? SourceBolLineItemId { get; set; }
     }
 
     public class InspectionDraftRequest
@@ -451,6 +451,7 @@ public class ReceivingLogModel : PageModel
     {
         var entry = await _context.ReceivingLogs.FindAsync(entryId);
         if (entry == null) return NotFound();
+        if (!_personaService.CanAccessYard(entry.YardName)) return Forbid();
 
         entry.IsAdminVerified = true;
         entry.AdminVerifiedBy = "Materials Admin";
@@ -494,6 +495,7 @@ public class ReceivingLogModel : PageModel
     {
         var entry = await _context.ReceivingLogs.FindAsync(entryId);
         if (entry == null) return NotFound();
+        if (!_personaService.CanAccessYard(entry.YardName)) return Forbid();
 
         entry.Status = "In Inspection";
         entry.ReceiverName = string.IsNullOrWhiteSpace(receiverName) ? "Receiver" : receiverName.Trim();
@@ -512,6 +514,7 @@ public class ReceivingLogModel : PageModel
     {
         var entry = await _context.ReceivingLogs.FindAsync(entryId);
         if (entry == null) return NotFound();
+        if (!_personaService.CanAccessYard(entry.YardName)) return Forbid();
 
         entry.StagingLocation = newStagingLocation;
         await _context.SaveChangesAsync();
@@ -532,22 +535,11 @@ public class ReceivingLogModel : PageModel
     {
         var entry = await _context.ReceivingLogs.FindAsync(entryId);
         if (entry == null) return NotFound(new { error = "Shipment not found" });
+        if (!_personaService.CanAccessYard(entry.YardName)) return Forbid();
 
-        // If newly inspecting, transition status to Inspecting and stamp ReceiveStartTime
-        if (entry.Status == "Landed - Pending Inspection" || entry.Status == "In Yard")
-        {
-            entry.Status = "Inspecting";
-            entry.ReceiveStartTime ??= DateTime.Now;
-        }
+        // Read-only GET: do not mutate entry.Status or SaveChangesAsync here.
 
-        if (!string.IsNullOrWhiteSpace(receiverName) && (string.IsNullOrWhiteSpace(entry.ReceiverName) || entry.ReceiverName == "Receiver"))
-        {
-            entry.ReceiverName = receiverName.Trim();
-        }
-
-        await _context.SaveChangesAsync();
-
-        // 1. Resolve Lines: DB table -> Draft JSON -> VISTA BOM CSV
+        // 1. Resolve Lines: DB table -> Draft JSON -> Source BOL lines (inter-yard) or VISTA BOM CSV (vendor)
         List<InspectionLineDto> lines = new();
 
         var dbLines = await _context.InspectionLines
@@ -577,7 +569,8 @@ public class ReceivingLogModel : PageModel
                 StorageLocation = l.StorageLocation,
                 Notes = l.Notes,
                 IsAdHoc = false,
-                HasError = l.HasError
+                HasError = l.HasError,
+                SourceBolLineItemId = l.SourceBolLineItemId
             }).ToList();
         }
         else if (!string.IsNullOrWhiteSpace(entry.InspectionDraftJson))
@@ -595,36 +588,72 @@ public class ReceivingLogModel : PageModel
 
         if (lines.Count == 0)
         {
-            var importService = new ShipmentImportService();
-            var bomLines = importService.LoadVistaBomForPo(entry.PoNumber, entry.JpKey, entry.Id);
-            lines = bomLines.Select(l => new InspectionLineDto
+            var defaultStaging = string.IsNullOrWhiteSpace(entry.StagingLocation) ? "Walkway" : entry.StagingLocation;
+            if (entry.SourceBolId.HasValue)
             {
-                Id = l.Id,
-                ReceivingLogEntryId = l.ReceivingLogEntryId,
-                JpKey = l.JpKey,
-                PoNumber = l.PoNumber,
-                PoLineNumber = l.PoLineNumber,
-                BomId = l.BomId,
-                ItemDescription = l.ItemDescription,
-                QuantityOrdered = l.QuantityOrdered,
-                QuantityPreviouslyReceived = l.QuantityPreviouslyReceived,
-                QuantityDue = l.QuantityDue,
-                QuantityReceivedThisShipment = l.QuantityReceivedThisShipment,
-                UnitOfMeasure = l.UnitOfMeasure,
-                IsDescriptionMatched = l.IsDescriptionMatched,
-                HeatNumber = l.HeatNumber,
-                SerialNumber = l.SerialNumber,
-                StorageLocation = string.IsNullOrWhiteSpace(l.StorageLocation) ? entry.StagingLocation : l.StorageLocation,
-                Notes = l.Notes,
-                IsAdHoc = false,
-                HasError = l.HasError
-            }).ToList();
+                var bolLines = await _context.BolLineItems
+                    .Where(li => li.BillOfLadingId == entry.SourceBolId.Value)
+                    .OrderBy(li => li.Id)
+                    .ToListAsync();
+
+                lines = bolLines.Select((li, idx) => new InspectionLineDto
+                {
+                    ReceivingLogEntryId = entry.Id,
+                    JpKey = entry.JpKey,
+                    PoNumber = entry.PoNumber,
+                    PoLineNumber = (idx + 1).ToString("0.00"),
+                    BomId = li.BomId,
+                    ItemDescription = li.Description,
+                    QuantityOrdered = li.Quantity,
+                    QuantityPreviouslyReceived = 0,
+                    QuantityDue = li.Quantity,
+                    QuantityReceivedThisShipment = li.Quantity,
+                    UnitOfMeasure = string.IsNullOrWhiteSpace(li.Unit) ? "EA" : li.Unit,
+                    IsDescriptionMatched = true,
+                    HeatNumber = li.HeatNumber ?? "",
+                    SerialNumber = li.SerialOrTagNumber ?? "",
+                    StorageLocation = defaultStaging,
+                    Notes = li.Notes ?? "",
+                    IsAdHoc = false,
+                    HasError = false,
+                    SourceBolLineItemId = li.Id
+                }).ToList();
+            }
+            else
+            {
+                var importService = new ShipmentImportService();
+                var bomLines = importService.LoadVistaBomForPo(entry.PoNumber, entry.JpKey, entry.Id);
+                lines = bomLines.Select(l => new InspectionLineDto
+                {
+                    Id = l.Id,
+                    ReceivingLogEntryId = l.ReceivingLogEntryId,
+                    JpKey = l.JpKey,
+                    PoNumber = l.PoNumber,
+                    PoLineNumber = l.PoLineNumber,
+                    BomId = l.BomId,
+                    ItemDescription = l.ItemDescription,
+                    QuantityOrdered = l.QuantityOrdered,
+                    QuantityPreviouslyReceived = l.QuantityPreviouslyReceived,
+                    QuantityDue = l.QuantityDue,
+                    QuantityReceivedThisShipment = l.QuantityReceivedThisShipment,
+                    UnitOfMeasure = l.UnitOfMeasure,
+                    IsDescriptionMatched = l.IsDescriptionMatched,
+                    HeatNumber = l.HeatNumber,
+                    SerialNumber = l.SerialNumber,
+                    StorageLocation = string.IsNullOrWhiteSpace(l.StorageLocation) ? defaultStaging : l.StorageLocation,
+                    Notes = l.Notes,
+                    IsAdHoc = false,
+                    HasError = l.HasError
+                }).ToList();
+            }
         }
 
         // 2. Load Autocomplete Suggestions from Job 251078 Inventory (yard-scoped bin locations)
         var entryYard = ResolveYardName(entry.YardName);
         var materials = await _context.Materials
-            .Where(m => m.JobNumber == "251078" || string.IsNullOrEmpty(m.JobNumber) || m.JobNumber == entry.JobNumber)
+            .Where(m => (!string.IsNullOrEmpty(m.JobNumber) && m.JobNumber.StartsWith("251078")) ||
+                        string.IsNullOrEmpty(m.JobNumber) ||
+                        m.JobNumber == entry.JobNumber)
             .ToListAsync();
 
         var yardMaterials = materials
@@ -750,7 +779,8 @@ public class ReceivingLogModel : PageModel
                 SerialNumber = l.SerialNumber ?? "",
                 StorageLocation = l.StorageLocation ?? "",
                 Notes = l.Notes ?? "",
-                HasError = l.HasError
+                HasError = l.HasError,
+                SourceBolLineItemId = l.SourceBolLineItemId
             });
 
             if (l.HasError)
@@ -768,12 +798,15 @@ public class ReceivingLogModel : PageModel
                      l.Notes.Contains("quarantine", StringComparison.OrdinalIgnoreCase) ||
                      l.Notes.Contains("scratch", StringComparison.OrdinalIgnoreCase) ||
                      l.Notes.Contains("broken", StringComparison.OrdinalIgnoreCase) ||
-                     l.Notes.Contains("short", StringComparison.OrdinalIgnoreCase));
+                     l.Notes.Contains("chem", StringComparison.OrdinalIgnoreCase) ||
+                     l.Notes.Contains("aml", StringComparison.OrdinalIgnoreCase));
 
                 string errType = hasDamageOrNote ? "Damaged Goods" :
                                  hasDescMismatch ? "Description Mismatch" :
                                  hasQtyShortage ? "Quantity Shortage" :
-                                 hasQtyOverage ? "Quantity Overage" : "Inspection Error";
+                                 hasQtyOverage ? "Quantity Overage" :
+                                 (!string.IsNullOrWhiteSpace(l.Notes) && l.Notes.Contains("short", StringComparison.OrdinalIgnoreCase)) ? "Quantity Shortage" :
+                                 "Inspection Error";
 
                 string desc = hasDamageOrNote ? $"Discrepancy on Line {lineNum} ({l.ItemDescription}): {l.Notes}" :
                               hasDescMismatch ? $"Description mismatch on Line {lineNum} ({l.ItemDescription}): physical material tag does not match PO/BOM specification." :
@@ -851,11 +884,26 @@ public class ReceivingLogModel : PageModel
             }
         }
 
+        var removedErrorIds = new List<int>();
         foreach (var err in existingErrors)
         {
             if (string.IsNullOrWhiteSpace(err.AffectedLineNumber) || !activeErrorLineNumbers.Contains(err.AffectedLineNumber.Trim()))
             {
+                removedErrorIds.Add(err.Id);
                 _context.InspectionErrors.Remove(err);
+            }
+        }
+
+        if (removedErrorIds.Count > 0)
+        {
+            var orphanQuarantines = _context.Materials
+                .Where(m => m.LinkedErrorId.HasValue &&
+                            removedErrorIds.Contains(m.LinkedErrorId.Value) &&
+                            m.TransactionType == "Quarantine")
+                .ToList();
+            if (orphanQuarantines.Count > 0)
+            {
+                _context.Materials.RemoveRange(orphanQuarantines);
             }
         }
     }
@@ -866,6 +914,7 @@ public class ReceivingLogModel : PageModel
 
         var entry = await _context.ReceivingLogs.FindAsync(request.EntryId);
         if (entry == null) return NotFound();
+        if (!_personaService.CanAccessYard(entry.YardName)) return Forbid();
 
         if (entry.Status == "Landed - Pending Inspection" || entry.Status == "In Yard")
         {
@@ -896,6 +945,7 @@ public class ReceivingLogModel : PageModel
 
         var entry = await _context.ReceivingLogs.FindAsync(request.EntryId);
         if (entry == null) return NotFound();
+        if (!_personaService.CanAccessYard(entry.YardName)) return Forbid();
 
         entry.Status = "Pending Admin Approval";
         entry.ReceiveStartTime ??= DateTime.Now;
@@ -911,11 +961,15 @@ public class ReceivingLogModel : PageModel
 
         await _context.SaveChangesAsync();
 
+        var fallbackRedirect = string.IsNullOrWhiteSpace(YardFilter)
+            ? "/ReceivingLog"
+            : $"/ReceivingLog?YardFilter={Uri.EscapeDataString(YardFilter)}";
+
         return new JsonResult(new
         {
             success = true,
             message = $"Shipment {entry.JpKey} submitted for Materials Admin approval.",
-            redirectUrl = Url?.Page("/ReceivingLog") ?? "/ReceivingLog"
+            redirectUrl = Url?.Page("/ReceivingLog", new { YardFilter }) ?? fallbackRedirect
         });
     }
 
@@ -923,6 +977,17 @@ public class ReceivingLogModel : PageModel
     {
         var entry = await _context.ReceivingLogs.FindAsync(entryId);
         if (entry == null) return NotFound();
+        if (!_personaService.CanAccessYard(entry.YardName)) return Forbid();
+
+        if (string.Equals(entry.Status, "Approved - Pending QA", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(entry.Status, "Complete", StringComparison.OrdinalIgnoreCase))
+        {
+            if (TempData != null)
+            {
+                TempData["WarningMessage"] = $"Shipment {entry.JpKey} has already been approved ({entry.Status}).";
+            }
+            return RedirectToPage(new { GroupBy, StagingFilter, LoadTypeFilter, EntryStatusFilter, StatusFilter, SearchTerm, YardFilter });
+        }
 
         entry.Status = "Approved - Pending QA";
         entry.ReceivingCompletedAt = DateTime.Now;
@@ -963,7 +1028,8 @@ public class ReceivingLogModel : PageModel
                         SerialNumber = d.SerialNumber ?? "",
                         StorageLocation = d.StorageLocation ?? "",
                         Notes = d.Notes ?? "",
-                        HasError = d.HasError
+                        HasError = d.HasError,
+                        SourceBolLineItemId = d.SourceBolLineItemId
                     }).ToList();
                 }
             }
@@ -972,6 +1038,7 @@ public class ReceivingLogModel : PageModel
 
         var entryYard = ResolveYardName(entry.YardName);
         bool isInterYardTransfer = entry.SourceBolId.HasValue;
+        var defaultStaging = !string.IsNullOrWhiteSpace(entry.StagingLocation) ? entry.StagingLocation.Trim() : "Walkway";
 
         var existingErrors = await _context.InspectionErrors
             .Where(e => e.ReceivingLogEntryId == entryId)
@@ -989,7 +1056,13 @@ public class ReceivingLogModel : PageModel
         int addedCount = 0;
         foreach (var line in lines.Where(l => l.QuantityReceivedThisShipment > 0))
         {
-            if (!line.HasError)
+            var effectiveBin = !string.IsNullOrWhiteSpace(line.StorageLocation)
+                ? line.StorageLocation.Trim()
+                : defaultStaging;
+
+            bool routeToQuarantine = line.HasError && !IsPureQuantityShortage(line);
+
+            if (!routeToQuarantine)
             {
                 var cleanTransactionType = isInterYardTransfer ? "Transfer In" : "Rec";
                 var cleanStatus = isInterYardTransfer ? "Received" : "Received - Pending QA";
@@ -999,7 +1072,7 @@ public class ReceivingLogModel : PageModel
                     entryYard,
                     cleanTransactionType,
                     cleanStatus,
-                    line.StorageLocation ?? ""));
+                    effectiveBin));
                 addedCount++;
             }
             else
@@ -1052,23 +1125,15 @@ public class ReceivingLogModel : PageModel
             line.QuantityDue = Math.Max(0, line.QuantityOrdered - line.QuantityPreviouslyReceived);
         }
 
-        if (isInterYardTransfer)
+        if (entry.SourceBolId.HasValue)
         {
             var outboundRows = await _context.Materials
-                .Where(m => m.LinkedBolId == entry.SourceBolId!.Value &&
+                .Where(m => m.LinkedBolId == entry.SourceBolId.Value &&
                             m.TransactionType == "Outbound" &&
                             !m.IsOutboundCleared)
                 .ToListAsync();
 
-            var receiptNote = $"Received at {entryYard} on {DateTime.Now:yyyy-MM-dd}";
-            foreach (var outMat in outboundRows)
-            {
-                outMat.IsOutboundCleared = true;
-                outMat.Status = $"Delivered to {entryYard}";
-                outMat.Notes = string.IsNullOrWhiteSpace(outMat.Notes)
-                    ? receiptNote
-                    : $"{outMat.Notes} | {receiptNote}";
-            }
+            ClearOutboundRowsProportionally(outboundRows, lines, entryYard, entry.SourceBolId.Value);
         }
 
         if (entry.ExpectedOrderId.HasValue)
@@ -1121,6 +1186,123 @@ public class ReceivingLogModel : PageModel
         return RedirectToPage(new { GroupBy, StagingFilter, LoadTypeFilter, EntryStatusFilter, StatusFilter, SearchTerm, YardFilter });
     }
 
+    private void ClearOutboundRowsProportionally(
+        List<MaterialItem> outboundRows,
+        List<InspectionLineItem> approvedLines,
+        string entryYard,
+        int sourceBolId)
+    {
+        var receiptNote = $"Received at {entryYard} on {DateTime.Now:yyyy-MM-dd}";
+
+        foreach (var line in approvedLines.Where(l => l.QuantityReceivedThisShipment > 0))
+        {
+            decimal remainingToClear = line.QuantityReceivedThisShipment;
+
+            var candidates = outboundRows
+                .Where(m => !m.IsOutboundCleared && m.QuantityReceived > 0)
+                .Where(m =>
+                    (line.SourceBolLineItemId.HasValue && m.SourceBolLineItemId == line.SourceBolLineItemId.Value) ||
+                    (!line.SourceBolLineItemId.HasValue && !string.IsNullOrWhiteSpace(line.BomId) &&
+                     string.Equals(m.BomId?.Trim(), line.BomId.Trim(), StringComparison.OrdinalIgnoreCase)) ||
+                    (!line.SourceBolLineItemId.HasValue && string.IsNullOrWhiteSpace(line.BomId) &&
+                     string.Equals(m.Description?.Trim(), line.ItemDescription?.Trim(), StringComparison.OrdinalIgnoreCase)))
+                .ToList();
+
+            // Fallback: if SourceBolLineItemId wasn't stamped on an older Outbound row, match by BomId
+            if (candidates.Count == 0 && line.SourceBolLineItemId.HasValue && !string.IsNullOrWhiteSpace(line.BomId))
+            {
+                candidates = outboundRows
+                    .Where(m => !m.IsOutboundCleared && m.QuantityReceived > 0 &&
+                                string.Equals(m.BomId?.Trim(), line.BomId.Trim(), StringComparison.OrdinalIgnoreCase))
+                    .ToList();
+            }
+
+            foreach (var outboundRow in candidates)
+            {
+                if (remainingToClear <= 0) break;
+
+                if (remainingToClear >= outboundRow.QuantityReceived)
+                {
+                    remainingToClear -= outboundRow.QuantityReceived;
+                    outboundRow.IsOutboundCleared = true;
+                    outboundRow.Status = $"Delivered to {entryYard}";
+                    outboundRow.Notes = string.IsNullOrWhiteSpace(outboundRow.Notes)
+                        ? receiptNote
+                        : $"{outboundRow.Notes} | {receiptNote}";
+                }
+                else
+                {
+                    decimal clearedQty = remainingToClear;
+                    decimal unreceivedDelta = outboundRow.QuantityReceived - clearedQty;
+                    remainingToClear = 0;
+
+                    outboundRow.QuantityReceived = unreceivedDelta;
+                    outboundRow.QuantityShipped = unreceivedDelta;
+                    outboundRow.IsOutboundCleared = false;
+                    outboundRow.Status = "Outbound - Partially Delivered";
+
+                    _context.Materials.Add(new MaterialItem
+                    {
+                        JobNumber = outboundRow.JobNumber,
+                        PoNumber = outboundRow.PoNumber,
+                        ReceiverId = outboundRow.ReceiverId,
+                        VendorName = outboundRow.VendorName,
+                        Description = outboundRow.Description,
+                        BomId = outboundRow.BomId,
+                        QuantityShipped = clearedQty,
+                        QuantityReceived = clearedQty,
+                        Unit = outboundRow.Unit,
+                        HeatNumber = outboundRow.HeatNumber,
+                        SerialNumber = outboundRow.SerialNumber,
+                        BinLocation = outboundRow.BinLocation,
+                        PreviousBinLocation = outboundRow.PreviousBinLocation,
+                        ReceivedBy = outboundRow.ReceivedBy,
+                        ReceivedDate = outboundRow.ReceivedDate,
+                        Status = $"Delivered to {entryYard}",
+                        TransactionType = "Outbound",
+                        FormNumber = outboundRow.FormNumber,
+                        Category = outboundRow.Category,
+                        Subcategory = outboundRow.Subcategory,
+                        Dimensions = outboundRow.Dimensions,
+                        Notes = string.IsNullOrWhiteSpace(outboundRow.Notes) ? receiptNote : $"{outboundRow.Notes} | {receiptNote}",
+                        LinkedBolId = sourceBolId,
+                        SourceBolLineItemId = outboundRow.SourceBolLineItemId,
+                        YardName = outboundRow.YardName,
+                        OriginYard = outboundRow.OriginYard,
+                        DestinationYard = outboundRow.DestinationYard,
+                        IsOutboundCleared = true,
+                        KittingType = outboundRow.KittingType,
+                        ControlNumber = outboundRow.ControlNumber,
+                        Priority = outboundRow.Priority
+                    });
+                }
+            }
+        }
+    }
+
+    private static bool IsPureQuantityShortage(InspectionLineItem line)
+    {
+        if (!line.HasError) return false;
+        if (!line.IsDescriptionMatched) return false;
+        if (!(line.QuantityReceivedThisShipment < line.QuantityDue)) return false;
+
+        if (!string.IsNullOrWhiteSpace(line.Notes))
+        {
+            string[] quarantineKeywords =
+            {
+                "damage", "defect", "reject", "wrong", "quarantine",
+                "scratch", "broken", "chem", "aml", "fail", "crack",
+                "dent", "rust", "corro", "mtr", "spec", "quality", "mismatch"
+            };
+            if (quarantineKeywords.Any(k => line.Notes.Contains(k, StringComparison.OrdinalIgnoreCase)))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
     private static MaterialItem CreateMaterialItemForLine(
         ReceivingLogEntry entry,
         InspectionLineItem line,
@@ -1152,6 +1334,7 @@ public class ReceivingLogModel : PageModel
             Category = entry.LoadType,
             LinkedErrorId = linkedErrorId,
             LinkedBolId = entry.SourceBolId,
+            SourceBolLineItemId = line.SourceBolLineItemId,
             YardName = entryYard,
             OriginYard = entry.OriginYard
         };
@@ -1161,6 +1344,7 @@ public class ReceivingLogModel : PageModel
     {
         var entry = await _context.ReceivingLogs.FindAsync(entryId);
         if (entry == null) return NotFound();
+        if (!_personaService.CanAccessYard(entry.YardName)) return Forbid();
 
         entry.Status = "Inspecting";
         entry.InspectionNotes = $"[Returned by Admin]: {returnReason} | Previous: {entry.InspectionNotes}";
