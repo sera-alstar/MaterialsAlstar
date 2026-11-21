@@ -1,4 +1,16 @@
-/* Scoped styles for Receiving Inspection Error Log */
+/* Scoped styles for Receiving Inspection Error Log — Redesign_v2 Dual-Theme Ready */
+
+.alstar-metric-card.is-active {
+    border-color: var(--accent-amber) !important;
+    box-shadow: 0 0 0 1px var(--accent-amber), var(--hs-card-shadow);
+}
+
+.error-filter-bar,
+.error-analytics-panel {
+    background: var(--bg-surface);
+    border: 1px solid var(--border-subtle);
+    color: var(--text-primary);
+}
 
 .bic-stage-pill {
     display: inline-flex;
@@ -38,9 +50,9 @@
 }
 
 .bic-recognized {
-    background-color: #f1f5f9;
-    color: #475569;
-    border-color: #cbd5e1;
+    background-color: var(--bg-elevated);
+    color: var(--text-secondary);
+    border-color: var(--border-strong);
 }
 
 .bic-resolved {
@@ -57,9 +69,9 @@
     font-size: 0.72rem;
     font-weight: 700;
     border-radius: 6px;
-    background-color: #f1f5f9;
-    color: #1e293b;
-    border: 1px solid #cbd5e1;
+    background-color: var(--bg-elevated);
+    color: var(--text-primary);
+    border: 1px solid var(--border-subtle);
     white-space: nowrap;
 }
 
@@ -103,6 +115,48 @@
     gap: 0.25rem;
 }
 
+/* Control Room (Dark) Overrides */
+[data-theme="control-room"] .bic-qa {
+    background-color: rgba(99, 102, 241, 0.2);
+    color: #c7d2fe;
+    border-color: rgba(129, 140, 248, 0.35);
+}
+[data-theme="control-room"] .bic-pm {
+    background-color: rgba(245, 158, 11, 0.2);
+    color: #fde68a;
+    border-color: rgba(251, 191, 36, 0.35);
+}
+[data-theme="control-room"] .bic-vendor {
+    background-color: rgba(168, 85, 247, 0.2);
+    color: #e9d5ff;
+    border-color: rgba(192, 132, 252, 0.35);
+}
+[data-theme="control-room"] .bic-client {
+    background-color: rgba(14, 165, 233, 0.2);
+    color: #bae6fd;
+    border-color: rgba(56, 189, 248, 0.35);
+}
+[data-theme="control-room"] .bic-resolved {
+    background-color: rgba(16, 185, 129, 0.2);
+    color: #a7f3d0;
+    border-color: rgba(52, 211, 153, 0.35);
+}
+[data-theme="control-room"] .yard-pill-interyard {
+    background-color: rgba(249, 115, 22, 0.2);
+    color: #fdba74;
+    border-color: rgba(251, 146, 60, 0.35);
+}
+[data-theme="control-room"] .quarantine-tag-active {
+    background-color: rgba(239, 68, 68, 0.2);
+    color: #fca5a5;
+    border-color: rgba(248, 113, 113, 0.35);
+}
+[data-theme="control-room"] .quarantine-tag-released {
+    background-color: rgba(16, 185, 129, 0.2);
+    color: #6ee7b7;
+    border-color: rgba(52, 211, 153, 0.35);
+}
+
 /* Horizontal Routing Track / Timeline */
 .horizontal-timeline-track {
     display: flex;
@@ -114,7 +168,7 @@
 }
 
 .timeline-arrow {
-    color: #94a3b8;
+    color: var(--text-muted);
     font-size: 0.75rem;
 }
 
@@ -124,9 +178,9 @@
     gap: 0.2rem;
     padding: 0.1rem 0.4rem;
     border-radius: 4px;
-    background-color: #f8fafc;
-    border: 1px solid #e2e8f0;
-    color: #334155;
+    background-color: var(--bg-elevated);
+    border: 1px solid var(--border-subtle);
+    color: var(--text-secondary);
     white-space: nowrap;
 }
 
@@ -143,7 +197,7 @@
     top: 0.25rem;
     bottom: 0.25rem;
     width: 2px;
-    background-color: #cbd5e1;
+    background-color: var(--border-strong);
 }
 
 .audit-step {
@@ -162,12 +216,26 @@
     width: 12px;
     height: 12px;
     border-radius: 50%;
-    background-color: #3b82f6;
-    border: 2px solid #ffffff;
-    box-shadow: 0 0 0 2px #93c5fd;
+    background-color: var(--accent-cyan);
+    border: 2px solid var(--bg-surface);
+    box-shadow: 0 0 0 2px var(--accent-cyan);
 }
 
 .audit-marker.resolved {
-    background-color: #10b981;
-    box-shadow: 0 0 0 2px #a7f3d0;
+    background-color: var(--accent-emerald);
+    box-shadow: 0 0 0 2px var(--accent-emerald);
+}
+
+.pie-status-row {
+    transition: opacity 0.15s ease, background-color 0.15s ease;
+    cursor: pointer;
+    user-select: none;
+    background-color: var(--bg-elevated);
+    border: 1px solid var(--border-subtle);
+}
+.pie-status-row.is-disabled {
+    opacity: 0.5;
+}
+.pie-status-row.is-disabled .pie-status-label {
+    text-decoration: line-through;
 }
