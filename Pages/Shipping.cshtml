@@ -74,25 +74,25 @@
     <div class="d-flex align-items-center justify-content-between flex-wrap gap-2 pb-2 border-bottom">
         <ul class="nav nav-pills nav-pills-bol gap-2">
             <li class="nav-item">
-                <a asp-page="/Shipping" asp-route-StatusFilter="all" asp-route-TypeFilter="@Model.TypeFilter" asp-route-JobFilter="@Model.JobFilter" asp-route-YardFilter="@Model.YardFilter" asp-route-SearchTerm="@Model.SearchTerm"
+                <a asp-page="/Shipping" asp-route-StatusFilter="all" asp-route-TypeFilter="@Model.TypeFilter" asp-route-JobFilter="@Model.JobFilter" asp-route-YardFilter="@Model.YardFilter" asp-route-SearchTerm="@Model.SearchTerm" asp-route-SortBy="@Model.SortBy" asp-route-SortDir="@Model.SortDir"
                    class="nav-link @(Model.StatusFilter == "all" ? "active" : "")">
                     All Shipments <span class="badge rounded-pill bg-light text-dark ms-1">@Model.TotalBolsCount</span>
                 </a>
             </li>
             <li class="nav-item">
-                <a asp-page="/Shipping" asp-route-StatusFilter="Draft" asp-route-TypeFilter="@Model.TypeFilter" asp-route-JobFilter="@Model.JobFilter" asp-route-YardFilter="@Model.YardFilter" asp-route-SearchTerm="@Model.SearchTerm"
+                <a asp-page="/Shipping" asp-route-StatusFilter="Draft" asp-route-TypeFilter="@Model.TypeFilter" asp-route-JobFilter="@Model.JobFilter" asp-route-YardFilter="@Model.YardFilter" asp-route-SearchTerm="@Model.SearchTerm" asp-route-SortBy="@Model.SortBy" asp-route-SortDir="@Model.SortDir"
                    class="nav-link @(Model.StatusFilter == "Draft" ? "active" : "")">
                     <i class="bi bi-pencil me-1"></i>Draft <span class="badge rounded-pill bg-warning-subtle text-dark ms-1">@Model.DraftCount</span>
                 </a>
             </li>
             <li class="nav-item">
-                <a asp-page="/Shipping" asp-route-StatusFilter="Ready for Driver" asp-route-TypeFilter="@Model.TypeFilter" asp-route-JobFilter="@Model.JobFilter" asp-route-YardFilter="@Model.YardFilter" asp-route-SearchTerm="@Model.SearchTerm"
+                <a asp-page="/Shipping" asp-route-StatusFilter="Ready for Driver" asp-route-TypeFilter="@Model.TypeFilter" asp-route-JobFilter="@Model.JobFilter" asp-route-YardFilter="@Model.YardFilter" asp-route-SearchTerm="@Model.SearchTerm" asp-route-SortBy="@Model.SortBy" asp-route-SortDir="@Model.SortDir"
                    class="nav-link @(Model.StatusFilter == "Ready for Driver" ? "active" : "")">
                     <i class="bi bi-clock-history me-1"></i>Ready for Driver <span class="badge rounded-pill bg-primary-subtle text-primary ms-1">@Model.ReadyForDriverCount</span>
                 </a>
             </li>
             <li class="nav-item">
-                <a asp-page="/Shipping" asp-route-StatusFilter="Signed & Dispatched" asp-route-TypeFilter="@Model.TypeFilter" asp-route-JobFilter="@Model.JobFilter" asp-route-YardFilter="@Model.YardFilter" asp-route-SearchTerm="@Model.SearchTerm"
+                <a asp-page="/Shipping" asp-route-StatusFilter="Signed & Dispatched" asp-route-TypeFilter="@Model.TypeFilter" asp-route-JobFilter="@Model.JobFilter" asp-route-YardFilter="@Model.YardFilter" asp-route-SearchTerm="@Model.SearchTerm" asp-route-SortBy="@Model.SortBy" asp-route-SortDir="@Model.SortDir"
                    class="nav-link @(Model.StatusFilter == "Signed & Dispatched" ? "active" : "")">
                     <i class="bi bi-check-circle me-1"></i>Signed &amp; Dispatched <span class="badge rounded-pill bg-success-subtle text-success ms-1">@Model.DispatchedCount</span>
                 </a>
@@ -194,6 +194,8 @@
 <div class="hs-toolbar mt-3">
     <form method="get" class="d-flex flex-wrap align-items-center justify-content-between gap-3 w-100" id="bolFilterForm">
         <input type="hidden" name="StatusFilter" value="@Model.StatusFilter" />
+        <input type="hidden" name="SortBy" value="@Model.SortBy" />
+        <input type="hidden" name="SortDir" value="@Model.SortDir" />
 
         <!-- Left: Search Box -->
         <div class="d-flex align-items-center gap-2 flex-grow-1" style="max-width: 440px;">
@@ -289,18 +291,66 @@
             <table class="table hs-table table-hover align-middle mb-0" id="bolTable">
                 <thead class="table-light">
                     <tr>
-                        <th style="min-width: 135px;">Status</th>
-                        <th style="min-width: 140px;">BOL Number</th>
-                        <th style="min-width: 175px;">Route / Destination</th>
-                        <th style="min-width: 110px;">Job #</th>
-                        <th style="min-width: 140px;">Priorities / Ctrl</th>
-                        <th style="min-width: 110px; text-align: center;">Type</th>
-                        <th style="min-width: 110px;">Kitter</th>
-                        <th style="min-width: 80px; text-align: center;">Pallets</th>
-                        <th style="min-width: 80px; text-align: center;">Crates</th>
-                        <th style="min-width: 90px; text-align: center;">Items</th>
-                        <th style="min-width: 120px;">Carrier / Driver</th>
-                        <th style="min-width: 120px;">Date Created</th>
+                        <th class="sortable-header" style="min-width: 135px;">
+                            <a asp-page="/Shipping" asp-route-SortBy="status" asp-route-SortDir="@Model.NextSortDir("status")" asp-route-StatusFilter="@Model.StatusFilter" asp-route-TypeFilter="@Model.TypeFilter" asp-route-JobFilter="@Model.JobFilter" asp-route-YardFilter="@Model.YardFilter" asp-route-SearchTerm="@Model.SearchTerm">
+                                Status <span class="sort-indicator">@Model.SortIndicator("status")</span>
+                            </a>
+                        </th>
+                        <th class="sortable-header" style="min-width: 140px;">
+                            <a asp-page="/Shipping" asp-route-SortBy="bolnumber" asp-route-SortDir="@Model.NextSortDir("bolnumber")" asp-route-StatusFilter="@Model.StatusFilter" asp-route-TypeFilter="@Model.TypeFilter" asp-route-JobFilter="@Model.JobFilter" asp-route-YardFilter="@Model.YardFilter" asp-route-SearchTerm="@Model.SearchTerm">
+                                BOL Number <span class="sort-indicator">@Model.SortIndicator("bolnumber")</span>
+                            </a>
+                        </th>
+                        <th class="sortable-header" style="min-width: 175px;">
+                            <a asp-page="/Shipping" asp-route-SortBy="route" asp-route-SortDir="@Model.NextSortDir("route")" asp-route-StatusFilter="@Model.StatusFilter" asp-route-TypeFilter="@Model.TypeFilter" asp-route-JobFilter="@Model.JobFilter" asp-route-YardFilter="@Model.YardFilter" asp-route-SearchTerm="@Model.SearchTerm">
+                                Route / Destination <span class="sort-indicator">@Model.SortIndicator("route")</span>
+                            </a>
+                        </th>
+                        <th class="sortable-header" style="min-width: 110px;">
+                            <a asp-page="/Shipping" asp-route-SortBy="jobnumber" asp-route-SortDir="@Model.NextSortDir("jobnumber")" asp-route-StatusFilter="@Model.StatusFilter" asp-route-TypeFilter="@Model.TypeFilter" asp-route-JobFilter="@Model.JobFilter" asp-route-YardFilter="@Model.YardFilter" asp-route-SearchTerm="@Model.SearchTerm">
+                                Job # <span class="sort-indicator">@Model.SortIndicator("jobnumber")</span>
+                            </a>
+                        </th>
+                        <th class="sortable-header" style="min-width: 140px;">
+                            <a asp-page="/Shipping" asp-route-SortBy="priorities" asp-route-SortDir="@Model.NextSortDir("priorities")" asp-route-StatusFilter="@Model.StatusFilter" asp-route-TypeFilter="@Model.TypeFilter" asp-route-JobFilter="@Model.JobFilter" asp-route-YardFilter="@Model.YardFilter" asp-route-SearchTerm="@Model.SearchTerm">
+                                Priorities / Ctrl <span class="sort-indicator">@Model.SortIndicator("priorities")</span>
+                            </a>
+                        </th>
+                        <th class="sortable-header" style="min-width: 110px; text-align: center;">
+                            <a asp-page="/Shipping" asp-route-SortBy="type" asp-route-SortDir="@Model.NextSortDir("type")" asp-route-StatusFilter="@Model.StatusFilter" asp-route-TypeFilter="@Model.TypeFilter" asp-route-JobFilter="@Model.JobFilter" asp-route-YardFilter="@Model.YardFilter" asp-route-SearchTerm="@Model.SearchTerm">
+                                Type <span class="sort-indicator">@Model.SortIndicator("type")</span>
+                            </a>
+                        </th>
+                        <th class="sortable-header" style="min-width: 110px;">
+                            <a asp-page="/Shipping" asp-route-SortBy="kitter" asp-route-SortDir="@Model.NextSortDir("kitter")" asp-route-StatusFilter="@Model.StatusFilter" asp-route-TypeFilter="@Model.TypeFilter" asp-route-JobFilter="@Model.JobFilter" asp-route-YardFilter="@Model.YardFilter" asp-route-SearchTerm="@Model.SearchTerm">
+                                Kitter <span class="sort-indicator">@Model.SortIndicator("kitter")</span>
+                            </a>
+                        </th>
+                        <th class="sortable-header" style="min-width: 80px; text-align: center;">
+                            <a asp-page="/Shipping" asp-route-SortBy="pallets" asp-route-SortDir="@Model.NextSortDir("pallets")" asp-route-StatusFilter="@Model.StatusFilter" asp-route-TypeFilter="@Model.TypeFilter" asp-route-JobFilter="@Model.JobFilter" asp-route-YardFilter="@Model.YardFilter" asp-route-SearchTerm="@Model.SearchTerm">
+                                Pallets <span class="sort-indicator">@Model.SortIndicator("pallets")</span>
+                            </a>
+                        </th>
+                        <th class="sortable-header" style="min-width: 80px; text-align: center;">
+                            <a asp-page="/Shipping" asp-route-SortBy="crates" asp-route-SortDir="@Model.NextSortDir("crates")" asp-route-StatusFilter="@Model.StatusFilter" asp-route-TypeFilter="@Model.TypeFilter" asp-route-JobFilter="@Model.JobFilter" asp-route-YardFilter="@Model.YardFilter" asp-route-SearchTerm="@Model.SearchTerm">
+                                Crates <span class="sort-indicator">@Model.SortIndicator("crates")</span>
+                            </a>
+                        </th>
+                        <th class="sortable-header" style="min-width: 90px; text-align: center;">
+                            <a asp-page="/Shipping" asp-route-SortBy="items" asp-route-SortDir="@Model.NextSortDir("items")" asp-route-StatusFilter="@Model.StatusFilter" asp-route-TypeFilter="@Model.TypeFilter" asp-route-JobFilter="@Model.JobFilter" asp-route-YardFilter="@Model.YardFilter" asp-route-SearchTerm="@Model.SearchTerm">
+                                Items <span class="sort-indicator">@Model.SortIndicator("items")</span>
+                            </a>
+                        </th>
+                        <th class="sortable-header" style="min-width: 120px;">
+                            <a asp-page="/Shipping" asp-route-SortBy="carrier" asp-route-SortDir="@Model.NextSortDir("carrier")" asp-route-StatusFilter="@Model.StatusFilter" asp-route-TypeFilter="@Model.TypeFilter" asp-route-JobFilter="@Model.JobFilter" asp-route-YardFilter="@Model.YardFilter" asp-route-SearchTerm="@Model.SearchTerm">
+                                Carrier / Driver <span class="sort-indicator">@Model.SortIndicator("carrier")</span>
+                            </a>
+                        </th>
+                        <th class="sortable-header" style="min-width: 120px;">
+                            <a asp-page="/Shipping" asp-route-SortBy="datecreated" asp-route-SortDir="@Model.NextSortDir("datecreated")" asp-route-StatusFilter="@Model.StatusFilter" asp-route-TypeFilter="@Model.TypeFilter" asp-route-JobFilter="@Model.JobFilter" asp-route-YardFilter="@Model.YardFilter" asp-route-SearchTerm="@Model.SearchTerm">
+                                Date Created <span class="sort-indicator">@Model.SortIndicator("datecreated")</span>
+                            </a>
+                        </th>
                         <th style="min-width: 165px; text-align: center;">Actions</th>
                     </tr>
                 </thead>
@@ -612,6 +662,8 @@
                 <input type="hidden" name="JobFilter" value="@Model.JobFilter" />
                 <input type="hidden" name="YardFilter" value="@Model.YardFilter" />
                 <input type="hidden" name="SearchTerm" value="@Model.SearchTerm" />
+                <input type="hidden" name="SortBy" value="@Model.SortBy" />
+                <input type="hidden" name="SortDir" value="@Model.SortDir" />
                 <input type="hidden" name="id" id="sigBolId" value="" />
                 <input type="hidden" name="bolNumber" id="sigBolNumber" value="" />
                 <input type="hidden" name="signatureDataUrl" id="sigDataUrlInput" value="" />
@@ -805,6 +857,8 @@
                 <input type="hidden" name="JobFilter" value="@Model.JobFilter" />
                 <input type="hidden" name="YardFilter" value="@Model.YardFilter" />
                 <input type="hidden" name="SearchTerm" value="@Model.SearchTerm" />
+                <input type="hidden" name="SortBy" value="@Model.SortBy" />
+                <input type="hidden" name="SortDir" value="@Model.SortDir" />
                 <div class="modal-header bg-dark text-white">
                     <h5 class="modal-title fw-bold" id="createBolModalLabel">
                         <i class="bi bi-truck me-2 text-primary"></i>Add New Bill of Lading (BOL)
@@ -1057,6 +1111,8 @@ Calgary, AB T3S 0A2</textarea>
                 <input type="hidden" name="JobFilter" value="@Model.JobFilter" />
                 <input type="hidden" name="YardFilter" value="@Model.YardFilter" />
                 <input type="hidden" name="SearchTerm" value="@Model.SearchTerm" />
+                <input type="hidden" name="SortBy" value="@Model.SortBy" />
+                <input type="hidden" name="SortDir" value="@Model.SortDir" />
                 <input type="hidden" name="id" id="editBolId" value="" />
                 <input type="hidden" name="bolNumber" id="editBolNumberHidden" value="" />
 
