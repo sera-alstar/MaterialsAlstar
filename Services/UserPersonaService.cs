@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace MaterialsAlstar.Services;
 
@@ -90,6 +91,7 @@ public class UserPersonaService : IUserPersonaService
     private readonly bool _isSwitcherEnabled;
 
     // DI constructor used by ASP.NET Core runtime
+    [ActivatorUtilitiesConstructor]
     public UserPersonaService(IHttpContextAccessor httpContextAccessor, IWebHostEnvironment env)
     {
         _httpContextAccessor = httpContextAccessor;

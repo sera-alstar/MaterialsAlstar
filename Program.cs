@@ -6,7 +6,10 @@ var builder = WebApplication.CreateBuilder(args);
 // Add services to the container.
 builder.Services.AddRazorPages();
 builder.Services.AddHttpContextAccessor();
-builder.Services.AddScoped<MaterialsAlstar.Services.IUserPersonaService, MaterialsAlstar.Services.UserPersonaService>();
+builder.Services.AddScoped<MaterialsAlstar.Services.IUserPersonaService>(sp =>
+    new MaterialsAlstar.Services.UserPersonaService(
+        sp.GetRequiredService<IHttpContextAccessor>(),
+        sp.GetRequiredService<IWebHostEnvironment>()));
 builder.Services.AddScoped<MaterialsAlstar.Services.IErrorLogService, MaterialsAlstar.Services.ErrorLogService>();
 builder.Services.AddScoped<MaterialsAlstar.Services.ShippingService>();
 
