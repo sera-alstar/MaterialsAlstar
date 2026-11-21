@@ -19,7 +19,7 @@
         <div>
             <nav aria-label="breadcrumb">
                 <ol class="breadcrumb mb-1 small">
-                    <li class="breadcrumb-item"><a asp-page="/Index" class="text-decoration-none">Home</a></li>
+                    <li class="breadcrumb-item"><a asp-page="/Index" class="text-decoration-none">Pipeline Home</a></li>
                     <li class="breadcrumb-item active" aria-current="page">Inventory Log</li>
                 </ol>
             </nav>
@@ -39,8 +39,14 @@
                         <i class="bi bi-geo-alt-fill me-1"></i>@Model.CurrentPersona.AssignedYard Yard
                     </span>
                 }
+                @if (!string.IsNullOrWhiteSpace(Model.ActiveClient) || !string.IsNullOrWhiteSpace(Model.ActiveJob))
+                {
+                    <span class="badge bg-primary-subtle text-primary border border-primary-subtle">
+                        <i class="bi bi-funnel me-1"></i>@(Model.ActiveClient ?? "All Clients") &rarr; @(Model.ActiveJob ?? "All Jobs")
+                    </span>
+                }
             </div>
-            <p class="text-muted small mb-0">CNRL Job 251078 / 251078C — Yard-Isolated Bins, Kitting Exits, Outgoing Staging &amp; Inter-Yard Outbound Loop</p>
+            <p class="text-muted small mb-0">Yard-Isolated Bins, Summed BOM ID Rollups, Packing-Slip Ledger, Kitting Exits &amp; Inter-Yard Outbound Loop</p>
         </div>
 
         <div class="d-flex flex-wrap align-items-center gap-2 mt-2 mt-md-0">
@@ -49,6 +55,8 @@
                 <form method="get" class="d-flex align-items-center gap-1">
                     <input type="hidden" name="SelectedTab" value="@Model.SelectedTab" />
                     <input type="hidden" name="SearchTerm" value="@Model.SearchTerm" />
+                    <input type="hidden" name="SortBy" value="@Model.SortBy" />
+                    <input type="hidden" name="SortDir" value="@Model.SortDir" />
                     <select name="YardFilter" class="form-select form-select-sm" style="min-width: 150px;" onchange="this.form.submit()" aria-label="Filter by Yard">
                         <option value="all" selected="@(Model.YardFilter == "all")">All Yards (4)</option>
                         @foreach (var y in Model.YardOptions)
@@ -83,87 +91,101 @@
         </div>
     }
 
-    <!-- KPI Metric Cards -->
-    <div class="row g-2 mb-4">
-        <div class="col-6 col-md-4 col-xl-2">
+    <!-- Actionable Per-SKU / Per-Shipment KPI Cards -->
+    <div class="row g-2 mb-4 row-cols-2 row-cols-md-3 row-cols-xl-5">
+        <div class="col">
             <div class="inv-kpi-card shadow-sm border-start border-4 border-primary">
-                <div class="inv-kpi-title">Active BOM / Items</div>
-                <div class="inv-kpi-value text-primary">@Model.TotalActiveBomCount.ToString("N0")</div>
-                <div class="text-muted small">Yard-Isolated Groups</div>
+                <div class="inv-kpi-title">Unique BOM IDs (SKUs)</div>
+                <div class="inv-kpi-value text-primary">@Model.TotalUniqueBomCount.ToString("N0")</div>
+                <div class="text-muted small">@Model.TotalActiveBomCount.ToString("N0") yard-scoped groups</div>
             </div>
         </div>
-        <div class="col-6 col-md-4 col-xl-2">
+        <div class="col">
             <div class="inv-kpi-card shadow-sm border-start border-4 border-success">
-                <div class="inv-kpi-title">Available On Hand</div>
-                <div class="inv-kpi-value text-success">@Model.TotalAvailableOnHand.ToString("N0")</div>
-                <div class="text-muted small">Uncommitted Shop Stock</div>
+                <div class="inv-kpi-title">Shipments / Packing Slips</div>
+                <div class="inv-kpi-value text-success">@Model.TotalShipmentsCount.ToString("N0")</div>
+                <div class="text-muted small">@Model.TotalLedgerTransactionsCount.ToString("N0") ledger entries</div>
             </div>
         </div>
-        <div class="col-6 col-md-4 col-xl-2">
+        <div class="col">
             <div class="inv-kpi-card shadow-sm border-start border-4 border-warning">
-                <div class="inv-kpi-title">Staged (Walkway)</div>
-                <div class="inv-kpi-value text-warning-emphasis">@Model.TotalStagedQty.ToString("N0")</div>
-                <div class="text-muted small">Awaiting Driver Sign</div>
+                <div class="inv-kpi-title">Staged for BOL</div>
+                <div class="inv-kpi-value text-warning-emphasis">@Model.StagedLinesCount.ToString("N0")</div>
+                <div class="text-muted small">@Model.TotalStagedQty.ToString("N0") units awaiting driver</div>
             </div>
         </div>
-        <div class="col-6 col-md-4 col-xl-2">
+        <div class="col">
             <div class="inv-kpi-card shadow-sm border-start border-4 border-info">
-                <div class="inv-kpi-title">Outbound In Transit</div>
-                <div class="inv-kpi-value text-info">@Model.TotalOutboundInTransitQty.ToString("N0")</div>
-                <div class="text-muted small">Inter-Yard Active (@Model.ActiveOutboundCount)</div>
+                <div class="inv-kpi-title">Outbound In-Transit</div>
+                <div class="inv-kpi-value text-info">@Model.ActiveOutboundCount.ToString("N0")</div>
+                <div class="text-muted small">@Model.TotalOutboundInTransitQty.ToString("N0") units between yards</div>
             </div>
         </div>
-        <div class="col-6 col-md-4 col-xl-2">
-            <div class="inv-kpi-card shadow-sm border-start border-4 border-secondary">
-                <div class="inv-kpi-title">Issued &amp; Shipped</div>
-                <div class="inv-kpi-value text-secondary">@Model.TotalIssuedShippedQty.ToString("N0")</div>
-                <div class="text-muted small">Kitted, Out, Client BOL</div>
-            </div>
-        </div>
-        <div class="col-6 col-md-4 col-xl-2">
+        <div class="col">
             <div class="inv-kpi-card shadow-sm border-start border-4 border-danger">
-                <div class="inv-kpi-title">Quarantined</div>
-                <div class="inv-kpi-value text-danger">@Model.TotalQuarantinedQty.ToString("N0")</div>
-                <div class="text-muted small">Held in Yard Quarantine</div>
+                <div class="inv-kpi-title">Quarantined Items</div>
+                <div class="inv-kpi-value text-danger">@Model.QuarantinedLinesCount.ToString("N0")</div>
+                <div class="text-muted small">@Model.TotalQuarantinedQty.ToString("N0") units held in QA</div>
             </div>
         </div>
     </div>
 
-    <!-- 3 Navigation Tabs -->
-    <ul class="nav nav-tabs mb-3 fw-semibold" id="inventoryTabs" role="tablist">
+    <!-- Prominent View Switcher Tabs -->
+    <ul class="nav nav-pills bg-white p-2 rounded shadow-sm border mb-3 gap-2 fw-semibold" id="inventoryTabs" role="tablist">
         <li class="nav-item" role="presentation">
-            <button class="nav-link @(Model.SelectedTab == "rollup" ? "active" : "")" id="tab-rollup-btn" data-bs-toggle="tab" data-bs-target="#tab-rollup" type="button" role="tab" onclick="setTabParam('rollup')">
-                <i class="bi bi-stack me-1"></i> Rolled-Up Net Quantity View
-                <span class="badge bg-primary-subtle text-primary ms-1">@Model.RolledUpItems.Count</span>
-            </button>
+            <a class="nav-link @(Model.SelectedTab == "rollup" ? "active" : "text-dark")"
+               asp-page="/InventoryLog"
+               asp-route-SelectedTab="rollup"
+               asp-route-YardFilter="@Model.YardFilter"
+               asp-route-SearchTerm="@Model.SearchTerm"
+               asp-route-CategoryFilter="@Model.CategoryFilter"
+               asp-route-BinFilter="@Model.BinFilter"
+               asp-route-HeatFilter="@Model.HeatFilter">
+                <i class="bi bi-stack me-1"></i> Summed by BOM ID
+                <span class="badge @(Model.SelectedTab == "rollup" ? "bg-light text-primary" : "bg-primary-subtle text-primary") ms-1">@Model.RolledUpItems.Count</span>
+            </a>
         </li>
         <li class="nav-item" role="presentation">
-            <button class="nav-link @(Model.SelectedTab == "ledger" ? "active" : "")" id="tab-ledger-btn" data-bs-toggle="tab" data-bs-target="#tab-ledger" type="button" role="tab" onclick="setTabParam('ledger')">
-                <i class="bi bi-journal-text me-1"></i> Itemized / Kitting Ledger View
-                <span class="badge bg-secondary-subtle text-secondary ms-1">@Model.LedgerTotalMatchedCount</span>
-            </button>
+            <a class="nav-link @(Model.SelectedTab == "ledger" ? "active" : "text-dark")"
+               asp-page="/InventoryLog"
+               asp-route-SelectedTab="ledger"
+               asp-route-YardFilter="@Model.YardFilter"
+               asp-route-SearchTerm="@Model.SearchTerm"
+               asp-route-TypeFilter="@Model.TypeFilter"
+               asp-route-CategoryFilter="@Model.CategoryFilter"
+               asp-route-PoFilter="@Model.PoFilter"
+               asp-route-BinFilter="@Model.BinFilter">
+                <i class="bi bi-journal-text me-1"></i> Itemized by Shipment / Packing Slip
+                <span class="badge @(Model.SelectedTab == "ledger" ? "bg-light text-primary" : "bg-secondary-subtle text-secondary") ms-1">@Model.LedgerTotalMatchedCount</span>
+            </a>
         </li>
         <li class="nav-item" role="presentation">
-            <button class="nav-link @(Model.SelectedTab == "outbound" ? "active" : "")" id="tab-outbound-btn" data-bs-toggle="tab" data-bs-target="#tab-outbound" type="button" role="tab" onclick="setTabParam('outbound')">
-                <i class="bi bi-send-check me-1"></i> Outbound Inventory Log
-                <span class="badge @(Model.ActiveOutboundCount > 0 ? "bg-info text-dark" : "bg-secondary-subtle text-secondary") ms-1">@Model.ActiveOutboundCount Active</span>
-            </button>
+            <a class="nav-link @(Model.SelectedTab == "outbound" ? "active" : "text-dark")"
+               asp-page="/InventoryLog"
+               asp-route-SelectedTab="outbound"
+               asp-route-YardFilter="@Model.YardFilter"
+               asp-route-SearchTerm="@Model.SearchTerm"
+               asp-route-OutboundStatusFilter="@Model.OutboundStatusFilter">
+                <i class="bi bi-send-check me-1"></i> Outbound In-Transit
+                <span class="badge @(Model.SelectedTab == "outbound" ? "bg-light text-primary" : (Model.ActiveOutboundCount > 0 ? "bg-info text-dark" : "bg-secondary-subtle text-secondary")) ms-1">@Model.ActiveOutboundCount Active</span>
+            </a>
         </li>
     </ul>
 
     <div class="tab-content" id="inventoryTabsContent">
-        <!-- TAB 1: ROLLED-UP NET QUANTITY VIEW -->
+        <!-- VIEW 1: SUMMED BY BOM ID -->
         <div class="tab-pane fade @(Model.SelectedTab == "rollup" ? "show active" : "")" id="tab-rollup" role="tabpanel">
-            <!-- Filter Bar -->
             <div class="card border-0 shadow-sm mb-3">
                 <div class="card-body py-2 px-3 bg-light rounded">
                     <form method="get" class="row g-2 align-items-center">
                         <input type="hidden" name="SelectedTab" value="rollup" />
                         <input type="hidden" name="YardFilter" value="@Model.YardFilter" />
+                        <input type="hidden" name="SortBy" value="@Model.SortBy" />
+                        <input type="hidden" name="SortDir" value="@Model.SortDir" />
                         <div class="col-12 col-md-3">
                             <div class="input-group input-group-sm">
                                 <span class="input-group-text"><i class="bi bi-search"></i></span>
-                                <input type="text" name="SearchTerm" class="form-control" placeholder="Search BOM ID, Desc, Heat, Bin..." value="@Model.SearchTerm" />
+                                <input type="text" name="SearchTerm" class="form-control" placeholder="Search BOM ID, Size, Desc, Heat, Bin..." value="@Model.SearchTerm" />
                             </div>
                         </div>
                         <div class="col-6 col-md-2">
@@ -201,7 +223,6 @@
                 </div>
             </div>
 
-            <!-- Rolled-Up Table -->
             <div class="card border-0 shadow-sm">
                 <div class="table-responsive">
                     <table class="table table-hover align-middle mb-0" id="rollupTable">
@@ -210,13 +231,46 @@
                                 <th style="width: 40px;" class="text-center">
                                     <input type="checkbox" class="form-check-input" id="selectAllCheckbox" onchange="toggleSelectAll(this)" title="Select All Available" />
                                 </th>
-                                <th>Yard</th>
-                                <th>BOM ID</th>
-                                <th>Description / Category</th>
-                                <th class="text-end">Available On Hand</th>
-                                <th>Net Breakdown</th>
-                                <th>Active Heat #s</th>
-                                <th>Physical Bin Locations</th>
+                                <th class="sortable-header">
+                                    <a asp-page="/InventoryLog" asp-route-SelectedTab="rollup" asp-route-YardFilter="@Model.YardFilter" asp-route-SearchTerm="@Model.SearchTerm" asp-route-CategoryFilter="@Model.CategoryFilter" asp-route-BinFilter="@Model.BinFilter" asp-route-HeatFilter="@Model.HeatFilter" asp-route-SortBy="yard" asp-route-SortDir="@Model.GetNextSortDir("yard")">
+                                        Yard <span class="ms-auto">@Model.GetSortIndicator("yard")</span>
+                                    </a>
+                                </th>
+                                <th class="sortable-header">
+                                    <a asp-page="/InventoryLog" asp-route-SelectedTab="rollup" asp-route-YardFilter="@Model.YardFilter" asp-route-SearchTerm="@Model.SearchTerm" asp-route-CategoryFilter="@Model.CategoryFilter" asp-route-BinFilter="@Model.BinFilter" asp-route-HeatFilter="@Model.HeatFilter" asp-route-SortBy="bom" asp-route-SortDir="@Model.GetNextSortDir("bom")">
+                                        BOM ID <span class="ms-auto">@Model.GetSortIndicator("bom")</span>
+                                    </a>
+                                </th>
+                                <th class="sortable-header">
+                                    <a asp-page="/InventoryLog" asp-route-SelectedTab="rollup" asp-route-YardFilter="@Model.YardFilter" asp-route-SearchTerm="@Model.SearchTerm" asp-route-CategoryFilter="@Model.CategoryFilter" asp-route-BinFilter="@Model.BinFilter" asp-route-HeatFilter="@Model.HeatFilter" asp-route-SortBy="size" asp-route-SortDir="@Model.GetNextSortDir("size")">
+                                        Size <span class="ms-auto">@Model.GetSortIndicator("size")</span>
+                                    </a>
+                                </th>
+                                <th class="sortable-header">
+                                    <a asp-page="/InventoryLog" asp-route-SelectedTab="rollup" asp-route-YardFilter="@Model.YardFilter" asp-route-SearchTerm="@Model.SearchTerm" asp-route-CategoryFilter="@Model.CategoryFilter" asp-route-BinFilter="@Model.BinFilter" asp-route-HeatFilter="@Model.HeatFilter" asp-route-SortBy="description" asp-route-SortDir="@Model.GetNextSortDir("description")">
+                                        Description / Category <span class="ms-auto">@Model.GetSortIndicator("description")</span>
+                                    </a>
+                                </th>
+                                <th class="sortable-header text-end">
+                                    <a asp-page="/InventoryLog" asp-route-SelectedTab="rollup" asp-route-YardFilter="@Model.YardFilter" asp-route-SearchTerm="@Model.SearchTerm" asp-route-CategoryFilter="@Model.CategoryFilter" asp-route-BinFilter="@Model.BinFilter" asp-route-HeatFilter="@Model.HeatFilter" asp-route-SortBy="available" asp-route-SortDir="@Model.GetNextSortDir("available")" class="justify-content-end">
+                                        Available On Hand <span class="ms-1">@Model.GetSortIndicator("available")</span>
+                                    </a>
+                                </th>
+                                <th class="sortable-header">
+                                    <a asp-page="/InventoryLog" asp-route-SelectedTab="rollup" asp-route-YardFilter="@Model.YardFilter" asp-route-SearchTerm="@Model.SearchTerm" asp-route-CategoryFilter="@Model.CategoryFilter" asp-route-BinFilter="@Model.BinFilter" asp-route-HeatFilter="@Model.HeatFilter" asp-route-SortBy="received" asp-route-SortDir="@Model.GetNextSortDir("received")">
+                                        Net Breakdown <span class="ms-auto">@Model.GetSortIndicator("received")</span>
+                                    </a>
+                                </th>
+                                <th class="sortable-header">
+                                    <a asp-page="/InventoryLog" asp-route-SelectedTab="rollup" asp-route-YardFilter="@Model.YardFilter" asp-route-SearchTerm="@Model.SearchTerm" asp-route-CategoryFilter="@Model.CategoryFilter" asp-route-BinFilter="@Model.BinFilter" asp-route-HeatFilter="@Model.HeatFilter" asp-route-SortBy="heats" asp-route-SortDir="@Model.GetNextSortDir("heats")">
+                                        Active Heat #s <span class="ms-auto">@Model.GetSortIndicator("heats")</span>
+                                    </a>
+                                </th>
+                                <th class="sortable-header">
+                                    <a asp-page="/InventoryLog" asp-route-SelectedTab="rollup" asp-route-YardFilter="@Model.YardFilter" asp-route-SearchTerm="@Model.SearchTerm" asp-route-CategoryFilter="@Model.CategoryFilter" asp-route-BinFilter="@Model.BinFilter" asp-route-HeatFilter="@Model.HeatFilter" asp-route-SortBy="locations" asp-route-SortDir="@Model.GetNextSortDir("locations")">
+                                        Physical Bin Locations <span class="ms-auto">@Model.GetSortIndicator("locations")</span>
+                                    </a>
+                                </th>
                                 <th class="text-end" style="width: 150px;">Actions</th>
                             </tr>
                         </thead>
@@ -224,8 +278,8 @@
                             @if (Model.RolledUpItems.Count == 0)
                             {
                                 <tr>
-                                    <td colspan="9" class="text-center py-4 text-muted">
-                                        <i class="bi bi-inbox fs-3 d-block mb-2"></i> No inventory items found matching your yard and filters.
+                                    <td colspan="10" class="text-center py-4 text-muted">
+                                        <i class="bi bi-inbox fs-3 d-block mb-2"></i> No inventory items found matching your yard, client/job, and filters.
                                     </td>
                                 </tr>
                             }
@@ -259,6 +313,9 @@
                                         {
                                             <span class="badge bg-light text-muted border">N/A</span>
                                         }
+                                    </td>
+                                    <td class="small text-nowrap font-monospace">
+                                        @(string.IsNullOrWhiteSpace(item.Dimensions) ? "-" : item.Dimensions)
                                     </td>
                                     <td>
                                         <div class="fw-semibold text-dark">@item.Description</div>
@@ -403,13 +460,15 @@
             </div>
         </div>
 
-        <!-- TAB 2: ITEMIZED / PACKING-SLIP & KITTING LEDGER VIEW -->
+        <!-- VIEW 2: ITEMIZED BY SHIPMENT / PACKING SLIP -->
         <div class="tab-pane fade @(Model.SelectedTab == "ledger" ? "show active" : "")" id="tab-ledger" role="tabpanel">
             <div class="card border-0 shadow-sm mb-3">
                 <div class="card-body py-2 px-3 bg-light rounded">
                     <form method="get" class="row g-2 align-items-center">
                         <input type="hidden" name="SelectedTab" value="ledger" />
                         <input type="hidden" name="YardFilter" value="@Model.YardFilter" />
+                        <input type="hidden" name="SortBy" value="@Model.SortBy" />
+                        <input type="hidden" name="SortDir" value="@Model.SortDir" />
                         <div class="col-12 col-md-3">
                             <div class="input-group input-group-sm">
                                 <span class="input-group-text"><i class="bi bi-search"></i></span>
@@ -462,21 +521,69 @@
 
             <div class="card border-0 shadow-sm">
                 <div class="table-responsive">
-                    <table class="table table-hover table-striped align-middle mb-0 small">
+                    <table class="table table-hover table-striped align-middle mb-0 small" id="ledgerTable">
                         <thead class="table-light text-uppercase small text-muted">
                             <tr>
-                                <th>Date</th>
-                                <th>Yard</th>
-                                <th>Type</th>
-                                <th>Kitting / Control #</th>
-                                <th>Form / Slip #</th>
-                                <th>PO #</th>
-                                <th>BOM ID</th>
-                                <th>Description</th>
-                                <th class="text-end">Qty</th>
-                                <th>Heat #</th>
-                                <th>Bin Trail (Prev &rarr; Curr)</th>
-                                <th>Receiver / Kitter</th>
+                                <th class="sortable-header">
+                                    <a asp-page="/InventoryLog" asp-route-SelectedTab="ledger" asp-route-YardFilter="@Model.YardFilter" asp-route-SearchTerm="@Model.SearchTerm" asp-route-TypeFilter="@Model.TypeFilter" asp-route-CategoryFilter="@Model.CategoryFilter" asp-route-PoFilter="@Model.PoFilter" asp-route-BinFilter="@Model.BinFilter" asp-route-SortBy="date" asp-route-SortDir="@Model.GetNextSortDir("date")">
+                                        Date <span class="ms-auto">@Model.GetSortIndicator("date")</span>
+                                    </a>
+                                </th>
+                                <th class="sortable-header">
+                                    <a asp-page="/InventoryLog" asp-route-SelectedTab="ledger" asp-route-YardFilter="@Model.YardFilter" asp-route-SearchTerm="@Model.SearchTerm" asp-route-TypeFilter="@Model.TypeFilter" asp-route-CategoryFilter="@Model.CategoryFilter" asp-route-PoFilter="@Model.PoFilter" asp-route-BinFilter="@Model.BinFilter" asp-route-SortBy="yard" asp-route-SortDir="@Model.GetNextSortDir("yard")">
+                                        Yard <span class="ms-auto">@Model.GetSortIndicator("yard")</span>
+                                    </a>
+                                </th>
+                                <th class="sortable-header">
+                                    <a asp-page="/InventoryLog" asp-route-SelectedTab="ledger" asp-route-YardFilter="@Model.YardFilter" asp-route-SearchTerm="@Model.SearchTerm" asp-route-TypeFilter="@Model.TypeFilter" asp-route-CategoryFilter="@Model.CategoryFilter" asp-route-PoFilter="@Model.PoFilter" asp-route-BinFilter="@Model.BinFilter" asp-route-SortBy="type" asp-route-SortDir="@Model.GetNextSortDir("type")">
+                                        Type <span class="ms-auto">@Model.GetSortIndicator("type")</span>
+                                    </a>
+                                </th>
+                                <th class="sortable-header">
+                                    <a asp-page="/InventoryLog" asp-route-SelectedTab="ledger" asp-route-YardFilter="@Model.YardFilter" asp-route-SearchTerm="@Model.SearchTerm" asp-route-TypeFilter="@Model.TypeFilter" asp-route-CategoryFilter="@Model.CategoryFilter" asp-route-PoFilter="@Model.PoFilter" asp-route-BinFilter="@Model.BinFilter" asp-route-SortBy="kitting" asp-route-SortDir="@Model.GetNextSortDir("kitting")">
+                                        Kitting / Control # <span class="ms-auto">@Model.GetSortIndicator("kitting")</span>
+                                    </a>
+                                </th>
+                                <th class="sortable-header">
+                                    <a asp-page="/InventoryLog" asp-route-SelectedTab="ledger" asp-route-YardFilter="@Model.YardFilter" asp-route-SearchTerm="@Model.SearchTerm" asp-route-TypeFilter="@Model.TypeFilter" asp-route-CategoryFilter="@Model.CategoryFilter" asp-route-PoFilter="@Model.PoFilter" asp-route-BinFilter="@Model.BinFilter" asp-route-SortBy="form" asp-route-SortDir="@Model.GetNextSortDir("form")">
+                                        Form / Slip # <span class="ms-auto">@Model.GetSortIndicator("form")</span>
+                                    </a>
+                                </th>
+                                <th class="sortable-header">
+                                    <a asp-page="/InventoryLog" asp-route-SelectedTab="ledger" asp-route-YardFilter="@Model.YardFilter" asp-route-SearchTerm="@Model.SearchTerm" asp-route-TypeFilter="@Model.TypeFilter" asp-route-CategoryFilter="@Model.CategoryFilter" asp-route-PoFilter="@Model.PoFilter" asp-route-BinFilter="@Model.BinFilter" asp-route-SortBy="po" asp-route-SortDir="@Model.GetNextSortDir("po")">
+                                        PO # <span class="ms-auto">@Model.GetSortIndicator("po")</span>
+                                    </a>
+                                </th>
+                                <th class="sortable-header">
+                                    <a asp-page="/InventoryLog" asp-route-SelectedTab="ledger" asp-route-YardFilter="@Model.YardFilter" asp-route-SearchTerm="@Model.SearchTerm" asp-route-TypeFilter="@Model.TypeFilter" asp-route-CategoryFilter="@Model.CategoryFilter" asp-route-PoFilter="@Model.PoFilter" asp-route-BinFilter="@Model.BinFilter" asp-route-SortBy="bom" asp-route-SortDir="@Model.GetNextSortDir("bom")">
+                                        BOM ID <span class="ms-auto">@Model.GetSortIndicator("bom")</span>
+                                    </a>
+                                </th>
+                                <th class="sortable-header">
+                                    <a asp-page="/InventoryLog" asp-route-SelectedTab="ledger" asp-route-YardFilter="@Model.YardFilter" asp-route-SearchTerm="@Model.SearchTerm" asp-route-TypeFilter="@Model.TypeFilter" asp-route-CategoryFilter="@Model.CategoryFilter" asp-route-PoFilter="@Model.PoFilter" asp-route-BinFilter="@Model.BinFilter" asp-route-SortBy="description" asp-route-SortDir="@Model.GetNextSortDir("description")">
+                                        Description <span class="ms-auto">@Model.GetSortIndicator("description")</span>
+                                    </a>
+                                </th>
+                                <th class="sortable-header text-end">
+                                    <a asp-page="/InventoryLog" asp-route-SelectedTab="ledger" asp-route-YardFilter="@Model.YardFilter" asp-route-SearchTerm="@Model.SearchTerm" asp-route-TypeFilter="@Model.TypeFilter" asp-route-CategoryFilter="@Model.CategoryFilter" asp-route-PoFilter="@Model.PoFilter" asp-route-BinFilter="@Model.BinFilter" asp-route-SortBy="qty" asp-route-SortDir="@Model.GetNextSortDir("qty")" class="justify-content-end">
+                                        Qty <span class="ms-1">@Model.GetSortIndicator("qty")</span>
+                                    </a>
+                                </th>
+                                <th class="sortable-header">
+                                    <a asp-page="/InventoryLog" asp-route-SelectedTab="ledger" asp-route-YardFilter="@Model.YardFilter" asp-route-SearchTerm="@Model.SearchTerm" asp-route-TypeFilter="@Model.TypeFilter" asp-route-CategoryFilter="@Model.CategoryFilter" asp-route-PoFilter="@Model.PoFilter" asp-route-BinFilter="@Model.BinFilter" asp-route-SortBy="heat" asp-route-SortDir="@Model.GetNextSortDir("heat")">
+                                        Heat # <span class="ms-auto">@Model.GetSortIndicator("heat")</span>
+                                    </a>
+                                </th>
+                                <th class="sortable-header">
+                                    <a asp-page="/InventoryLog" asp-route-SelectedTab="ledger" asp-route-YardFilter="@Model.YardFilter" asp-route-SearchTerm="@Model.SearchTerm" asp-route-TypeFilter="@Model.TypeFilter" asp-route-CategoryFilter="@Model.CategoryFilter" asp-route-PoFilter="@Model.PoFilter" asp-route-BinFilter="@Model.BinFilter" asp-route-SortBy="bin" asp-route-SortDir="@Model.GetNextSortDir("bin")">
+                                        Bin Trail (Prev &rarr; Curr) <span class="ms-auto">@Model.GetSortIndicator("bin")</span>
+                                    </a>
+                                </th>
+                                <th class="sortable-header">
+                                    <a asp-page="/InventoryLog" asp-route-SelectedTab="ledger" asp-route-YardFilter="@Model.YardFilter" asp-route-SearchTerm="@Model.SearchTerm" asp-route-TypeFilter="@Model.TypeFilter" asp-route-CategoryFilter="@Model.CategoryFilter" asp-route-PoFilter="@Model.PoFilter" asp-route-BinFilter="@Model.BinFilter" asp-route-SortBy="receiver" asp-route-SortDir="@Model.GetNextSortDir("receiver")">
+                                        Receiver / Kitter <span class="ms-auto">@Model.GetSortIndicator("receiver")</span>
+                                    </a>
+                                </th>
                                 <th>Links / Notes</th>
                             </tr>
                         </thead>
@@ -597,20 +704,20 @@
             </div>
         </div>
 
-        <!-- TAB 3: OUTBOUND INVENTORY LOG -->
+        <!-- VIEW 3: OUTBOUND IN-TRANSIT -->
         <div class="tab-pane fade @(Model.SelectedTab == "outbound" ? "show active" : "")" id="tab-outbound" role="tabpanel">
             <div class="card border-0 shadow-sm mb-3">
                 <div class="card-body py-2 px-3 bg-light rounded d-flex flex-wrap justify-content-between align-items-center gap-2">
                     <div class="btn-group btn-group-sm" role="group">
-                        <a asp-page="/InventoryLog" asp-route-SelectedTab="outbound" asp-route-OutboundStatusFilter="all" asp-route-YardFilter="@Model.YardFilter"
+                        <a asp-page="/InventoryLog" asp-route-SelectedTab="outbound" asp-route-OutboundStatusFilter="all" asp-route-YardFilter="@Model.YardFilter" asp-route-SortBy="@Model.SortBy" asp-route-SortDir="@Model.SortDir"
                            class="btn @(Model.OutboundStatusFilter == "all" ? "btn-dark" : "btn-outline-secondary")">
                             All Outbound (@(Model.ActiveOutboundCount + Model.ClearedOutboundCount))
                         </a>
-                        <a asp-page="/InventoryLog" asp-route-SelectedTab="outbound" asp-route-OutboundStatusFilter="active" asp-route-YardFilter="@Model.YardFilter"
+                        <a asp-page="/InventoryLog" asp-route-SelectedTab="outbound" asp-route-OutboundStatusFilter="active" asp-route-YardFilter="@Model.YardFilter" asp-route-SortBy="@Model.SortBy" asp-route-SortDir="@Model.SortDir"
                            class="btn @(Model.OutboundStatusFilter == "active" ? "btn-info" : "btn-outline-secondary")">
                             In Transit (@Model.ActiveOutboundCount)
                         </a>
-                        <a asp-page="/InventoryLog" asp-route-SelectedTab="outbound" asp-route-OutboundStatusFilter="cleared" asp-route-YardFilter="@Model.YardFilter"
+                        <a asp-page="/InventoryLog" asp-route-SelectedTab="outbound" asp-route-OutboundStatusFilter="cleared" asp-route-YardFilter="@Model.YardFilter" asp-route-SortBy="@Model.SortBy" asp-route-SortDir="@Model.SortDir"
                            class="btn @(Model.OutboundStatusFilter == "cleared" ? "btn-success" : "btn-outline-secondary")">
                             Delivered / Cleared (@Model.ClearedOutboundCount)
                         </a>
@@ -619,6 +726,8 @@
                         <input type="hidden" name="SelectedTab" value="outbound" />
                         <input type="hidden" name="OutboundStatusFilter" value="@Model.OutboundStatusFilter" />
                         <input type="hidden" name="YardFilter" value="@Model.YardFilter" />
+                        <input type="hidden" name="SortBy" value="@Model.SortBy" />
+                        <input type="hidden" name="SortDir" value="@Model.SortDir" />
                         <input type="text" name="SearchTerm" class="form-control form-control-sm" placeholder="Search BOL, Yard, BOM, Heat..." value="@Model.SearchTerm" />
                         <button type="submit" class="btn btn-primary btn-sm">Filter</button>
                     </form>
@@ -627,18 +736,54 @@
 
             <div class="card border-0 shadow-sm">
                 <div class="table-responsive">
-                    <table class="table table-hover align-middle mb-0 small">
+                    <table class="table table-hover align-middle mb-0 small" id="outboundTable">
                         <thead class="table-light text-uppercase small text-muted">
                             <tr>
-                                <th>Status</th>
-                                <th>Origin &rarr; Destination</th>
-                                <th>BOL #</th>
-                                <th>BOM ID</th>
-                                <th>Description</th>
-                                <th>Bin Audit Trail</th>
-                                <th>Heat #</th>
-                                <th class="text-end">Qty</th>
-                                <th>Date Dispatched</th>
+                                <th class="sortable-header">
+                                    <a asp-page="/InventoryLog" asp-route-SelectedTab="outbound" asp-route-OutboundStatusFilter="@Model.OutboundStatusFilter" asp-route-YardFilter="@Model.YardFilter" asp-route-SearchTerm="@Model.SearchTerm" asp-route-SortBy="status" asp-route-SortDir="@Model.GetNextSortDir("status")">
+                                        Status <span class="ms-auto">@Model.GetSortIndicator("status")</span>
+                                    </a>
+                                </th>
+                                <th class="sortable-header">
+                                    <a asp-page="/InventoryLog" asp-route-SelectedTab="outbound" asp-route-OutboundStatusFilter="@Model.OutboundStatusFilter" asp-route-YardFilter="@Model.YardFilter" asp-route-SearchTerm="@Model.SearchTerm" asp-route-SortBy="route" asp-route-SortDir="@Model.GetNextSortDir("route")">
+                                        Origin &rarr; Destination <span class="ms-auto">@Model.GetSortIndicator("route")</span>
+                                    </a>
+                                </th>
+                                <th class="sortable-header">
+                                    <a asp-page="/InventoryLog" asp-route-SelectedTab="outbound" asp-route-OutboundStatusFilter="@Model.OutboundStatusFilter" asp-route-YardFilter="@Model.YardFilter" asp-route-SearchTerm="@Model.SearchTerm" asp-route-SortBy="bol" asp-route-SortDir="@Model.GetNextSortDir("bol")">
+                                        BOL # <span class="ms-auto">@Model.GetSortIndicator("bol")</span>
+                                    </a>
+                                </th>
+                                <th class="sortable-header">
+                                    <a asp-page="/InventoryLog" asp-route-SelectedTab="outbound" asp-route-OutboundStatusFilter="@Model.OutboundStatusFilter" asp-route-YardFilter="@Model.YardFilter" asp-route-SearchTerm="@Model.SearchTerm" asp-route-SortBy="bom" asp-route-SortDir="@Model.GetNextSortDir("bom")">
+                                        BOM ID <span class="ms-auto">@Model.GetSortIndicator("bom")</span>
+                                    </a>
+                                </th>
+                                <th class="sortable-header">
+                                    <a asp-page="/InventoryLog" asp-route-SelectedTab="outbound" asp-route-OutboundStatusFilter="@Model.OutboundStatusFilter" asp-route-YardFilter="@Model.YardFilter" asp-route-SearchTerm="@Model.SearchTerm" asp-route-SortBy="description" asp-route-SortDir="@Model.GetNextSortDir("description")">
+                                        Description <span class="ms-auto">@Model.GetSortIndicator("description")</span>
+                                    </a>
+                                </th>
+                                <th class="sortable-header">
+                                    <a asp-page="/InventoryLog" asp-route-SelectedTab="outbound" asp-route-OutboundStatusFilter="@Model.OutboundStatusFilter" asp-route-YardFilter="@Model.YardFilter" asp-route-SearchTerm="@Model.SearchTerm" asp-route-SortBy="bin" asp-route-SortDir="@Model.GetNextSortDir("bin")">
+                                        Bin Audit Trail <span class="ms-auto">@Model.GetSortIndicator("bin")</span>
+                                    </a>
+                                </th>
+                                <th class="sortable-header">
+                                    <a asp-page="/InventoryLog" asp-route-SelectedTab="outbound" asp-route-OutboundStatusFilter="@Model.OutboundStatusFilter" asp-route-YardFilter="@Model.YardFilter" asp-route-SearchTerm="@Model.SearchTerm" asp-route-SortBy="heat" asp-route-SortDir="@Model.GetNextSortDir("heat")">
+                                        Heat # <span class="ms-auto">@Model.GetSortIndicator("heat")</span>
+                                    </a>
+                                </th>
+                                <th class="sortable-header text-end">
+                                    <a asp-page="/InventoryLog" asp-route-SelectedTab="outbound" asp-route-OutboundStatusFilter="@Model.OutboundStatusFilter" asp-route-YardFilter="@Model.YardFilter" asp-route-SearchTerm="@Model.SearchTerm" asp-route-SortBy="qty" asp-route-SortDir="@Model.GetNextSortDir("qty")" class="justify-content-end">
+                                        Qty <span class="ms-1">@Model.GetSortIndicator("qty")</span>
+                                    </a>
+                                </th>
+                                <th class="sortable-header">
+                                    <a asp-page="/InventoryLog" asp-route-SelectedTab="outbound" asp-route-OutboundStatusFilter="@Model.OutboundStatusFilter" asp-route-YardFilter="@Model.YardFilter" asp-route-SearchTerm="@Model.SearchTerm" asp-route-SortBy="date" asp-route-SortDir="@Model.GetNextSortDir("date")">
+                                        Date Dispatched <span class="ms-auto">@Model.GetSortIndicator("date")</span>
+                                    </a>
+                                </th>
                                 <th>Notes</th>
                             </tr>
                         </thead>
@@ -647,7 +792,7 @@
                             {
                                 <tr>
                                     <td colspan="10" class="text-center py-4 text-muted">
-                                        <i class="bi bi-truck fs-3 d-block mb-2"></i> No inter-yard outbound transfers visible for this yard.
+                                        <i class="bi bi-truck fs-3 d-block mb-2"></i> No inter-yard outbound transfers visible for this yard/client scope.
                                     </td>
                                 </tr>
                             }
@@ -734,7 +879,7 @@
                     <div class="row g-3 mb-3 bg-light p-3 rounded border">
                         <div class="col-md-2">
                             <label class="form-label small fw-bold">Job Number</label>
-                            <input type="text" name="JobNumber" class="form-control form-control-sm" value="251078C" required />
+                            <input type="text" name="JobNumber" class="form-control form-control-sm" value="@(Model.ActiveJob ?? "251078C")" required />
                         </div>
                         <div class="col-md-3">
                             <label class="form-label small fw-bold">Transfer Destination Yard</label>
@@ -895,12 +1040,6 @@
 @section Scripts {
 <script>
     let selectedItems = new Map();
-
-    function setTabParam(tab) {
-        const url = new URL(window.location);
-        url.searchParams.set('SelectedTab', tab);
-        window.history.replaceState({}, '', url);
-    }
 
     function onDestinationYardChange(selectEl) {
         const shipToInput = document.getElementById('shipToInput');
