@@ -61,6 +61,12 @@
                     <i class="bi bi-geo-alt-fill me-1"></i> Yard: @Model.CurrentPersona.AssignedYard (incl. Inter-Yard)
                 </span>
             }
+            @if (!string.IsNullOrWhiteSpace(Model.ActiveClient) || !string.IsNullOrWhiteSpace(Model.ActiveJob))
+            {
+                <span class="badge bg-info-subtle text-info-emphasis border border-info-subtle px-2 py-1 small fw-semibold">
+                    <i class="bi bi-funnel-fill me-1"></i>@(Model.ActiveClient ?? "All Clients")@(string.IsNullOrWhiteSpace(Model.ActiveJob) ? "" : $" • Job {Model.ActiveJob}")
+                </span>
+            }
             @if (Model.OpenErrorsCount > 0)
             {
                 <span class="badge bg-danger-subtle text-danger border border-danger-subtle px-2 py-1 small fw-bold">
@@ -292,6 +298,8 @@
 <!-- Search & Filtering Section -->
 <div class="px-3 pt-3">
     <form method="get" id="filterForm" class="d-flex flex-wrap align-items-center justify-content-between gap-3 bg-white p-3 rounded-3 shadow-sm border">
+        <input type="hidden" name="SortBy" value="@Model.SortBy" />
+        <input type="hidden" name="SortDir" value="@Model.SortDir" />
         <!-- Left: Search Box -->
         <div class="d-flex align-items-center gap-2 flex-grow-1" style="max-width: 420px;">
             <div class="position-relative w-100">
@@ -426,15 +434,69 @@
             <table class="table hs-table table-hover align-middle mb-0" id="errorLogTable">
                 <thead class="table-light">
                     <tr>
-                        <th style="min-width: 125px;">JP Key &amp; Yard</th>
-                        <th style="min-width: 140px;">Vendor &amp; PO</th>
-                        <th style="min-width: 110px;">Packing Slip #</th>
-                        <th style="min-width: 180px;">Item &amp; Heat #</th>
-                        <th style="min-width: 160px; text-align: center;">Ball in Court</th>
-                        <th style="min-width: 100px; text-align: center;">QC</th>
-                        <th style="min-width: 130px; text-align: center;">SCM</th>
-                        <th style="min-width: 250px;">Discrepancy &amp; Routing</th>
-                        <th style="min-width: 100px; text-align: center;">Status</th>
+                        <th class="sortable-header" style="min-width: 125px;">
+                            <a asp-page="/ErrorLog" asp-route-SortBy="jpkey" asp-route-SortDir="@Model.NextSortDir("jpkey")"
+                               asp-route-SearchTerm="@Model.SearchTerm" asp-route-StatusFilter="@Model.StatusFilter" asp-route-BallInCourtFilter="@Model.BallInCourtFilter"
+                               asp-route-QcFilter="@Model.QcFilter" asp-route-ScmFilter="@Model.ScmFilter" asp-route-ErrorTypeFilter="@Model.ErrorTypeFilter" asp-route-YardFilter="@Model.YardFilter">
+                                JP Key &amp; Yard <span class="text-primary small">@Model.SortIndicator("jpkey")</span>
+                            </a>
+                        </th>
+                        <th class="sortable-header" style="min-width: 140px;">
+                            <a asp-page="/ErrorLog" asp-route-SortBy="vendor" asp-route-SortDir="@Model.NextSortDir("vendor")"
+                               asp-route-SearchTerm="@Model.SearchTerm" asp-route-StatusFilter="@Model.StatusFilter" asp-route-BallInCourtFilter="@Model.BallInCourtFilter"
+                               asp-route-QcFilter="@Model.QcFilter" asp-route-ScmFilter="@Model.ScmFilter" asp-route-ErrorTypeFilter="@Model.ErrorTypeFilter" asp-route-YardFilter="@Model.YardFilter">
+                                Vendor &amp; PO <span class="text-primary small">@Model.SortIndicator("vendor")</span>
+                            </a>
+                        </th>
+                        <th class="sortable-header" style="min-width: 110px;">
+                            <a asp-page="/ErrorLog" asp-route-SortBy="packingslip" asp-route-SortDir="@Model.NextSortDir("packingslip")"
+                               asp-route-SearchTerm="@Model.SearchTerm" asp-route-StatusFilter="@Model.StatusFilter" asp-route-BallInCourtFilter="@Model.BallInCourtFilter"
+                               asp-route-QcFilter="@Model.QcFilter" asp-route-ScmFilter="@Model.ScmFilter" asp-route-ErrorTypeFilter="@Model.ErrorTypeFilter" asp-route-YardFilter="@Model.YardFilter">
+                                Packing Slip # <span class="text-primary small">@Model.SortIndicator("packingslip")</span>
+                            </a>
+                        </th>
+                        <th class="sortable-header" style="min-width: 180px;">
+                            <a asp-page="/ErrorLog" asp-route-SortBy="item" asp-route-SortDir="@Model.NextSortDir("item")"
+                               asp-route-SearchTerm="@Model.SearchTerm" asp-route-StatusFilter="@Model.StatusFilter" asp-route-BallInCourtFilter="@Model.BallInCourtFilter"
+                               asp-route-QcFilter="@Model.QcFilter" asp-route-ScmFilter="@Model.ScmFilter" asp-route-ErrorTypeFilter="@Model.ErrorTypeFilter" asp-route-YardFilter="@Model.YardFilter">
+                                Item &amp; Heat # <span class="text-primary small">@Model.SortIndicator("item")</span>
+                            </a>
+                        </th>
+                        <th class="sortable-header text-center" style="min-width: 160px;">
+                            <a asp-page="/ErrorLog" class="justify-content-center" asp-route-SortBy="ballincourt" asp-route-SortDir="@Model.NextSortDir("ballincourt")"
+                               asp-route-SearchTerm="@Model.SearchTerm" asp-route-StatusFilter="@Model.StatusFilter" asp-route-BallInCourtFilter="@Model.BallInCourtFilter"
+                               asp-route-QcFilter="@Model.QcFilter" asp-route-ScmFilter="@Model.ScmFilter" asp-route-ErrorTypeFilter="@Model.ErrorTypeFilter" asp-route-YardFilter="@Model.YardFilter">
+                                Ball in Court <span class="text-primary small">@Model.SortIndicator("ballincourt")</span>
+                            </a>
+                        </th>
+                        <th class="sortable-header text-center" style="min-width: 100px;">
+                            <a asp-page="/ErrorLog" class="justify-content-center" asp-route-SortBy="qc" asp-route-SortDir="@Model.NextSortDir("qc")"
+                               asp-route-SearchTerm="@Model.SearchTerm" asp-route-StatusFilter="@Model.StatusFilter" asp-route-BallInCourtFilter="@Model.BallInCourtFilter"
+                               asp-route-QcFilter="@Model.QcFilter" asp-route-ScmFilter="@Model.ScmFilter" asp-route-ErrorTypeFilter="@Model.ErrorTypeFilter" asp-route-YardFilter="@Model.YardFilter">
+                                QC <span class="text-primary small">@Model.SortIndicator("qc")</span>
+                            </a>
+                        </th>
+                        <th class="sortable-header text-center" style="min-width: 130px;">
+                            <a asp-page="/ErrorLog" class="justify-content-center" asp-route-SortBy="scm" asp-route-SortDir="@Model.NextSortDir("scm")"
+                               asp-route-SearchTerm="@Model.SearchTerm" asp-route-StatusFilter="@Model.StatusFilter" asp-route-BallInCourtFilter="@Model.BallInCourtFilter"
+                               asp-route-QcFilter="@Model.QcFilter" asp-route-ScmFilter="@Model.ScmFilter" asp-route-ErrorTypeFilter="@Model.ErrorTypeFilter" asp-route-YardFilter="@Model.YardFilter">
+                                SCM <span class="text-primary small">@Model.SortIndicator("scm")</span>
+                            </a>
+                        </th>
+                        <th class="sortable-header" style="min-width: 250px;">
+                            <a asp-page="/ErrorLog" asp-route-SortBy="errortype" asp-route-SortDir="@Model.NextSortDir("errortype")"
+                               asp-route-SearchTerm="@Model.SearchTerm" asp-route-StatusFilter="@Model.StatusFilter" asp-route-BallInCourtFilter="@Model.BallInCourtFilter"
+                               asp-route-QcFilter="@Model.QcFilter" asp-route-ScmFilter="@Model.ScmFilter" asp-route-ErrorTypeFilter="@Model.ErrorTypeFilter" asp-route-YardFilter="@Model.YardFilter">
+                                Discrepancy &amp; Routing <span class="text-primary small">@Model.SortIndicator("errortype")</span>
+                            </a>
+                        </th>
+                        <th class="sortable-header text-center" style="min-width: 100px;">
+                            <a asp-page="/ErrorLog" class="justify-content-center" asp-route-SortBy="status" asp-route-SortDir="@Model.NextSortDir("status")"
+                               asp-route-SearchTerm="@Model.SearchTerm" asp-route-StatusFilter="@Model.StatusFilter" asp-route-BallInCourtFilter="@Model.BallInCourtFilter"
+                               asp-route-QcFilter="@Model.QcFilter" asp-route-ScmFilter="@Model.ScmFilter" asp-route-ErrorTypeFilter="@Model.ErrorTypeFilter" asp-route-YardFilter="@Model.YardFilter">
+                                Status <span class="text-primary small">@Model.SortIndicator("status")</span>
+                            </a>
+                        </th>
                         <th style="min-width: 130px; text-align: center;">Actions</th>
                     </tr>
                 </thead>
@@ -694,6 +756,8 @@
                                         <form method="post" asp-page-handler="ReopenError" onsubmit="return confirm('Are you sure you want to reopen this inspection error?');">
                                             <input type="hidden" name="errorId" value="@err.Id" />
                                             <input type="hidden" name="YardFilter" value="@Model.YardFilter" />
+                                            <input type="hidden" name="SortBy" value="@Model.SortBy" />
+                                            <input type="hidden" name="SortDir" value="@Model.SortDir" />
                                             <button type="submit" class="btn btn-sm btn-outline-warning w-100" style="font-size: 11px;" title="Reopen this discrepancy">
                                                 <i class="bi bi-arrow-counterclockwise me-1"></i> Reopen
                                             </button>
@@ -723,6 +787,8 @@
             <form method="post" asp-page-handler="RouteError">
                 <input type="hidden" name="errorId" id="routeModalErrorId" value="" />
                 <input type="hidden" name="YardFilter" value="@Model.YardFilter" />
+                                            <input type="hidden" name="SortBy" value="@Model.SortBy" />
+                                            <input type="hidden" name="SortDir" value="@Model.SortDir" />
 
                 <div class="modal-header bg-primary text-white">
                     <h5 class="modal-title fw-bold" id="routeErrorModalLabel">
@@ -817,6 +883,8 @@
             <form method="post" asp-page-handler="ResolveError">
                 <input type="hidden" name="errorId" id="resolveErrorId" value="" />
                 <input type="hidden" name="YardFilter" value="@Model.YardFilter" />
+                                            <input type="hidden" name="SortBy" value="@Model.SortBy" />
+                                            <input type="hidden" name="SortDir" value="@Model.SortDir" />
 
                 <div class="modal-header bg-success text-white">
                     <h5 class="modal-title fw-bold" id="resolveErrorModalLabel">
@@ -961,6 +1029,8 @@
         <div class="modal-content shadow border-0">
             <form method="post" asp-page-handler="CreateManualError">
                 <input type="hidden" name="YardFilter" value="@Model.YardFilter" />
+                                            <input type="hidden" name="SortBy" value="@Model.SortBy" />
+                                            <input type="hidden" name="SortDir" value="@Model.SortDir" />
                 <div class="modal-header bg-danger text-white">
                     <h5 class="modal-title fw-bold" id="createManualErrorModalLabel">
                         <i class="bi bi-exclamation-triangle-fill me-2"></i>Stage 1: Log Inspection Discrepancy

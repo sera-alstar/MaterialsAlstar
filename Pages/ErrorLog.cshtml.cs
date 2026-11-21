@@ -27,6 +27,8 @@ public class ErrorLogModel : PageModel
     public bool IsDevAdmin => _personaService.CurrentPersona.IsDevAdmin;
     public IReadOnlyList<string> YardOptions => _personaService.Yards;
     public bool CanAccessYard(string? yardName) => _personaService.CanAccessYard(yardName);
+    public string? ActiveClient => _personaService.ActiveClient;
+    public string? ActiveJob => _personaService.ActiveJob;
 
     [BindProperty(SupportsGet = true)]
     public string? SearchTerm { get; set; }
@@ -48,6 +50,31 @@ public class ErrorLogModel : PageModel
 
     [BindProperty(SupportsGet = true)]
     public string YardFilter { get; set; } = "all";
+
+    [BindProperty(SupportsGet = true)]
+    public string? SortBy { get; set; }
+
+    [BindProperty(SupportsGet = true)]
+    public string SortDir { get; set; } = "asc";
+
+    public string NextSortDir(string column)
+    {
+        if (string.Equals(SortBy, column, StringComparison.OrdinalIgnoreCase) &&
+            string.Equals(SortDir, "asc", StringComparison.OrdinalIgnoreCase))
+        {
+            return "desc";
+        }
+        return "asc";
+    }
+
+    public string SortIndicator(string column)
+    {
+        if (!string.Equals(SortBy, column, StringComparison.OrdinalIgnoreCase))
+        {
+            return string.Empty;
+        }
+        return string.Equals(SortDir, "desc", StringComparison.OrdinalIgnoreCase) ? "▼" : "▲";
+    }
 
     // KPI Metrics
     public int TotalErrorsCount { get; set; }
@@ -83,10 +110,11 @@ public class ErrorLogModel : PageModel
             .OrderByDescending(e => e.CreatedAt)
             .ToListAsync();
 
-        // Bi-directional multi-yard visibility scoping:
+        // Bi-directional multi-yard visibility + Global Client -> Job cascading scope:
         // Inter-yard errors (OriginYard -> YardName) are visible to BOTH sending and receiving yards
         var accessibleErrors = allErrors
-            .Where(e => _personaService.CanAccessError(e.YardName, e.OriginYard))
+            .Where(e => _personaService.CanAccessError(e.YardName, e.OriginYard) &&
+                        _personaService.MatchesClientJobScope(null, e.JobNumber))
             .ToList();
 
         TotalErrorsCount = accessibleErrors.Count;
@@ -202,12 +230,50 @@ public class ErrorLogModel : PageModel
             );
         }
 
+        // 7. Column-Header Sorting
+        SortDir = string.Equals(SortDir, "desc", StringComparison.OrdinalIgnoreCase) ? "desc" : "asc";
+        if (!string.IsNullOrWhiteSpace(SortBy))
+        {
+            bool desc = string.Equals(SortDir, "desc", StringComparison.OrdinalIgnoreCase);
+            query = SortBy.Trim().ToLowerInvariant() switch
+            {
+                "jpkey" => desc
+                    ? query.OrderByDescending(e => e.JpKey, StringComparer.OrdinalIgnoreCase).ThenByDescending(e => e.CreatedAt)
+                    : query.OrderBy(e => e.JpKey, StringComparer.OrdinalIgnoreCase).ThenByDescending(e => e.CreatedAt),
+                "vendor" => desc
+                    ? query.OrderByDescending(e => e.VendorName, StringComparer.OrdinalIgnoreCase).ThenByDescending(e => e.PoNumber, StringComparer.OrdinalIgnoreCase)
+                    : query.OrderBy(e => e.VendorName, StringComparer.OrdinalIgnoreCase).ThenBy(e => e.PoNumber, StringComparer.OrdinalIgnoreCase),
+                "packingslip" => desc
+                    ? query.OrderByDescending(e => e.PackingSlipNumber, StringComparer.OrdinalIgnoreCase)
+                    : query.OrderBy(e => e.PackingSlipNumber, StringComparer.OrdinalIgnoreCase),
+                "item" => desc
+                    ? query.OrderByDescending(e => e.ItemDescription ?? string.Empty, StringComparer.OrdinalIgnoreCase).ThenByDescending(e => e.HeatNumber ?? string.Empty, StringComparer.OrdinalIgnoreCase)
+                    : query.OrderBy(e => e.ItemDescription ?? string.Empty, StringComparer.OrdinalIgnoreCase).ThenBy(e => e.HeatNumber ?? string.Empty, StringComparer.OrdinalIgnoreCase),
+                "ballincourt" => desc
+                    ? query.OrderByDescending(e => e.IsResolved ? "Resolved" : (e.BallInCourt ?? string.Empty), StringComparer.OrdinalIgnoreCase)
+                    : query.OrderBy(e => e.IsResolved ? "Resolved" : (e.BallInCourt ?? string.Empty), StringComparer.OrdinalIgnoreCase),
+                "qc" => desc
+                    ? query.OrderByDescending(e => e.IsQcChecked).ThenByDescending(e => e.CreatedAt)
+                    : query.OrderBy(e => e.IsQcChecked).ThenByDescending(e => e.CreatedAt),
+                "scm" => desc
+                    ? query.OrderByDescending(e => e.IsSubmittedToScm).ThenByDescending(e => e.ScmSubmittedAt)
+                    : query.OrderBy(e => e.IsSubmittedToScm).ThenBy(e => e.ScmSubmittedAt),
+                "errortype" => desc
+                    ? query.OrderByDescending(e => e.ErrorType, StringComparer.OrdinalIgnoreCase).ThenByDescending(e => e.CreatedAt)
+                    : query.OrderBy(e => e.ErrorType, StringComparer.OrdinalIgnoreCase).ThenByDescending(e => e.CreatedAt),
+                "status" => desc
+                    ? query.OrderByDescending(e => e.IsResolved ? 2 : (e.Status == "In Review" ? 1 : 0)).ThenByDescending(e => e.CreatedAt)
+                    : query.OrderBy(e => e.IsResolved ? 2 : (e.Status == "In Review" ? 1 : 0)).ThenByDescending(e => e.CreatedAt),
+                _ => query
+            };
+        }
+
         Errors = query.ToList();
     }
 
     private IActionResult RedirectWithFilters()
     {
-        return RedirectToPage(new { StatusFilter, BallInCourtFilter, QcFilter, ScmFilter, ErrorTypeFilter, YardFilter, SearchTerm });
+        return RedirectToPage(new { StatusFilter, BallInCourtFilter, QcFilter, ScmFilter, ErrorTypeFilter, YardFilter, SearchTerm, SortBy, SortDir });
     }
 
     public async Task<IActionResult> OnPostRouteErrorAsync(

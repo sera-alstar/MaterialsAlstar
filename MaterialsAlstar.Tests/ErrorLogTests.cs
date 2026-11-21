@@ -834,4 +834,188 @@ public class ErrorLogTests
         var releasedMat = await db.Materials.FindAsync(reopened.QuarantineMaterialItemId!.Value);
         Assert.Equal("Rec", releasedMat!.TransactionType); // Remains Rec so AvailableOnHand stays +2 (not -3)
     }
+
+    [Fact]
+    public async Task ClientJobScope_FiltersErrorsAndKpis_AtClientAndJobLevels()
+    {
+        var dbName = $"ClientJobScope_{Guid.NewGuid()}";
+        await using var db = CreateInMemoryDbContext(dbName);
+        var service = new ErrorLogService(db);
+
+        db.InspectionErrors.AddRange(
+            new InspectionError
+            {
+                JpKey = "251078C0101",
+                JobNumber = "251078C", // CNRL job 1
+                PoNumber = "0101",
+                VendorName = "Comco Pipe",
+                PackingSlipNumber = "PS-101",
+                ErrorType = "Failed Chem",
+                ErrorDescription = "CNRL 251078C error",
+                YardName = "Shep North",
+                BallInCourt = "Materials / QA Admin",
+                Status = "Open",
+                IsResolved = false
+            },
+            new InspectionError
+            {
+                JpKey = "251082C0202",
+                JobNumber = "251082", // CNRL job 2 (without trailing 'C' to verify NormalizeJobBase)
+                PoNumber = "0202",
+                VendorName = "Westlund",
+                PackingSlipNumber = "PS-202",
+                ErrorType = "Damaged Goods",
+                ErrorDescription = "CNRL 251082 error",
+                YardName = "Shep North",
+                BallInCourt = "Project Manager",
+                Status = "Open",
+                IsResolved = false
+            },
+            new InspectionError
+            {
+                JpKey = "261073C0303",
+                JobNumber = "261073C", // Cenovus job
+                PoNumber = "0303",
+                VendorName = "MRC Global",
+                PackingSlipNumber = "PS-303",
+                ErrorType = "Missing MTR / Paperwork",
+                ErrorDescription = "Cenovus 261073C error",
+                YardName = "Shep North",
+                BallInCourt = "Vendor",
+                Status = "Resolved",
+                IsResolved = true
+            }
+        );
+        await db.SaveChangesAsync();
+
+        // 1. All Clients / All Jobs -> all 3 errors visible
+        var globalPage = new ErrorLogModel(db, service, new UserPersonaService("dev-admin", true, activeClient: null, activeJob: null));
+        await globalPage.OnGetAsync();
+        Assert.Equal(3, globalPage.TotalErrorsCount);
+        Assert.Equal(3, globalPage.Errors.Count);
+
+        // 2. Client-level filter: CNRL (all CNRL jobs) -> 2 errors (251078C + 251082), KPIs scoped to 2
+        var cnrlClientPage = new ErrorLogModel(db, service, new UserPersonaService("dev-admin", true, activeClient: "CNRL", activeJob: null));
+        await cnrlClientPage.OnGetAsync();
+        Assert.Equal("CNRL", cnrlClientPage.ActiveClient);
+        Assert.Null(cnrlClientPage.ActiveJob);
+        Assert.Equal(2, cnrlClientPage.TotalErrorsCount);
+        Assert.Equal(2, cnrlClientPage.OpenErrorsCount);
+        Assert.Equal(0, cnrlClientPage.ResolvedErrorsCount);
+        Assert.Equal(1, cnrlClientPage.BicQaCount);
+        Assert.Equal(1, cnrlClientPage.BicPmCount);
+        Assert.Equal(2, cnrlClientPage.Errors.Count);
+        Assert.All(cnrlClientPage.Errors, e => Assert.NotEqual("261073C0303", e.JpKey));
+
+        // 3. Job-level filter: CNRL -> 251078C -> only 1 error
+        var cnrlJobPage = new ErrorLogModel(db, service, new UserPersonaService("dev-admin", true, activeClient: "CNRL", activeJob: "251078C"));
+        await cnrlJobPage.OnGetAsync();
+        Assert.Equal("CNRL", cnrlJobPage.ActiveClient);
+        Assert.Equal("251078C", cnrlJobPage.ActiveJob);
+        Assert.Equal(1, cnrlJobPage.TotalErrorsCount);
+        Assert.Single(cnrlJobPage.Errors);
+        Assert.Equal("251078C0101", cnrlJobPage.Errors[0].JpKey);
+
+        // 4. Client-level filter: Cenovus -> only 261073C0303
+        var cenovusPage = new ErrorLogModel(db, service, new UserPersonaService("dev-admin", true, activeClient: "Cenovus", activeJob: null));
+        await cenovusPage.OnGetAsync();
+        Assert.Equal(1, cenovusPage.TotalErrorsCount);
+        Assert.Equal(1, cenovusPage.ResolvedErrorsCount);
+        Assert.Single(cenovusPage.Errors);
+        Assert.Equal("261073C0303", cenovusPage.Errors[0].JpKey);
+    }
+
+    [Fact]
+    public async Task ColumnHeaderSorting_TogglesAscAndDescAcrossColumns()
+    {
+        var dbName = $"ColumnSort_{Guid.NewGuid()}";
+        await using var db = CreateInMemoryDbContext(dbName);
+        var service = new ErrorLogService(db);
+
+        db.InspectionErrors.AddRange(
+            new InspectionError
+            {
+                JpKey = "251078C0300",
+                JobNumber = "251078C",
+                PoNumber = "0300",
+                VendorName = "Zeta Valves",
+                PackingSlipNumber = "PS-B",
+                ItemDescription = "Gate Valve",
+                ErrorType = "Spec / Quality Issue",
+                ErrorDescription = "Err C",
+                BallInCourt = "Vendor",
+                Status = "Open",
+                IsResolved = false,
+                IsQcChecked = false,
+                CreatedAt = new DateTime(2026, 10, 1)
+            },
+            new InspectionError
+            {
+                JpKey = "251078C0100",
+                JobNumber = "251078C",
+                PoNumber = "0100",
+                VendorName = "Alpha Pipe",
+                PackingSlipNumber = "PS-A",
+                ItemDescription = "Elbow 90",
+                ErrorType = "Damaged Goods",
+                ErrorDescription = "Err A",
+                BallInCourt = "Client",
+                Status = "Resolved",
+                IsResolved = true,
+                IsQcChecked = true,
+                CreatedAt = new DateTime(2026, 10, 3)
+            },
+            new InspectionError
+            {
+                JpKey = "251078C0200",
+                JobNumber = "251078C",
+                PoNumber = "0200",
+                VendorName = "Midwest Supply",
+                PackingSlipNumber = "PS-C",
+                ItemDescription = "Bolts",
+                ErrorType = "Failed Chem",
+                ErrorDescription = "Err B",
+                BallInCourt = "Materials / QA Admin",
+                Status = "In Review",
+                IsResolved = false,
+                IsQcChecked = true,
+                CreatedAt = new DateTime(2026, 10, 2)
+            }
+        );
+        await db.SaveChangesAsync();
+
+        // 1. Sort by JpKey ASC
+        var jpkeyAsc = new ErrorLogModel(db, service, new UserPersonaService("dev-admin")) { SortBy = "jpkey", SortDir = "asc" };
+        await jpkeyAsc.OnGetAsync();
+        Assert.Equal(new[] { "251078C0100", "251078C0200", "251078C0300" }, jpkeyAsc.Errors.Select(e => e.JpKey).ToArray());
+        Assert.Equal("desc", jpkeyAsc.NextSortDir("jpkey"));
+        Assert.Equal("▲", jpkeyAsc.SortIndicator("jpkey"));
+        Assert.Equal("asc", jpkeyAsc.NextSortDir("vendor"));
+        Assert.Equal("", jpkeyAsc.SortIndicator("vendor"));
+
+        // 2. Sort by JpKey DESC
+        var jpkeyDesc = new ErrorLogModel(db, service, new UserPersonaService("dev-admin")) { SortBy = "jpkey", SortDir = "desc" };
+        await jpkeyDesc.OnGetAsync();
+        Assert.Equal(new[] { "251078C0300", "251078C0200", "251078C0100" }, jpkeyDesc.Errors.Select(e => e.JpKey).ToArray());
+        Assert.Equal("asc", jpkeyDesc.NextSortDir("jpkey"));
+        Assert.Equal("▼", jpkeyDesc.SortIndicator("jpkey"));
+
+        // 3. Sort by Vendor ASC & DESC
+        var vendorAsc = new ErrorLogModel(db, service, new UserPersonaService("dev-admin")) { SortBy = "vendor", SortDir = "asc" };
+        await vendorAsc.OnGetAsync();
+        Assert.Equal(new[] { "Alpha Pipe", "Midwest Supply", "Zeta Valves" }, vendorAsc.Errors.Select(e => e.VendorName).ToArray());
+
+        var vendorDesc = new ErrorLogModel(db, service, new UserPersonaService("dev-admin")) { SortBy = "vendor", SortDir = "desc" };
+        await vendorDesc.OnGetAsync();
+        Assert.Equal(new[] { "Zeta Valves", "Midwest Supply", "Alpha Pipe" }, vendorDesc.Errors.Select(e => e.VendorName).ToArray());
+
+        // 4. Sort by Status ASC (Open -> In Review -> Resolved) & DESC (Resolved -> In Review -> Open)
+        var statusAsc = new ErrorLogModel(db, service, new UserPersonaService("dev-admin")) { SortBy = "status", SortDir = "asc" };
+        await statusAsc.OnGetAsync();
+        Assert.Equal(new[] { "Open", "In Review", "Resolved" }, statusAsc.Errors.Select(e => e.Status).ToArray());
+
+        var statusDesc = new ErrorLogModel(db, service, new UserPersonaService("dev-admin")) { SortBy = "status", SortDir = "desc" };
+        await statusDesc.OnGetAsync();
+        Assert.Equal(new[] { "Resolved", "In Review", "Open" }, statusDesc.Errors.Select(e => e.Status).ToArray());
+    }
 }
