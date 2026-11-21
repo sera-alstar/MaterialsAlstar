@@ -37,6 +37,31 @@ public class ShippingService
     }
 
     /// <summary>
+    /// Validates that an optional signature payload is strictly a base64-encoded PNG data URL.
+    /// Rejects HTML, SVG, script breakouts, or non-PNG URI schemes.
+    /// </summary>
+    public static bool IsValidPngDataUrl(string? dataUrl)
+    {
+        if (string.IsNullOrWhiteSpace(dataUrl)) return true;
+
+        var trimmed = dataUrl.Trim();
+        const string prefix = "data:image/png;base64,";
+        if (!trimmed.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        var base64Part = trimmed.Substring(prefix.Length);
+        if (string.IsNullOrWhiteSpace(base64Part))
+        {
+            return false;
+        }
+
+        var buffer = new byte[(base64Part.Length * 3 + 3) / 4];
+        return Convert.TryFromBase64String(base64Part, buffer, out _);
+    }
+
+    /// <summary>
     /// Normalizes raw priority input into distinct, ordered integer and range tokens (e.g. "1, 3, 5-8, 12").
     /// </summary>
     public static string NormalizePriorities(string? raw)
@@ -137,6 +162,16 @@ public class ShippingService
         return (distinctPallets.Count, distinctCrates.Count);
     }
 
+    public static string GetMaterialGroupKey(string? bomId, string? description)
+    {
+        var bom = (bomId ?? string.Empty).Trim();
+        if (!string.IsNullOrEmpty(bom) && !bom.Equals("N/A", StringComparison.OrdinalIgnoreCase))
+        {
+            return "BOM:" + bom.ToUpperInvariant();
+        }
+        return "DESC:" + (description ?? string.Empty).Trim().ToUpperInvariant();
+    }
+
     /// <summary>
     /// Calculates available on-hand shop inventory for Shiploose selection scoped to a yard:
     /// Net On Hand = SUM(Rec) + SUM(Transfer In) - SUM(Kitted // Issued) - SUM(Transfer Out) - SUM(Surplus) - SUM(Shipped) - SUM(Staged) - SUM(Outbound)
@@ -165,10 +200,7 @@ public class ShippingService
         var groups = filteredMaterials.GroupBy(m =>
         {
             var yard = string.IsNullOrWhiteSpace(m.YardName) ? "Shep North" : m.YardName.Trim();
-            var bom = (m.BomId ?? string.Empty).Trim();
-            var keyPart = (!string.IsNullOrEmpty(bom) && !bom.Equals("N/A", StringComparison.OrdinalIgnoreCase))
-                ? ("BOM:" + bom)
-                : ("DESC:" + (m.Description ?? string.Empty).Trim().ToUpperInvariant());
+            var keyPart = GetMaterialGroupKey(m.BomId, m.Description);
             return $"{yard.ToUpperInvariant()}|{keyPart}";
         });
 
@@ -237,6 +269,67 @@ public class ShippingService
             .OrderBy(r => r.YardName)
             .ThenByDescending(r => r.AvailableOnHand)
             .ToList();
+    }
+
+    /// <summary>
+    /// Validates requested line item quantities against AvailableOnHand at the specified OriginYard.
+    /// Excludes any existing Staged rows belonging to excludeStagedBolId (for updates/re-staging).
+    /// </summary>
+    public async Task<(bool IsValid, string? ErrorMessage)> ValidateStockForLineItemsAsync(
+        string? originYard,
+        IEnumerable<BolLineItem> lineItems,
+        int? excludeStagedBolId = null)
+    {
+        var itemsList = lineItems.Where(l => l.Quantity > 0).ToList();
+        if (itemsList.Count == 0)
+        {
+            return (true, null);
+        }
+
+        string effectiveYard = ResolveOriginYard(originYard);
+
+        var yardMaterials = await _context.Materials
+            .AsNoTracking()
+            .Where(m => !string.Equals(m.TransactionType, "Quarantine", StringComparison.OrdinalIgnoreCase))
+            .ToListAsync();
+
+        var availableByGroup = yardMaterials
+            .Where(m => string.Equals(
+                string.IsNullOrWhiteSpace(m.YardName) ? "Shep North" : m.YardName.Trim(),
+                effectiveYard,
+                StringComparison.OrdinalIgnoreCase))
+            .Where(m => !(excludeStagedBolId.HasValue &&
+                          m.LinkedBolId == excludeStagedBolId.Value &&
+                          string.Equals(m.TransactionType, "Staged", StringComparison.OrdinalIgnoreCase)))
+            .GroupBy(m => GetMaterialGroupKey(m.BomId, m.Description))
+            .ToDictionary(
+                g => g.Key,
+                g =>
+                {
+                    decimal pos = g.Where(m => PositiveStockTypes.Contains((m.TransactionType ?? "").Trim()))
+                                   .Sum(m => m.QuantityReceived);
+                    decimal neg = g.Where(m => NegativeStockTypes.Contains((m.TransactionType ?? "").Trim()))
+                                   .Sum(m => m.QuantityShipped > 0 ? m.QuantityShipped : m.QuantityReceived);
+                    return pos - neg;
+                });
+
+        var requestedByGroup = itemsList
+            .GroupBy(li => GetMaterialGroupKey(li.BomId, li.Description));
+
+        foreach (var reqGroup in requestedByGroup)
+        {
+            decimal requestedQty = reqGroup.Sum(x => x.Quantity);
+            decimal available = availableByGroup.TryGetValue(reqGroup.Key, out var qty) ? qty : 0m;
+
+            if (requestedQty > available)
+            {
+                var sample = reqGroup.First();
+                string label = !string.IsNullOrWhiteSpace(sample.BomId) ? sample.BomId : sample.Description;
+                return (false, $"Insufficient stock in {effectiveYard} for '{label}': requested {requestedQty}, available {Math.Max(0m, available)}.");
+            }
+        }
+
+        return (true, null);
     }
 
     /// <summary>
@@ -368,15 +461,26 @@ public class ShippingService
         return Task.FromResult(results);
     }
 
-    /// <summary>
-    /// Stages shop stock into a staging location (e.g. "Walkway") when an unsigned Draft or Ready for Driver BOL is created.
-    /// Does NOT create an ExpectedOrder at the destination yard until the driver signs.
-    /// </summary>
     public async Task<bool> StageBolInventoryAsync(BillOfLading bol, string stagingLocation = "Walkway")
+    {
+        var (success, _) = await TryStageBolInventoryAsync(bol, stagingLocation);
+        return success;
+    }
+
+    /// <summary>
+    /// Stages shop stock into a staging location (e.g. "Walkway") when a Ready for Driver BOL is staged.
+    /// Rejects over-staging against AvailableOnHand and NEVER creates an ExpectedOrder before driver signature.
+    /// </summary>
+    public async Task<(bool Success, string? ErrorMessage)> TryStageBolInventoryAsync(BillOfLading bol, string stagingLocation = "Walkway")
     {
         if (bol == null || bol.InventoryStaged || bol.InventoryDeducted)
         {
-            return false;
+            return (false, null);
+        }
+
+        if (string.Equals(bol.Status, "Draft", StringComparison.OrdinalIgnoreCase))
+        {
+            return (false, "Draft BOLs do not stage inventory until moved to Ready for Driver.");
         }
 
         bool alreadyHasLedgerRows = await _context.Materials.AnyAsync(m =>
@@ -387,16 +491,22 @@ public class ShippingService
         {
             bol.InventoryStaged = true;
             await _context.SaveChangesAsync();
-            return false;
+            return (false, null);
         }
 
         var lineItems = await ResolveLineItemsForBolAsync(bol);
         if (lineItems.Count == 0)
         {
-            return false;
+            return (false, null);
         }
 
         string effectiveOriginYard = ResolveOriginYard(bol.OriginYard);
+        var (isValid, errorMsg) = await ValidateStockForLineItemsAsync(effectiveOriginYard, lineItems, bol.Id);
+        if (!isValid)
+        {
+            return (false, errorMsg);
+        }
+
         string effectiveStagingLoc = string.IsNullOrWhiteSpace(stagingLocation) ? "Walkway" : stagingLocation.Trim();
 
         foreach (var item in lineItems)
@@ -424,7 +534,7 @@ public class ShippingService
         var allBols = await _context.BillsOfLading.Include(b => b.LineItems).ToListAsync();
         PersistBolsIfRelational(allBols);
 
-        return true;
+        return (true, null);
     }
 
     /// <summary>
@@ -583,7 +693,8 @@ public class ShippingService
     }
 
     /// <summary>
-    /// Processes digital driver signature, updates status to "Signed & Dispatched", and triggers closed-loop handoff/deduction.
+    /// Processes digital driver signature, validates PNG data URL, updates status to "Signed & Dispatched",
+    /// and triggers closed-loop handoff/deduction.
     /// </summary>
     public async Task<bool> SignAndDispatchAsync(
         int bolId,
@@ -594,6 +705,11 @@ public class ShippingService
         string? signatureDataUrl,
         string? receiverName = null)
     {
+        if (!IsValidPngDataUrl(signatureDataUrl))
+        {
+            return false;
+        }
+
         var bol = await _context.BillsOfLading
             .Include(b => b.LineItems)
             .FirstOrDefaultAsync(b => b.Id == bolId);
@@ -604,7 +720,7 @@ public class ShippingService
         bol.CarrierName = string.IsNullOrWhiteSpace(carrierName) ? "Alstar Transport" : carrierName.Trim();
         bol.TruckNumber = string.IsNullOrWhiteSpace(truckNumber) ? "Direct" : truckNumber.Trim();
         bol.ShipperSignedBy = string.IsNullOrWhiteSpace(shipperSignedBy) ? bol.Kitter : shipperSignedBy.Trim();
-        bol.DriverSignatureDataUrl = signatureDataUrl;
+        bol.DriverSignatureDataUrl = string.IsNullOrWhiteSpace(signatureDataUrl) ? null : signatureDataUrl.Trim();
         bol.DriverSignedAt = DateTime.Now;
         if (!string.IsNullOrWhiteSpace(receiverName))
         {
@@ -622,13 +738,38 @@ public class ShippingService
         return true;
     }
 
-    /// <summary>
-    /// Syncs line items for a given Bill of Lading, recalculating PalletCount and CrateCount,
-    /// and updates Staged inventory rows if the BOL is not yet dispatched.
-    /// </summary>
-    public async Task UpdateBolLineItemsAsync(BillOfLading bol, List<BolLineItem> lineItems, string stagingLocation = "Walkway")
+    public async Task<bool> UpdateBolLineItemsAsync(BillOfLading bol, List<BolLineItem> lineItems, string stagingLocation = "Walkway")
     {
-        if (bol == null) return;
+        var (success, _) = await TryUpdateBolLineItemsAsync(bol, lineItems, stagingLocation);
+        return success;
+    }
+
+    /// <summary>
+    /// Syncs line items for an unsigned Bill of Lading, validating stock availability, recalculating exact PalletCount/CrateCount,
+    /// and updating Staged rows only when Status == "Ready for Driver" (never staging Draft BOLs).
+    /// </summary>
+    public async Task<(bool Success, string? ErrorMessage)> TryUpdateBolLineItemsAsync(
+        BillOfLading bol,
+        List<BolLineItem> lineItems,
+        string stagingLocation = "Walkway")
+    {
+        if (bol == null) return (false, "BOL not found.");
+
+        if (bol.InventoryDeducted || string.Equals(bol.Status, "Signed & Dispatched", StringComparison.OrdinalIgnoreCase))
+        {
+            return (false, $"BOL {bol.BolNumber} is already Signed & Dispatched and line items are locked.");
+        }
+
+        bool isReadyForDriver = string.Equals(bol.Status, "Ready for Driver", StringComparison.OrdinalIgnoreCase);
+
+        if (isReadyForDriver && lineItems.Count > 0)
+        {
+            var (isValid, errorMsg) = await ValidateStockForLineItemsAsync(bol.OriginYard, lineItems, bol.Id);
+            if (!isValid)
+            {
+                return (false, errorMsg);
+            }
+        }
 
         var existing = await _context.BolLineItems
             .Where(l => l.BillOfLadingId == bol.Id || (l.BillOfLadingId == 0 && l.BolNumber == bol.BolNumber))
@@ -649,37 +790,45 @@ public class ShippingService
 
         bol.LineItems = lineItems;
 
+        // Exact package count calculation (returns 0, 0 when all items are removed)
         if (lineItems.Count > 0)
         {
             var (pallets, crates) = ComputePalletAndCrateCounts(lineItems.Select(l => l.KittedLocation));
-            bol.PalletCount = Math.Max(bol.PalletCount, pallets);
-            bol.CrateCount = Math.Max(bol.CrateCount, crates);
+            bol.PalletCount = pallets;
+            bol.CrateCount = crates;
         }
-
-        // If unsigned/not yet deducted, refresh Staged ledger rows cleanly
-        if (!bol.InventoryDeducted && !string.Equals(bol.Status, "Signed & Dispatched", StringComparison.OrdinalIgnoreCase))
+        else
         {
-            var oldStaged = await _context.Materials
-                .Where(m => m.LinkedBolId == bol.Id && m.TransactionType == "Staged")
-                .ToListAsync();
-            if (oldStaged.Count > 0)
-            {
-                _context.Materials.RemoveRange(oldStaged);
-            }
-            bol.InventoryStaged = false;
-            await _context.SaveChangesAsync();
-
-            if (lineItems.Count > 0)
-            {
-                await StageBolInventoryAsync(bol, stagingLocation);
-                return;
-            }
+            bol.PalletCount = 0;
+            bol.CrateCount = 0;
         }
 
+        // Remove stale Staged rows first
+        var oldStaged = await _context.Materials
+            .Where(m => m.LinkedBolId == bol.Id && m.TransactionType == "Staged")
+            .ToListAsync();
+        if (oldStaged.Count > 0)
+        {
+            _context.Materials.RemoveRange(oldStaged);
+        }
+        bol.InventoryStaged = false;
+
+        // Persist line items first so every BolLineItem receives its DB Id for SourceBolLineItemId
         await _context.SaveChangesAsync();
+
+        if (isReadyForDriver && lineItems.Count > 0)
+        {
+            var (stagedOk, stageErr) = await TryStageBolInventoryAsync(bol, stagingLocation);
+            if (!stagedOk && !string.IsNullOrWhiteSpace(stageErr))
+            {
+                return (false, stageErr);
+            }
+            return (true, null);
+        }
 
         var allBols = await _context.BillsOfLading.Include(b => b.LineItems).ToListAsync();
         PersistBolsIfRelational(allBols);
+        return (true, null);
     }
 
     private async Task<List<BolLineItem>> ResolveLineItemsForBolAsync(BillOfLading bol)
@@ -733,6 +882,7 @@ public class ShippingService
             TransactionType = transactionType,
             FormNumber = bol.BolNumber,
             LinkedBolId = bol.Id,
+            SourceBolLineItemId = item.Id > 0 ? item.Id : null,
             KittingType = bol.Type,
             ControlNumber = bol.ControlNumber,
             Priority = bol.Priorities,

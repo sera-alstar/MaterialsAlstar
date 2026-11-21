@@ -62,6 +62,14 @@ public class ShippingLogTests
         await using var db = CreateInMemoryDb(dbName);
         var service = new ShippingService(db);
 
+        db.Materials.AddRange(
+            new MaterialItem { JobNumber = "251078C", YardName = "Shep North", BomId = "FLG-101", Description = "2\" WN Flange CL150", QuantityReceived = 10, TransactionType = "Rec" },
+            new MaterialItem { JobNumber = "251078C", YardName = "Shep North", BomId = "GSK-201", Description = "2\" Spiral Wound Gasket", QuantityReceived = 10, TransactionType = "Rec" },
+            new MaterialItem { JobNumber = "251078C", YardName = "Shep North", BomId = "STD-301", Description = "5/8\" Studs x 3-1/2\"", QuantityReceived = 50, TransactionType = "Rec" },
+            new MaterialItem { JobNumber = "251078C", YardName = "Shep North", BomId = "VLV-401", Description = "2\" Ball Valve Class 150", QuantityReceived = 10, TransactionType = "Rec" },
+            new MaterialItem { JobNumber = "251078C", YardName = "Shep North", BomId = "VLV-402", Description = "2\" Check Valve Class 150", QuantityReceived = 10, TransactionType = "Rec" }
+        );
+
         var bol = new BillOfLading
         {
             BolNumber = "AO26.BOL101",
@@ -77,55 +85,16 @@ public class ShippingLogTests
 
         var lineItems = new List<BolLineItem>
         {
-            new BolLineItem
-            {
-                BillOfLadingId = bol.Id,
-                BolNumber = bol.BolNumber,
-                BomId = "FLG-101",
-                Description = "2\" WN Flange CL150",
-                Quantity = 4,
-                KittedLocation = "Pallet 1"
-            },
-            new BolLineItem
-            {
-                BillOfLadingId = bol.Id,
-                BolNumber = bol.BolNumber,
-                BomId = "GSK-201",
-                Description = "2\" Spiral Wound Gasket",
-                Quantity = 4,
-                KittedLocation = "Pallet 1" // Same Pallet 1
-            },
-            new BolLineItem
-            {
-                BillOfLadingId = bol.Id,
-                BolNumber = bol.BolNumber,
-                BomId = "STD-301",
-                Description = "5/8\" Studs x 3-1/2\"",
-                Quantity = 16,
-                KittedLocation = "Pallet 2" // Pallet 2
-            },
-            new BolLineItem
-            {
-                BillOfLadingId = bol.Id,
-                BolNumber = bol.BolNumber,
-                BomId = "VLV-401",
-                Description = "2\" Ball Valve Class 150",
-                Quantity = 2,
-                KittedLocation = "Crate 1" // Crate 1
-            },
-            new BolLineItem
-            {
-                BillOfLadingId = bol.Id,
-                BolNumber = bol.BolNumber,
-                BomId = "VLV-402",
-                Description = "2\" Check Valve Class 150",
-                Quantity = 1,
-                KittedLocation = "Crate 1" // Same Crate 1
-            }
+            new BolLineItem { BomId = "FLG-101", Description = "2\" WN Flange CL150", Quantity = 4, KittedLocation = "Pallet 1" },
+            new BolLineItem { BomId = "GSK-201", Description = "2\" Spiral Wound Gasket", Quantity = 4, KittedLocation = "Pallet 1" },
+            new BolLineItem { BomId = "STD-301", Description = "5/8\" Studs x 3-1/2\"", Quantity = 16, KittedLocation = "Pallet 2" },
+            new BolLineItem { BomId = "VLV-401", Description = "2\" Ball Valve Class 150", Quantity = 2, KittedLocation = "Crate 1" },
+            new BolLineItem { BomId = "VLV-402", Description = "2\" Check Valve Class 150", Quantity = 1, KittedLocation = "Crate 1" }
         };
 
-        await service.UpdateBolLineItemsAsync(bol, lineItems);
+        var updated = await service.UpdateBolLineItemsAsync(bol, lineItems);
 
+        Assert.True(updated);
         Assert.Equal(2, bol.PalletCount);
         Assert.Equal(1, bol.CrateCount);
         Assert.Equal(5, await db.BolLineItems.CountAsync(l => l.BillOfLadingId == bol.Id));
@@ -253,7 +222,7 @@ public class ShippingLogTests
 
         var updatedBol = await db.BillsOfLading.FindAsync(bol.Id);
         Assert.NotNull(updatedBol);
-        Assert.Equal("Signed & Dispatched", updatedBol.Status);
+        Assert.Equal("Signed & Dispatched", updatedBol!.Status);
         Assert.Equal("John Doe", updatedBol.DriverName);
         Assert.Equal("Alstar Transport", updatedBol.CarrierName);
         Assert.Equal("Unit 305", updatedBol.TruckNumber);
@@ -265,8 +234,9 @@ public class ShippingLogTests
 
         var deductionRow = await db.Materials.FirstOrDefaultAsync(m => m.LinkedBolId == bol.Id && m.TransactionType == "Shipped");
         Assert.NotNull(deductionRow);
-        Assert.Equal(2, deductionRow.QuantityReceived);
+        Assert.Equal(2, deductionRow!.QuantityReceived);
         Assert.Equal("FLG-101", deductionRow.BomId);
+        Assert.Equal(bol.LineItems[0].Id, deductionRow.SourceBolLineItemId);
     }
 
     [Fact]
@@ -289,7 +259,6 @@ public class ShippingLogTests
         );
         await db.SaveChangesAsync();
 
-        // Shep North sees its outgoing BOL (BOL201) + incoming transfer to Shep North (BOL202), never Fulton/Leduc (BOL203, BOL204)
         var shepNorthPage = new ShippingModel(db, new UserPersonaService("shep-north"));
         AttachHttpContext(shepNorthPage);
         await shepNorthPage.OnGetAsync();
@@ -301,26 +270,22 @@ public class ShippingLogTests
         Assert.DoesNotContain(shepNorthPage.BillsOfLading, b => b.BolNumber == "AO26.BOL204");
         Assert.Equal(1, shepNorthPage.IncomingTransferCount);
 
-        // Shep North available stock endpoint only returns Shep North items
         var snStockResult = await shepNorthPage.OnGetAvailableStockAsync(null, null) as JsonResult;
         var snStock = Assert.IsType<List<AvailableStockItem>>(snStockResult!.Value);
         Assert.Single(snStock);
         Assert.Equal("SN-PIPE", snStock[0].BomId);
 
-        // Fulton sees BOL203 only
         var fultonPage = new ShippingModel(db, new UserPersonaService("fulton"));
         AttachHttpContext(fultonPage);
         await fultonPage.OnGetAsync();
         Assert.Single(fultonPage.BillsOfLading);
         Assert.Equal("AO26.BOL203", fultonPage.BillsOfLading[0].BolNumber);
 
-        // Leduc sees incoming BOL203 + outgoing BOL204
         var leducPage = new ShippingModel(db, new UserPersonaService("leduc"));
         AttachHttpContext(leducPage);
         await leducPage.OnGetAsync();
         Assert.Equal(2, leducPage.BillsOfLading.Count);
 
-        // Dev Admin sees all 4 BOLs and can narrow via YardFilter
         var adminPage = new ShippingModel(db, new UserPersonaService("dev-admin"));
         AttachHttpContext(adminPage);
         await adminPage.OnGetAsync();
@@ -330,6 +295,353 @@ public class ShippingLogTests
         await adminPage.OnGetAsync();
         Assert.Single(adminPage.BillsOfLading);
         Assert.Equal("AO26.BOL203", adminPage.BillsOfLading[0].BolNumber);
+    }
+
+    [Fact]
+    public async Task CrossYardAuth_ShepSouthGetsForbid_WhenMutatingShepNorthIncomingBol()
+    {
+        var dbName = $"ShippingTest_CrossYardAuth_{Guid.NewGuid()}";
+        await using var db = CreateInMemoryDb(dbName);
+
+        var northToSouthBol = new BillOfLading
+        {
+            BolNumber = "AO26.BOL250",
+            JobNumber = "251078C",
+            OriginYard = "Shep North",
+            DestinationYard = "Shep South",
+            Priorities = "1",
+            Kitter = "Marcus",
+            Status = "Ready for Driver",
+            LineItems = new List<BolLineItem>
+            {
+                new BolLineItem { BomId = "ELB-100", Description = "4\" Elbow", Quantity = 2, KittedLocation = "Pallet 1" }
+            }
+        };
+        db.BillsOfLading.Add(northToSouthBol);
+        await db.SaveChangesAsync();
+
+        var shepSouthPage = new ShippingModel(db, new UserPersonaService("shep-south"));
+        AttachHttpContext(shepSouthPage);
+
+        // Read-only incoming visibility in OnGetAsync, CanModifyBol must be false
+        await shepSouthPage.OnGetAsync();
+        Assert.Single(shepSouthPage.BillsOfLading);
+        Assert.False(shepSouthPage.CanModifyBol(shepSouthPage.BillsOfLading[0]));
+
+        // All mutating & cross-yard stock endpoints return ForbidResult
+        var editRes = await shepSouthPage.OnPostEditBolAsync(northToSouthBol.Id, null, "251078C", null, null, 1, "1", "Shiploose", "Elena", 1, 0, "Tamper");
+        Assert.IsType<ForbidResult>(editRes);
+
+        var signRes = await shepSouthPage.OnPostSignAndDispatchAsync(northToSouthBol.Id, null, "Driver", "Carrier", "T1", "Elena", "data:image/png;base64,iVBORw0KGgo=");
+        Assert.IsType<ForbidResult>(signRes);
+
+        var deductRes = await shepSouthPage.OnPostDeductInventoryAsync(northToSouthBol.Id);
+        Assert.IsType<ForbidResult>(deductRes);
+
+        var saveItemsRes = await shepSouthPage.OnPostSaveLineItemsAsync(northToSouthBol.Id, "[]");
+        Assert.IsType<ForbidResult>(saveItemsRes);
+
+        var createWrongOriginRes = await shepSouthPage.OnPostCreateBolAsync("251078C", null, null, 1, "1", "Shiploose", "Elena", 0, 0, null, originYard: "Shep North");
+        Assert.IsType<ForbidResult>(createWrongOriginRes);
+
+        var stockWrongYardRes = await shepSouthPage.OnGetAvailableStockAsync(null, "Shep North");
+        Assert.IsType<ForbidResult>(stockWrongYardRes);
+
+        // Verify BOL was NOT modified or dispatched
+        var unchanged = await db.BillsOfLading.FindAsync(northToSouthBol.Id);
+        Assert.Equal("Ready for Driver", unchanged!.Status);
+        Assert.False(unchanged.InventoryDeducted);
+    }
+
+    [Fact]
+    public async Task DraftBol_DoesNotStageInventory_UntilTransitionedToReadyForDriver()
+    {
+        var dbName = $"ShippingTest_DraftVsReady_{Guid.NewGuid()}";
+        await using var db = CreateInMemoryDb(dbName);
+
+        db.Materials.Add(new MaterialItem
+        {
+            JobNumber = "251078C",
+            YardName = "Shep North",
+            BinLocation = "1A11",
+            BomId = "ELB-100",
+            Description = "4\" 90 Deg Elbow",
+            QuantityReceived = 10,
+            TransactionType = "Rec"
+        });
+        await db.SaveChangesAsync();
+
+        var shippingPage = new ShippingModel(db, new UserPersonaService("shep-north"));
+        AttachHttpContext(shippingPage);
+
+        var lineItemsJson = JsonSerializer.Serialize(new[]
+        {
+            new BolLineItem
+            {
+                BomId = "ELB-100",
+                Description = "4\" 90 Deg Elbow",
+                Quantity = 4,
+                Unit = "EA",
+                HeatNumber = "HT-991",
+                SourceLocation = "1A11",
+                KittedLocation = "Pallet 1"
+            }
+        });
+
+        // 1. Create as Draft -> must NOT stage stock
+        await shippingPage.OnPostCreateBolAsync(
+            jobNumber: "251078C",
+            shipFrom: null,
+            shipTo: null,
+            batchId: 201,
+            priorities: "101",
+            type: "Shiploose",
+            kitter: "Marcus Vance",
+            palletCount: 0,
+            crateCount: 0,
+            notes: "Draft BOL",
+            status: "Draft",
+            lineItemsJson: lineItemsJson,
+            originYard: "Shep North",
+            destinationYard: "Shep South",
+            controlNumber: "10101A",
+            stagingLocation: "Walkway");
+
+        var bol = await db.BillsOfLading.Include(b => b.LineItems).SingleAsync();
+        Assert.Equal("Draft", bol.Status);
+        Assert.False(bol.InventoryStaged);
+        Assert.False(bol.InventoryDeducted);
+        Assert.Equal(0, await db.Materials.CountAsync(m => m.LinkedBolId == bol.Id));
+
+        var service = new ShippingService(db);
+        var availableWhileDraft = await service.GetAvailableShiplooseStockAsync("ELB-100", "Shep North");
+        Assert.Equal(10, availableWhileDraft[0].AvailableOnHand);
+
+        // 2. Transition Draft -> Ready for Driver -> must stage stock with SourceBolLineItemId
+        await shippingPage.OnPostEditBolAsync(
+            id: bol.Id,
+            bolNumber: bol.BolNumber,
+            jobNumber: bol.JobNumber,
+            shipFrom: bol.ShipFrom,
+            shipTo: bol.ShipTo,
+            batchId: bol.BatchId,
+            priorities: bol.Priorities,
+            type: bol.Type,
+            kitter: bol.Kitter,
+            palletCount: bol.PalletCount,
+            crateCount: bol.CrateCount,
+            notes: "Ready now",
+            status: "Ready for Driver",
+            destinationYard: "Shep South",
+            stagingLocation: "Walkway");
+
+        var refreshed = await db.BillsOfLading.Include(b => b.LineItems).SingleAsync(b => b.Id == bol.Id);
+        Assert.Equal("Ready for Driver", refreshed.Status);
+        Assert.True(refreshed.InventoryStaged);
+        Assert.False(refreshed.InventoryDeducted);
+
+        var stagedRow = await db.Materials.SingleAsync(m => m.LinkedBolId == bol.Id);
+        Assert.Equal("Staged", stagedRow.TransactionType);
+        Assert.Equal(refreshed.LineItems[0].Id, stagedRow.SourceBolLineItemId);
+        Assert.Equal(0, await db.ExpectedOrders.CountAsync());
+    }
+
+    [Fact]
+    public async Task OverStaging_RejectsCreationAndUpdate_WhenRequestedExceedsAvailableOnHand()
+    {
+        var dbName = $"ShippingTest_OverStaging_{Guid.NewGuid()}";
+        await using var db = CreateInMemoryDb(dbName);
+        var service = new ShippingService(db);
+
+        db.Materials.Add(new MaterialItem
+        {
+            JobNumber = "251078C",
+            YardName = "Shep North",
+            BinLocation = "1A11",
+            BomId = "FLG-OVR",
+            Description = "6\" Flange",
+            QuantityReceived = 5,
+            TransactionType = "Rec"
+        });
+        await db.SaveChangesAsync();
+
+        var shippingPage = new ShippingModel(db, new UserPersonaService("shep-north"));
+        AttachHttpContext(shippingPage);
+
+        // 1. Try creating BOL requesting 8 EA when only 5 EA available -> rejected cleanly
+        var tooMuchJson = JsonSerializer.Serialize(new[]
+        {
+            new BolLineItem { BomId = "FLG-OVR", Description = "6\" Flange", Quantity = 8, KittedLocation = "Pallet 1" }
+        });
+
+        await shippingPage.OnPostCreateBolAsync(
+            jobNumber: "251078C", shipFrom: null, shipTo: "Cenovus", batchId: 1, priorities: "1",
+            type: "Shiploose", kitter: "Marcus", palletCount: 0, crateCount: 0, notes: null,
+            status: "Ready for Driver", lineItemsJson: tooMuchJson);
+
+        Assert.Equal(0, await db.BillsOfLading.CountAsync());
+        Assert.Contains("Insufficient stock", shippingPage.TempData["WarningMessage"]?.ToString());
+
+        // 2. Stage BOL A for 4 EA -> succeeds, leaving 1 EA available
+        var bolAJson = JsonSerializer.Serialize(new[]
+        {
+            new BolLineItem { BomId = "FLG-OVR", Description = "6\" Flange", Quantity = 4, KittedLocation = "Pallet 1" }
+        });
+        await shippingPage.OnPostCreateBolAsync(
+            jobNumber: "251078C", shipFrom: null, shipTo: "Cenovus", batchId: 1, priorities: "1",
+            type: "Shiploose", kitter: "Marcus", palletCount: 0, crateCount: 0, notes: null,
+            status: "Ready for Driver", lineItemsJson: bolAJson);
+
+        var bolA = await db.BillsOfLading.Include(b => b.LineItems).SingleAsync();
+        Assert.Single(await service.GetAvailableShiplooseStockAsync("FLG-OVR", "Shep North"));
+        Assert.Equal(1, (await service.GetAvailableShiplooseStockAsync("FLG-OVR", "Shep North"))[0].AvailableOnHand);
+
+        // 3. Multi-BOL double-staging: BOL B requests 2 EA when only 1 EA remains -> rejected cleanly
+        var bolBJson = JsonSerializer.Serialize(new[]
+        {
+            new BolLineItem { BomId = "FLG-OVR", Description = "6\" Flange", Quantity = 2, KittedLocation = "Pallet 1" }
+        });
+        await shippingPage.OnPostCreateBolAsync(
+            jobNumber: "251078C", shipFrom: null, shipTo: "Cenovus", batchId: 2, priorities: "2",
+            type: "Shiploose", kitter: "Marcus", palletCount: 0, crateCount: 0, notes: null,
+            status: "Ready for Driver", lineItemsJson: bolBJson);
+
+        Assert.Equal(1, await db.BillsOfLading.CountAsync());
+
+        // 4. Updating BOL A to 6 EA fails (> 5 total), while updating BOL A to 5 EA succeeds (excludes its own 4 staged)
+        var (failUpdate, failMsg) = await service.TryUpdateBolLineItemsAsync(bolA, new List<BolLineItem>
+        {
+            new BolLineItem { BomId = "FLG-OVR", Description = "6\" Flange", Quantity = 6, KittedLocation = "Pallet 1" }
+        });
+        Assert.False(failUpdate);
+        Assert.Contains("Insufficient stock", failMsg);
+
+        var (okUpdate, _) = await service.TryUpdateBolLineItemsAsync(bolA, new List<BolLineItem>
+        {
+            new BolLineItem { BomId = "FLG-OVR", Description = "6\" Flange", Quantity = 5, KittedLocation = "Pallet 1" }
+        });
+        Assert.True(okUpdate);
+        Assert.Empty(await service.GetAvailableShiplooseStockAsync("FLG-OVR", "Shep North")); // 0 available, never negative
+    }
+
+    [Fact]
+    public async Task PostDispatchLock_And_PackageCountMath_WorkCorrectly()
+    {
+        var dbName = $"ShippingTest_LockAndCounts_{Guid.NewGuid()}";
+        await using var db = CreateInMemoryDb(dbName);
+        var service = new ShippingService(db);
+
+        db.Materials.Add(new MaterialItem
+        {
+            JobNumber = "251078C",
+            YardName = "Shep North",
+            BinLocation = "1A11",
+            BomId = "BOLT-10",
+            Description = "Stud Bolt",
+            QuantityReceived = 20,
+            TransactionType = "Rec"
+        });
+
+        var bol = new BillOfLading
+        {
+            BolNumber = "AO26.BOL401",
+            JobNumber = "251078C",
+            OriginYard = "Shep North",
+            Priorities = "1",
+            Type = "Shiploose",
+            Kitter = "Marcus",
+            Status = "Ready for Driver"
+        };
+        db.BillsOfLading.Add(bol);
+        await db.SaveChangesAsync();
+
+        // Add 2 Pallets & 1 Crate -> (2, 1)
+        await service.UpdateBolLineItemsAsync(bol, new List<BolLineItem>
+        {
+            new BolLineItem { BomId = "BOLT-10", Description = "Stud Bolt", Quantity = 2, KittedLocation = "Pallet 1" },
+            new BolLineItem { BomId = "BOLT-10", Description = "Stud Bolt", Quantity = 2, KittedLocation = "Pallet 2" },
+            new BolLineItem { BomId = "BOLT-10", Description = "Stud Bolt", Quantity = 2, KittedLocation = "Crate 1" }
+        });
+        Assert.Equal(2, bol.PalletCount);
+        Assert.Equal(1, bol.CrateCount);
+
+        // Remove Pallet 2 and Crate 1 -> decrements to (1, 0)
+        await service.UpdateBolLineItemsAsync(bol, new List<BolLineItem>
+        {
+            new BolLineItem { BomId = "BOLT-10", Description = "Stud Bolt", Quantity = 2, KittedLocation = "Pallet 1" }
+        });
+        Assert.Equal(1, bol.PalletCount);
+        Assert.Equal(0, bol.CrateCount);
+
+        // Remove all items -> decrements to (0, 0)
+        await service.UpdateBolLineItemsAsync(bol, new List<BolLineItem>());
+        Assert.Equal(0, bol.PalletCount);
+        Assert.Equal(0, bol.CrateCount);
+
+        // Re-add 1 item and dispatch
+        await service.UpdateBolLineItemsAsync(bol, new List<BolLineItem>
+        {
+            new BolLineItem { BomId = "BOLT-10", Description = "Stud Bolt", Quantity = 3, KittedLocation = "Pallet 1" }
+        });
+
+        var shippingPage = new ShippingModel(db, new UserPersonaService("shep-north"));
+        AttachHttpContext(shippingPage);
+
+        await shippingPage.OnPostSignAndDispatchAsync(
+            bol.Id, bol.BolNumber, "John Driver", "Alstar Fleet", "TRK-1", "Marcus", "data:image/png;base64,iVBORw0KGgo=");
+
+        // Post-dispatch lock: SaveLineItems and EditBol changing yard/destination/status must be blocked
+        var saveAfterDispatch = await shippingPage.OnPostSaveLineItemsAsync(bol.Id, "[]");
+        Assert.IsType<BadRequestObjectResult>(saveAfterDispatch);
+
+        await shippingPage.OnPostEditBolAsync(
+            bol.Id, bol.BolNumber, bol.JobNumber, bol.ShipFrom, bol.ShipTo, bol.BatchId,
+            bol.Priorities, bol.Type, bol.Kitter, 5, 5, "Attempted unlock",
+            status: "Draft", destinationYard: "Fulton");
+
+        var lockedBol = await db.BillsOfLading.Include(b => b.LineItems).SingleAsync(b => b.Id == bol.Id);
+        Assert.Equal("Signed & Dispatched", lockedBol.Status);
+        Assert.Null(lockedBol.DestinationYard);
+        Assert.Single(lockedBol.LineItems);
+        Assert.Contains("locked", shippingPage.TempData["WarningMessage"]?.ToString());
+    }
+
+    [Fact]
+    public async Task SignatureDataUrlValidation_RejectsMaliciousNonPngXssPayloads()
+    {
+        var dbName = $"ShippingTest_XssSig_{Guid.NewGuid()}";
+        await using var db = CreateInMemoryDb(dbName);
+        var service = new ShippingService(db);
+
+        var bol = new BillOfLading
+        {
+            BolNumber = "AO26.BOL501",
+            JobNumber = "251078C",
+            OriginYard = "Shep North",
+            Priorities = "1",
+            Kitter = "Marcus",
+            Status = "Ready for Driver"
+        };
+        db.BillsOfLading.Add(bol);
+        await db.SaveChangesAsync();
+
+        var shippingPage = new ShippingModel(db, new UserPersonaService("shep-north"));
+        AttachHttpContext(shippingPage);
+
+        // Malicious payloads
+        Assert.False(ShippingService.IsValidPngDataUrl("data:text/html,<script>alert(1)</script>"));
+        Assert.False(ShippingService.IsValidPngDataUrl("data:image/svg+xml;base64,PHN2Zz4="));
+        Assert.False(ShippingService.IsValidPngDataUrl("data:image/png;base64,iVBOR\" onerror=\"alert(1)"));
+
+        bool svcRejected = await service.SignAndDispatchAsync(bol.Id, "Driver", "Carrier", "T1", "Marcus", "data:text/html,<script>alert(1)</script>");
+        Assert.False(svcRejected);
+
+        await shippingPage.OnPostSignAndDispatchAsync(bol.Id, bol.BolNumber, "Driver", "Carrier", "T1", "Marcus", "data:image/png;base64,bad\"onerror=alert(1)");
+        Assert.Contains("Invalid driver signature", shippingPage.TempData["WarningMessage"]?.ToString());
+
+        var unchanged = await db.BillsOfLading.FindAsync(bol.Id);
+        Assert.Equal("Ready for Driver", unchanged!.Status);
+        Assert.Null(unchanged.DriverSignatureDataUrl);
     }
 
     [Fact]
@@ -394,7 +706,6 @@ public class ShippingLogTests
         Assert.False(bol.InventoryDeducted);
         Assert.Equal(1, bol.PalletCount);
 
-        // Stock must be Staged in Walkway at Shep North, with PreviousBinLocation = 1A11
         var stagedRow = await db.Materials.SingleAsync(m => m.LinkedBolId == bol.Id);
         Assert.Equal("Staged", stagedRow.TransactionType);
         Assert.Equal("Staged for Shipping", stagedRow.Status);
@@ -403,15 +714,14 @@ public class ShippingLogTests
         Assert.Equal("Shep South", stagedRow.DestinationYard);
         Assert.Equal("Walkway", stagedRow.BinLocation);
         Assert.Equal("1A11", stagedRow.PreviousBinLocation);
+        Assert.Equal(bol.LineItems[0].Id, stagedRow.SourceBolLineItemId);
         Assert.Equal(4, stagedRow.QuantityReceived);
 
-        // Available stock at Shep North decreases from 10 to 6 because Staged is subtracted
         var service = new ShippingService(db);
         var snStock = await service.GetAvailableShiplooseStockAsync("ELB-100", "Shep North");
         Assert.Single(snStock);
         Assert.Equal(6, snStock[0].AvailableOnHand);
 
-        // CRITICAL: ExpectedOrder must NOT be created yet before driver signs
         Assert.Equal(0, await db.ExpectedOrders.CountAsync());
     }
 
@@ -421,6 +731,17 @@ public class ShippingLogTests
         var dbName = $"ShippingTest_DriverInterYard_{Guid.NewGuid()}";
         await using var db = CreateInMemoryDb(dbName);
         var service = new ShippingService(db);
+
+        db.Materials.Add(new MaterialItem
+        {
+            JobNumber = "251078C",
+            YardName = "Shep North",
+            BinLocation = "1A11",
+            BomId = "ELB-100",
+            Description = "4\" 90 Deg Elbow",
+            QuantityReceived = 10,
+            TransactionType = "Rec"
+        });
 
         var bol = new BillOfLading
         {
@@ -450,12 +771,10 @@ public class ShippingLogTests
         db.BillsOfLading.Add(bol);
         await db.SaveChangesAsync();
 
-        // Step 1: Stage inventory while unsigned
         bool staged = await service.StageBolInventoryAsync(bol, "Walkway");
         Assert.True(staged);
         Assert.Equal(0, await db.ExpectedOrders.CountAsync());
 
-        // Step 2: Driver signs the BOL
         string sigUrl = "data:image/png;base64,iVBORw0KGgo=";
         bool signed1 = await service.SignAndDispatchAsync(
             bol.Id,
@@ -467,13 +786,12 @@ public class ShippingLogTests
 
         Assert.True(signed1);
 
-        var refreshedBol = await db.BillsOfLading.FindAsync(bol.Id);
-        Assert.Equal("Signed & Dispatched", refreshedBol!.Status);
+        var refreshedBol = await db.BillsOfLading.Include(b => b.LineItems).SingleAsync(b => b.Id == bol.Id);
+        Assert.Equal("Signed & Dispatched", refreshedBol.Status);
         Assert.True(refreshedBol.InventoryStaged);
         Assert.True(refreshedBol.InventoryDeducted);
         Assert.NotNull(refreshedBol.DriverSignedAt);
 
-        // Staged row transitioned in-place to Outbound (IsOutboundCleared == false)
         var outboundRows = await db.Materials.Where(m => m.LinkedBolId == bol.Id).ToListAsync();
         Assert.Single(outboundRows);
         Assert.Equal("Outbound", outboundRows[0].TransactionType);
@@ -481,8 +799,8 @@ public class ShippingLogTests
         Assert.False(outboundRows[0].IsOutboundCleared);
         Assert.Equal("Shep North", outboundRows[0].OriginYard);
         Assert.Equal("Shep South", outboundRows[0].DestinationYard);
+        Assert.Equal(refreshedBol.LineItems[0].Id, outboundRows[0].SourceBolLineItemId);
 
-        // Exactly 1 ExpectedOrder created at DestinationYard = Shep South
         var orders = await db.ExpectedOrders.Where(o => o.SourceBolId == bol.Id).ToListAsync();
         Assert.Single(orders);
         Assert.Equal("Shep South", orders[0].DestinationYard);
@@ -492,7 +810,6 @@ public class ShippingLogTests
         Assert.Equal("Inter-Yard Transfer", orders[0].ShipmentNature);
         Assert.Equal(bol.BolNumber, orders[0].BolNumber);
 
-        // Step 3: Repeat SignAndDispatchAsync / DeductShopInventoryAsync -> strictly idempotent
         await service.SignAndDispatchAsync(bol.Id, "Mike Driver", "Alstar Fleet", "Unit 77", "Marcus Vance", sigUrl);
         await service.DeductShopInventoryAsync(refreshedBol);
 
@@ -553,16 +870,15 @@ public class ShippingLogTests
             controlNumber: "10105C",
             stagingLocation: "Walkway");
 
-        var bol = await db.BillsOfLading.SingleAsync();
+        var bol = await db.BillsOfLading.Include(b => b.LineItems).SingleAsync();
         Assert.False(bol.IsInterYardTransfer);
         Assert.Equal("Shep South", bol.OriginYard);
         Assert.Null(bol.DestinationYard);
 
-        // Staged first
         var stagedRow = await db.Materials.SingleAsync(m => m.LinkedBolId == bol.Id);
         Assert.Equal("Staged", stagedRow.TransactionType);
+        Assert.Equal(bol.LineItems[0].Id, stagedRow.SourceBolLineItemId);
 
-        // Driver signs external BOL
         await shippingPage.OnPostSignAndDispatchAsync(
             id: bol.Id,
             bolNumber: bol.BolNumber,
@@ -576,16 +892,14 @@ public class ShippingLogTests
         Assert.Equal("Signed & Dispatched", updatedBol!.Status);
         Assert.True(updatedBol.InventoryDeducted);
 
-        // Staged row transitioned in-place to permanent Shipped
         var shippedRows = await db.Materials.Where(m => m.LinkedBolId == bol.Id).ToListAsync();
         Assert.Single(shippedRows);
         Assert.Equal("Shipped", shippedRows[0].TransactionType);
         Assert.Equal("Shipped", shippedRows[0].Status);
+        Assert.Equal(bol.LineItems[0].Id, shippedRows[0].SourceBolLineItemId);
 
-        // NO ExpectedOrder created for external client shipments
         Assert.Equal(0, await db.ExpectedOrders.CountAsync());
 
-        // Remaining available stock at Shep South = 12 - 5 = 7
         var remaining = await service.GetAvailableShiplooseStockAsync("FLG-101", "Shep South");
         Assert.Single(remaining);
         Assert.Equal(7, remaining[0].AvailableOnHand);
