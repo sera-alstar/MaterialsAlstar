@@ -297,9 +297,9 @@ code,
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  padding: 4px 10px;
+  padding: clamp(3px, 0.35vw, 4px) clamp(7px, 0.7vw, 10px);
   border-radius: 999px;
-  font-size: 11.5px;
+  font-size: clamp(10.5px, 0.9vw, 11.5px);
   font-weight: 700;
   border: 1px solid transparent;
   white-space: nowrap;
@@ -316,25 +316,32 @@ code,
 [data-theme="control-room"] .alstar-yard-pill.yard-leduc { color: #fdba74; }
 [data-theme="control-room"] .alstar-yard-pill.yard-all { color: #fbbf24; }
 
-/* Sticky Top Context Bar */
+/* Sticky Top Context Bar (Fluid Responsive Wrapping) */
 .alstar-topbar {
   position: sticky;
   top: 0;
   z-index: 1010;
-  height: var(--topbar-height);
+  min-height: var(--topbar-height);
+  height: auto;
   background: var(--bg-topbar);
   border-bottom: 1px solid var(--border-subtle);
   display: flex;
   align-items: center;
-  padding: 0 16px;
+  padding: 6px 14px;
 }
 
 .alstar-topbar-inner {
   width: 100%;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 8px 10px;
+}
+
+.alstar-topbar-inner > div {
+  flex-wrap: wrap;
+  max-width: 100%;
 }
 
 .alstar-scope-cluster {
@@ -342,6 +349,8 @@ code,
   border: 1px solid var(--border-subtle);
   border-radius: 10px;
   padding: 3px 6px;
+  flex-wrap: nowrap;
+  max-width: 100%;
 }
 .alstar-scope-icon { color: var(--text-muted); font-size: 13px; padding: 0 4px; }
 .alstar-scope-sep { color: var(--text-muted); font-size: 10px; }
@@ -349,10 +358,11 @@ code,
   background-color: transparent !important;
   color: var(--text-primary) !important;
   border: none !important;
-  font-size: 12.5px;
+  font-size: clamp(11px, 1vw, 12.5px);
   font-weight: 700;
-  padding: 2px 24px 2px 6px !important;
+  padding: 2px 22px 2px 6px !important;
   width: auto !important;
+  max-width: 145px;
   box-shadow: none !important;
   cursor: pointer;
 }
@@ -672,7 +682,8 @@ code,
 th.sortable-header {
   cursor: pointer;
   user-select: none;
-  white-space: nowrap;
+  white-space: normal;
+  line-height: 1.2;
   transition: background-color 0.12s ease;
 }
 th.sortable-header:hover { background-color: rgba(245, 158, 11, 0.12) !important; }
@@ -701,10 +712,80 @@ th.sortable-header a {
 .hs-count-badge { font-size: 12px; font-weight: 700; color: var(--text-secondary); background: var(--bg-elevated); border: 1px solid var(--border-subtle); padding: 2px 10px; border-radius: 999px; }
 .hs-toolbar { background: var(--bg-surface); border-bottom: 1px solid var(--border-subtle); padding: 10px 20px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
 .hs-table-container { background: var(--bg-surface); border: 1px solid var(--border-subtle); border-radius: 10px; box-shadow: var(--hs-card-shadow); overflow: hidden; }
-.hs-table { width: 100%; margin-bottom: 0; border-collapse: separate; border-spacing: 0; }
-.hs-table thead th { background: var(--bg-thead); color: var(--text-muted); font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; padding: 10px 12px; border-bottom: 1px solid var(--border-subtle); white-space: nowrap; }
-.hs-table tbody td { padding: 10px 12px; vertical-align: middle; border-bottom: 1px solid var(--border-subtle); font-size: 13px; color: var(--text-primary); }
+.hs-table { width: 100%; margin-bottom: 0; border-collapse: separate; border-spacing: 0; table-layout: auto; }
+.hs-table thead th { background: var(--bg-thead); color: var(--text-muted); font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; padding: 8px 8px; border-bottom: 1px solid var(--border-subtle); white-space: normal; line-height: 1.25; }
+.hs-table tbody td { padding: 7px 8px; vertical-align: middle; border-bottom: 1px solid var(--border-subtle); font-size: 12.5px; color: var(--text-primary); overflow-wrap: anywhere; word-break: break-word; }
 .hs-table tbody tr:hover { background-color: var(--bg-row-hover); }
+
+/* Viewport-Fit Adaptive Tables (keep columns inside window width as much as possible) */
+.alstar-main .table-responsive {
+  overflow-x: auto;
+  max-width: 100%;
+}
+.alstar-main .table {
+  width: 100%;
+  margin-bottom: 0;
+}
+.alstar-main .table thead th {
+  white-space: normal !important;
+  line-height: 1.22;
+  font-size: 11px;
+  padding: 8px 7px;
+  vertical-align: middle;
+}
+.alstar-main .table tbody td {
+  padding: 7px 7px;
+  font-size: 12.5px;
+  vertical-align: middle;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  max-width: 240px;
+}
+.alstar-main .table .badge {
+  white-space: normal;
+  text-align: left;
+  line-height: 1.25;
+  font-size: 10.5px;
+}
+.alstar-main .table .btn-sm {
+  padding: 3px 7px;
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+
+@media (max-width: 1380px) {
+  .alstar-main .table thead th,
+  .hs-table thead th {
+    font-size: 10px;
+    padding: 6px 5px;
+  }
+  .alstar-main .table tbody td,
+  .hs-table tbody td {
+    font-size: 11.8px;
+    padding: 6px 5px;
+    max-width: 185px;
+  }
+  .alstar-metric-strip {
+    grid-template-columns: repeat(auto-fit, minmax(125px, 1fr));
+    gap: 8px;
+  }
+  .alstar-metric-card { padding: 8px 10px; }
+  .alstar-metric-value { font-size: 17px; }
+}
+
+@media (max-width: 1120px) {
+  .alstar-main .table thead th,
+  .hs-table thead th {
+    font-size: 9.5px;
+    padding: 5px 4px;
+  }
+  .alstar-main .table tbody td,
+  .hs-table tbody td {
+    font-size: 11.2px;
+    padding: 5px 4px;
+    max-width: 145px;
+  }
+}
 
 .hs-btn-primary { background-color: var(--accent-amber); border: 1px solid var(--accent-amber); color: #0f172a; font-weight: 700; font-size: 12.5px; padding: 6px 14px; border-radius: 8px; display: inline-flex; align-items: center; gap: 6px; text-decoration: none; }
 .hs-btn-primary:hover { background-color: var(--accent-amber-bright); color: #0f172a; }

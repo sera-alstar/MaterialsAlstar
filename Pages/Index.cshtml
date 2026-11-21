@@ -298,24 +298,29 @@
         </div>
     </div>
 
-    <!-- Interactive Dependency Inspector Panel -->
-    <div class="card shadow-sm" id="pipelineInspectorCard">
-        <div class="card-header d-flex flex-wrap justify-content-between align-items-center py-2 px-3" style="background: var(--bg-sidebar); color: #f8fafc;">
-            <div class="d-flex align-items-center gap-2">
-                <i class="bi bi-compass text-amber"></i>
-                <span class="fw-bold" id="inspectorTitle">Select or hover a pipeline node to inspect dependencies</span>
-                <span class="badge" id="inspectorScopeBadge"></span>
+    <!-- Interactive Dependency Inspector Panel (Sticky to Bottom of Viewport) -->
+    <div class="card shadow-lg pipeline-inspector-sticky" id="pipelineInspectorCard">
+        <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2 py-2 px-3" style="background: var(--bg-sidebar); color: #f8fafc;">
+            <div class="d-flex align-items-center gap-2 min-w-0">
+                <i class="bi bi-compass text-amber flex-shrink-0"></i>
+                <span class="fw-bold text-truncate" id="inspectorTitle">Select or hover a pipeline node to inspect dependencies</span>
+                <span class="badge flex-shrink-0" id="inspectorScopeBadge"></span>
             </div>
-            <a href="#" class="btn btn-sm btn-warning fw-bold d-none" id="inspectorOpenLink">Open Module &rarr;</a>
+            <div class="d-flex align-items-center gap-2 flex-shrink-0">
+                <a href="#" class="btn btn-sm btn-warning fw-bold d-none py-0 px-2" id="inspectorOpenLink">Open Module &rarr;</a>
+                <button type="button" class="btn btn-sm btn-outline-light py-0 px-2" id="inspectorToggleBtn" title="Minimize / Expand Inspector" aria-label="Minimize or expand inspector" onclick="var b=document.getElementById('inspectorBody'); var i=this.querySelector('i'); b.classList.toggle('d-none'); i.className = b.classList.contains('d-none') ? 'bi bi-chevron-up' : 'bi bi-chevron-down';">
+                    <i class="bi bi-chevron-down"></i>
+                </button>
+            </div>
         </div>
-        <div class="card-body p-3">
-            <p class="small text-muted mb-3" id="inspectorDesc">
+        <div class="card-body p-2 px-3 pipeline-inspector-body" id="inspectorBody">
+            <p class="small text-muted mb-2" id="inspectorDesc">
                 Click or hover any In-Scope module or Out-of-Scope external system above to view upstream inputs, downstream outputs, and shared relational keys.
             </p>
-            <div class="row g-3">
+            <div class="row g-2">
                 <div class="col-12 col-md-4">
                     <div class="p-2 inspector-box h-100">
-                        <div class="small fw-bold text-uppercase text-muted mb-2">
+                        <div class="small fw-bold text-uppercase text-muted mb-1">
                             <i class="bi bi-box-arrow-in-right text-info me-1"></i>Upstream Reliances (Inputs)
                         </div>
                         <ul class="list-unstyled small mb-0" id="inspectorUpstreamList"></ul>
@@ -323,7 +328,7 @@
                 </div>
                 <div class="col-12 col-md-4">
                     <div class="p-2 inspector-box h-100">
-                        <div class="small fw-bold text-uppercase text-muted mb-2">
+                        <div class="small fw-bold text-uppercase text-muted mb-1">
                             <i class="bi bi-box-arrow-right text-success me-1"></i>Downstream Consumers (Outputs)
                         </div>
                         <ul class="list-unstyled small mb-0" id="inspectorDownstreamList"></ul>
@@ -331,7 +336,7 @@
                 </div>
                 <div class="col-12 col-md-4">
                     <div class="p-2 inspector-box h-100">
-                        <div class="small fw-bold text-uppercase text-muted mb-2">
+                        <div class="small fw-bold text-uppercase text-muted mb-1">
                             <i class="bi bi-key-fill text-amber me-1"></i>Relational Keys &amp; Invariants
                         </div>
                         <div class="d-flex flex-wrap gap-1" id="inspectorKeysList"></div>
