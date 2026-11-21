@@ -2,6 +2,13 @@
 @model MaterialsAlstar.Pages.InventoryLogModel
 @{
     ViewData["Title"] = "Inventory Log";
+    string GetYardBadgeClass(string? yard) => (yard ?? "").Trim().ToLowerInvariant() switch
+    {
+        "shep south" => "yard-shep-south",
+        "fulton" => "yard-fulton",
+        "leduc" => "yard-leduc",
+        _ => "yard-shep-north"
+    };
 }
 
 <link rel="stylesheet" href="~/css/inventory-log.css" asp-append-version="true" />
@@ -16,17 +23,46 @@
                     <li class="breadcrumb-item active" aria-current="page">Inventory Log</li>
                 </ol>
             </nav>
-            <h1 class="h3 mb-0 text-dark fw-bold">
-                <i class="bi bi-boxes text-primary me-2"></i>Inventory Log &amp; Stock Ledger
-            </h1>
-            <p class="text-muted small mb-0">CNRL Job 251078 / 251078C — Kitting Aggregations, Physical Locations &amp; Outgoing BOL Dispatch</p>
+            <div class="d-flex flex-wrap align-items-center gap-2">
+                <h1 class="h3 mb-0 text-dark fw-bold">
+                    <i class="bi bi-boxes text-primary me-2"></i>Inventory Log &amp; Stock Ledger
+                </h1>
+                @if (Model.IsDevAdmin)
+                {
+                    <span class="badge bg-dark-subtle text-dark border">
+                        <i class="bi bi-shield-check me-1"></i>Dev Admin — @(Model.YardFilter == "all" ? "All 4 Yards" : Model.YardFilter)
+                    </span>
+                }
+                else
+                {
+                    <span class="yard-badge @GetYardBadgeClass(Model.CurrentPersona.AssignedYard)">
+                        <i class="bi bi-geo-alt-fill me-1"></i>@Model.CurrentPersona.AssignedYard Yard
+                    </span>
+                }
+            </div>
+            <p class="text-muted small mb-0">CNRL Job 251078 / 251078C — Yard-Isolated Bins, Kitting Exits, Outgoing Staging &amp; Inter-Yard Outbound Loop</p>
         </div>
-        <div class="d-flex gap-2 mt-2 mt-md-0">
+
+        <div class="d-flex flex-wrap align-items-center gap-2 mt-2 mt-md-0">
+            @if (Model.IsDevAdmin)
+            {
+                <form method="get" class="d-flex align-items-center gap-1">
+                    <input type="hidden" name="SelectedTab" value="@Model.SelectedTab" />
+                    <input type="hidden" name="SearchTerm" value="@Model.SearchTerm" />
+                    <select name="YardFilter" class="form-select form-select-sm" style="min-width: 150px;" onchange="this.form.submit()" aria-label="Filter by Yard">
+                        <option value="all" selected="@(Model.YardFilter == "all")">All Yards (4)</option>
+                        @foreach (var y in Model.YardOptions)
+                        {
+                            <option value="@y" selected="@(string.Equals(Model.YardFilter, y, StringComparison.OrdinalIgnoreCase))">@y</option>
+                        }
+                    </select>
+                </form>
+            }
             <a asp-page="/Shipping" class="btn btn-outline-secondary btn-sm">
                 <i class="bi bi-truck me-1"></i> Shipping Log (BOL)
             </a>
             <button type="button" class="btn btn-primary btn-sm" onclick="triggerMultiBolModal()">
-                <i class="bi bi-plus-circle me-1"></i> Create Outgoing BOL
+                <i class="bi bi-plus-circle me-1"></i> Stage Outgoing BOL
             </button>
         </div>
     </div>
@@ -48,79 +84,86 @@
     }
 
     <!-- KPI Metric Cards -->
-    <div class="row g-3 mb-4">
+    <div class="row g-2 mb-4">
         <div class="col-6 col-md-4 col-xl-2">
             <div class="inv-kpi-card shadow-sm border-start border-4 border-primary">
                 <div class="inv-kpi-title">Active BOM / Items</div>
                 <div class="inv-kpi-value text-primary">@Model.TotalActiveBomCount.ToString("N0")</div>
-                <div class="text-muted small">Rolled-Up Groups</div>
+                <div class="text-muted small">Yard-Isolated Groups</div>
             </div>
         </div>
         <div class="col-6 col-md-4 col-xl-2">
             <div class="inv-kpi-card shadow-sm border-start border-4 border-success">
                 <div class="inv-kpi-title">Available On Hand</div>
                 <div class="inv-kpi-value text-success">@Model.TotalAvailableOnHand.ToString("N0")</div>
-                <div class="text-muted small">Shop Stock (Net)</div>
+                <div class="text-muted small">Uncommitted Shop Stock</div>
+            </div>
+        </div>
+        <div class="col-6 col-md-4 col-xl-2">
+            <div class="inv-kpi-card shadow-sm border-start border-4 border-warning">
+                <div class="inv-kpi-title">Staged (Walkway)</div>
+                <div class="inv-kpi-value text-warning-emphasis">@Model.TotalStagedQty.ToString("N0")</div>
+                <div class="text-muted small">Awaiting Driver Sign</div>
             </div>
         </div>
         <div class="col-6 col-md-4 col-xl-2">
             <div class="inv-kpi-card shadow-sm border-start border-4 border-info">
-                <div class="inv-kpi-title">Total Received</div>
-                <div class="inv-kpi-value text-info">@Model.TotalReceivedQty.ToString("N0")</div>
-                <div class="text-muted small">Rec + Transfer In</div>
+                <div class="inv-kpi-title">Outbound In Transit</div>
+                <div class="inv-kpi-value text-info">@Model.TotalOutboundInTransitQty.ToString("N0")</div>
+                <div class="text-muted small">Inter-Yard Active (@Model.ActiveOutboundCount)</div>
             </div>
         </div>
         <div class="col-6 col-md-4 col-xl-2">
             <div class="inv-kpi-card shadow-sm border-start border-4 border-secondary">
                 <div class="inv-kpi-title">Issued &amp; Shipped</div>
                 <div class="inv-kpi-value text-secondary">@Model.TotalIssuedShippedQty.ToString("N0")</div>
-                <div class="text-muted small">Kitted, Out, BOLs</div>
+                <div class="text-muted small">Kitted, Out, Client BOL</div>
             </div>
         </div>
         <div class="col-6 col-md-4 col-xl-2">
-            <div class="inv-kpi-card shadow-sm border-start border-4 border-warning">
+            <div class="inv-kpi-card shadow-sm border-start border-4 border-danger">
                 <div class="inv-kpi-title">Quarantined</div>
-                <div class="inv-kpi-value text-warning">@Model.TotalQuarantinedQty.ToString("N0")</div>
-                <div class="text-muted small">Non-conforming items</div>
-            </div>
-        </div>
-        <div class="col-6 col-md-4 col-xl-2">
-            <div class="inv-kpi-card shadow-sm border-start border-4 border-dark">
-                <div class="inv-kpi-title">Total Ledger Rows</div>
-                <div class="inv-kpi-value text-dark">@Model.TotalLedgerTransactionsCount.ToString("N0")</div>
-                <div class="text-muted small">All Transaction Types</div>
+                <div class="inv-kpi-value text-danger">@Model.TotalQuarantinedQty.ToString("N0")</div>
+                <div class="text-muted small">Held in Yard Quarantine</div>
             </div>
         </div>
     </div>
 
-    <!-- Navigation Tabs -->
+    <!-- 3 Navigation Tabs -->
     <ul class="nav nav-tabs mb-3 fw-semibold" id="inventoryTabs" role="tablist">
         <li class="nav-item" role="presentation">
             <button class="nav-link @(Model.SelectedTab == "rollup" ? "active" : "")" id="tab-rollup-btn" data-bs-toggle="tab" data-bs-target="#tab-rollup" type="button" role="tab" onclick="setTabParam('rollup')">
-                <i class="bi bi-stack me-1"></i> Rolled-Up Net Quantity View (Kitting Tool)
+                <i class="bi bi-stack me-1"></i> Rolled-Up Net Quantity View
                 <span class="badge bg-primary-subtle text-primary ms-1">@Model.RolledUpItems.Count</span>
             </button>
         </li>
         <li class="nav-item" role="presentation">
             <button class="nav-link @(Model.SelectedTab == "ledger" ? "active" : "")" id="tab-ledger-btn" data-bs-toggle="tab" data-bs-target="#tab-ledger" type="button" role="tab" onclick="setTabParam('ledger')">
-                <i class="bi bi-journal-text me-1"></i> Itemized / Packing-Slip Ledger View
-                <span class="badge bg-secondary-subtle text-secondary ms-1">@Model.LedgerItems.Count</span>
+                <i class="bi bi-journal-text me-1"></i> Itemized / Kitting Ledger View
+                <span class="badge bg-secondary-subtle text-secondary ms-1">@Model.LedgerTotalMatchedCount</span>
+            </button>
+        </li>
+        <li class="nav-item" role="presentation">
+            <button class="nav-link @(Model.SelectedTab == "outbound" ? "active" : "")" id="tab-outbound-btn" data-bs-toggle="tab" data-bs-target="#tab-outbound" type="button" role="tab" onclick="setTabParam('outbound')">
+                <i class="bi bi-send-check me-1"></i> Outbound Inventory Log
+                <span class="badge @(Model.ActiveOutboundCount > 0 ? "bg-info text-dark" : "bg-secondary-subtle text-secondary") ms-1">@Model.ActiveOutboundCount Active</span>
             </button>
         </li>
     </ul>
 
     <div class="tab-content" id="inventoryTabsContent">
-        <!-- TAB 2: ROLLED-UP NET QUANTITY VIEW (KT) -->
+        <!-- TAB 1: ROLLED-UP NET QUANTITY VIEW -->
         <div class="tab-pane fade @(Model.SelectedTab == "rollup" ? "show active" : "")" id="tab-rollup" role="tabpanel">
-            <!-- Filter Bar for Rolled-Up View -->
+            <!-- Filter Bar -->
             <div class="card border-0 shadow-sm mb-3">
                 <div class="card-body py-2 px-3 bg-light rounded">
                     <form method="get" class="row g-2 align-items-center">
                         <input type="hidden" name="SelectedTab" value="rollup" />
+                        <input type="hidden" name="YardFilter" value="@Model.YardFilter" />
                         <div class="col-12 col-md-3">
                             <div class="input-group input-group-sm">
                                 <span class="input-group-text"><i class="bi bi-search"></i></span>
-                                <input type="text" name="SearchTerm" class="form-control" placeholder="Search BOM ID, Desc, Heat..." value="@Model.SearchTerm" />
+                                <input type="text" name="SearchTerm" class="form-control" placeholder="Search BOM ID, Desc, Heat, Bin..." value="@Model.SearchTerm" />
                             </div>
                         </div>
                         <div class="col-6 col-md-2">
@@ -152,7 +195,7 @@
                         </div>
                         <div class="col-6 col-md-3 d-flex gap-2">
                             <button type="submit" class="btn btn-primary btn-sm"><i class="bi bi-funnel me-1"></i>Filter</button>
-                            <a asp-page="/InventoryLog" asp-route-SelectedTab="rollup" class="btn btn-outline-secondary btn-sm">Reset</a>
+                            <a asp-page="/InventoryLog" asp-route-SelectedTab="rollup" asp-route-YardFilter="@Model.YardFilter" class="btn btn-outline-secondary btn-sm">Reset</a>
                         </div>
                     </form>
                 </div>
@@ -167,21 +210,22 @@
                                 <th style="width: 40px;" class="text-center">
                                     <input type="checkbox" class="form-check-input" id="selectAllCheckbox" onchange="toggleSelectAll(this)" title="Select All Available" />
                                 </th>
+                                <th>Yard</th>
                                 <th>BOM ID</th>
                                 <th>Description / Category</th>
                                 <th class="text-end">Available On Hand</th>
                                 <th>Net Breakdown</th>
                                 <th>Active Heat #s</th>
                                 <th>Physical Bin Locations</th>
-                                <th class="text-end" style="width: 100px;">Action</th>
+                                <th class="text-end" style="width: 150px;">Actions</th>
                             </tr>
                         </thead>
                         <tbody>
                             @if (Model.RolledUpItems.Count == 0)
                             {
                                 <tr>
-                                    <td colspan="8" class="text-center py-4 text-muted">
-                                        <i class="bi bi-inbox fs-3 d-block mb-2"></i> No inventory items found matching your filters.
+                                    <td colspan="9" class="text-center py-4 text-muted">
+                                        <i class="bi bi-inbox fs-3 d-block mb-2"></i> No inventory items found matching your yard and filters.
                                     </td>
                                 </tr>
                             }
@@ -193,6 +237,7 @@
                                         <input type="checkbox"
                                                class="form-check-input item-select-checkbox"
                                                data-id="@item.PrimaryMaterialItemId"
+                                               data-yard="@item.YardName"
                                                data-bom="@item.BomId"
                                                data-desc="@item.Description"
                                                data-avail="@item.AvailableOnHand"
@@ -203,9 +248,12 @@
                                                disabled="@(!canShip)" />
                                     </td>
                                     <td>
+                                        <span class="yard-badge @GetYardBadgeClass(item.YardName)">@item.YardName</span>
+                                    </td>
+                                    <td>
                                         @if (item.BomId != "N/A")
                                         {
-                                            <span class="badge bg-primary-subtle text-primary font-monospace fw-bold fs-7">@item.BomId</span>
+                                            <span class="badge bg-primary-subtle text-primary font-monospace fw-bold">@item.BomId</span>
                                         }
                                         else
                                         {
@@ -244,6 +292,18 @@
                                             <span class="badge bg-light text-primary border" title="Total Issued &amp; Shipped">
                                                 <i class="bi bi-box-arrow-up me-1"></i>-@item.TotalIssuedShipped.ToString("N0")
                                             </span>
+                                            @if (item.StagedQty > 0)
+                                            {
+                                                <span class="badge badge-staged" title="Staged for Shipping (awaiting driver signature)">
+                                                    <i class="bi bi-hourglass-split me-1"></i>Staged: @item.StagedQty.ToString("N0")
+                                                </span>
+                                            }
+                                            @if (item.OutboundQty > 0)
+                                            {
+                                                <span class="badge badge-outbound" title="Outbound Inter-Yard Transfer">
+                                                    <i class="bi bi-truck me-1"></i>Out: @item.OutboundQty.ToString("N0")
+                                                </span>
+                                            }
                                             @if (item.QuarantinedQty > 0)
                                             {
                                                 <span class="badge bg-warning text-dark border border-warning-subtle" title="Quarantined Quantity">
@@ -301,14 +361,20 @@
                                             </div>
                                         }
                                     </td>
-                                    <td class="text-end">
+                                    <td class="text-end text-nowrap">
                                         @if (canShip)
                                         {
                                             <button type="button"
+                                                    class="btn btn-outline-dark btn-sm py-0 px-2 me-1"
+                                                    onclick="openKittingModal(@item.PrimaryMaterialItemId, '@item.YardName', '@item.BomId', '@item.Description.Replace("'", "\\'")', @item.AvailableOnHand, '@string.Join(", ", item.ActiveHeatNumbers).Replace("'", "\\'")')"
+                                                    title="Log Kitting Issue (Fab / Assm / Shiploose)">
+                                                <i class="bi bi-tools me-1"></i>Kit
+                                            </button>
+                                            <button type="button"
                                                     class="btn btn-outline-primary btn-sm py-0 px-2"
-                                                    onclick="shipSingleItem(@item.PrimaryMaterialItemId, '@item.BomId', '@item.Description.Replace("'", "\\'")', @item.AvailableOnHand, '@(item.ActiveLocations.FirstOrDefault() ?? "Pallet 1")')"
-                                                    title="Create BOL for this item">
-                                                <i class="bi bi-truck me-1"></i>Ship
+                                                    onclick="shipSingleItem(@item.PrimaryMaterialItemId, '@item.YardName', '@item.BomId', '@item.Description.Replace("'", "\\'")', @item.AvailableOnHand, '@(item.ActiveLocations.FirstOrDefault() ?? "Pallet 1")')"
+                                                    title="Stage BOL for this item">
+                                                <i class="bi bi-truck me-1"></i>Stage
                                             </button>
                                         }
                                         else
@@ -324,17 +390,17 @@
             </div>
         </div>
 
-        <!-- TAB 1: ITEMIZED LEDGER VIEW -->
+        <!-- TAB 2: ITEMIZED / PACKING-SLIP & KITTING LEDGER VIEW -->
         <div class="tab-pane fade @(Model.SelectedTab == "ledger" ? "show active" : "")" id="tab-ledger" role="tabpanel">
-            <!-- Filter Bar for Ledger View -->
             <div class="card border-0 shadow-sm mb-3">
                 <div class="card-body py-2 px-3 bg-light rounded">
                     <form method="get" class="row g-2 align-items-center">
                         <input type="hidden" name="SelectedTab" value="ledger" />
+                        <input type="hidden" name="YardFilter" value="@Model.YardFilter" />
                         <div class="col-12 col-md-3">
                             <div class="input-group input-group-sm">
                                 <span class="input-group-text"><i class="bi bi-search"></i></span>
-                                <input type="text" name="SearchTerm" class="form-control" placeholder="Search PO, Form, Desc, Heat..." value="@Model.SearchTerm" />
+                                <input type="text" name="SearchTerm" class="form-control" placeholder="PO, Form, Control #, Heat, Desc..." value="@Model.SearchTerm" />
                             </div>
                         </div>
                         <div class="col-6 col-md-2">
@@ -375,29 +441,28 @@
                         </div>
                         <div class="col-12 col-md-2 d-flex gap-2">
                             <button type="submit" class="btn btn-primary btn-sm"><i class="bi bi-funnel me-1"></i>Filter</button>
-                            <a asp-page="/InventoryLog" asp-route-SelectedTab="ledger" class="btn btn-outline-secondary btn-sm">Reset</a>
+                            <a asp-page="/InventoryLog" asp-route-SelectedTab="ledger" asp-route-YardFilter="@Model.YardFilter" class="btn btn-outline-secondary btn-sm">Reset</a>
                         </div>
                     </form>
                 </div>
             </div>
 
-            <!-- Ledger Table -->
             <div class="card border-0 shadow-sm">
                 <div class="table-responsive">
-                    <table class="table table-hover table-striped align-middle mb-0 font-monospace-cells small">
+                    <table class="table table-hover table-striped align-middle mb-0 small">
                         <thead class="table-light text-uppercase small text-muted">
                             <tr>
                                 <th>Date</th>
+                                <th>Yard</th>
                                 <th>Type</th>
+                                <th>Kitting / Control #</th>
                                 <th>Form / Slip #</th>
                                 <th>PO #</th>
                                 <th>BOM ID</th>
                                 <th>Description</th>
-                                <th>Category</th>
                                 <th class="text-end">Qty</th>
                                 <th>Heat #</th>
-                                <th>Tag #</th>
-                                <th>Location</th>
+                                <th>Bin Trail (Prev &rarr; Curr)</th>
                                 <th>Receiver / Kitter</th>
                                 <th>Links / Notes</th>
                             </tr>
@@ -406,7 +471,7 @@
                             @if (Model.LedgerItems.Count == 0)
                             {
                                 <tr>
-                                    <td colspan="13" class="text-center py-4 text-muted font-sans">
+                                    <td colspan="13" class="text-center py-4 text-muted">
                                         <i class="bi bi-inbox fs-3 d-block mb-2"></i> No ledger transactions found matching your filters.
                                     </td>
                                 </tr>
@@ -416,6 +481,8 @@
                                 string badgeClass = item.TransactionType.ToLowerInvariant() switch
                                 {
                                     "rec" => "badge-rec",
+                                    "staged" => "badge-staged",
+                                    "outbound" => "badge-outbound",
                                     "kitted // issued" => "badge-kitted",
                                     "quarantine" => "badge-quarantine",
                                     "surplus" => "badge-surplus",
@@ -427,31 +494,65 @@
 
                                 <tr>
                                     <td class="text-nowrap">@(item.ReceivedDate?.ToString("yyyy-MM-dd") ?? "-")</td>
+                                    <td><span class="yard-badge @GetYardBadgeClass(item.YardName)">@item.YardName</span></td>
+                                    <td><span class="badge @badgeClass">@item.TransactionType</span></td>
                                     <td>
-                                        <span class="badge @badgeClass">@item.TransactionType</span>
+                                        @if (!string.IsNullOrWhiteSpace(item.KittingType))
+                                        {
+                                            <span class="badge bg-primary-subtle text-primary border">@item.KittingType</span>
+                                        }
+                                        @if (!string.IsNullOrWhiteSpace(item.ControlNumber))
+                                        {
+                                            <span class="badge bg-dark text-white font-monospace ms-1">@item.ControlNumber</span>
+                                        }
+                                        @if (!string.IsNullOrWhiteSpace(item.Priority))
+                                        {
+                                            <span class="badge bg-light text-dark border ms-1">P:@item.Priority</span>
+                                        }
+                                        @if (string.IsNullOrWhiteSpace(item.KittingType) && string.IsNullOrWhiteSpace(item.ControlNumber) && string.IsNullOrWhiteSpace(item.Priority))
+                                        {
+                                            <span class="text-muted">-</span>
+                                        }
                                     </td>
                                     <td>@(string.IsNullOrWhiteSpace(item.FormNumber) ? "-" : item.FormNumber)</td>
                                     <td>@item.PoNumber</td>
                                     <td>
                                         @if (!string.IsNullOrWhiteSpace(item.BomId) && item.BomId != "N/A")
                                         {
-                                            <span class="badge bg-light text-primary border">@item.BomId</span>
+                                            <span class="badge bg-light text-primary border font-monospace">@item.BomId</span>
                                         }
                                         else
                                         {
                                             <span class="text-muted">-</span>
                                         }
                                     </td>
-                                    <td class="text-wrap" style="max-width: 250px;">@item.Description</td>
-                                    <td><span class="badge bg-light text-dark border">@item.Category</span></td>
+                                    <td class="text-wrap" style="max-width: 220px;">
+                                        <div>@item.Description</div>
+                                        <div class="text-muted" style="font-size: 0.72rem;">@item.Category</div>
+                                    </td>
                                     <td class="text-end fw-bold">@item.QuantityReceived.ToString("N0")</td>
-                                    <td class="text-truncate" style="max-width: 140px;" title="@item.HeatNumber">
+                                    <td class="text-truncate font-monospace" style="max-width: 130px;" title="@item.HeatNumber">
                                         @(string.IsNullOrWhiteSpace(item.HeatNumber) ? "-" : item.HeatNumber)
                                     </td>
-                                    <td>@(string.IsNullOrWhiteSpace(item.SerialNumber) ? "-" : item.SerialNumber)</td>
-                                    <td><span class="loc-pill">@item.BinLocation</span></td>
+                                    <td class="text-nowrap">
+                                        @if (!string.IsNullOrWhiteSpace(item.PreviousBinLocation))
+                                        {
+                                            <span class="text-muted">@item.PreviousBinLocation</span>
+                                            <i class="bi bi-arrow-right mx-1 text-primary"></i>
+                                        }
+                                        <span class="loc-pill mb-0">@item.BinLocation</span>
+                                    </td>
                                     <td>@item.ReceivedBy</td>
-                                    <td>
+                                    <td class="text-nowrap">
+                                        @if (string.Equals(item.TransactionType, "Rec", StringComparison.OrdinalIgnoreCase))
+                                        {
+                                            <button type="button"
+                                                    class="btn btn-outline-dark btn-sm py-0 px-1 me-1"
+                                                    onclick="openKittingModal(@item.Id, '@item.YardName', '@item.BomId', '@item.Description.Replace("'", "\\'")', @item.QuantityReceived, '@item.HeatNumber.Replace("'", "\\'").Replace("\n", ", ")')"
+                                                    title="Log Kitting Issue">
+                                                <i class="bi bi-tools"></i>
+                                            </button>
+                                        }
                                         @if (item.LinkedBolId.HasValue)
                                         {
                                             <a asp-page="/Shipping" class="badge bg-dark text-white text-decoration-none">
@@ -476,6 +577,106 @@
                 </div>
             </div>
         </div>
+
+        <!-- TAB 3: OUTBOUND INVENTORY LOG -->
+        <div class="tab-pane fade @(Model.SelectedTab == "outbound" ? "show active" : "")" id="tab-outbound" role="tabpanel">
+            <div class="card border-0 shadow-sm mb-3">
+                <div class="card-body py-2 px-3 bg-light rounded d-flex flex-wrap justify-content-between align-items-center gap-2">
+                    <div class="btn-group btn-group-sm" role="group">
+                        <a asp-page="/InventoryLog" asp-route-SelectedTab="outbound" asp-route-OutboundStatusFilter="all" asp-route-YardFilter="@Model.YardFilter"
+                           class="btn @(Model.OutboundStatusFilter == "all" ? "btn-dark" : "btn-outline-secondary")">
+                            All Outbound (@(Model.ActiveOutboundCount + Model.ClearedOutboundCount))
+                        </a>
+                        <a asp-page="/InventoryLog" asp-route-SelectedTab="outbound" asp-route-OutboundStatusFilter="active" asp-route-YardFilter="@Model.YardFilter"
+                           class="btn @(Model.OutboundStatusFilter == "active" ? "btn-info" : "btn-outline-secondary")">
+                            In Transit (@Model.ActiveOutboundCount)
+                        </a>
+                        <a asp-page="/InventoryLog" asp-route-SelectedTab="outbound" asp-route-OutboundStatusFilter="cleared" asp-route-YardFilter="@Model.YardFilter"
+                           class="btn @(Model.OutboundStatusFilter == "cleared" ? "btn-success" : "btn-outline-secondary")">
+                            Delivered / Cleared (@Model.ClearedOutboundCount)
+                        </a>
+                    </div>
+                    <form method="get" class="d-flex gap-2">
+                        <input type="hidden" name="SelectedTab" value="outbound" />
+                        <input type="hidden" name="OutboundStatusFilter" value="@Model.OutboundStatusFilter" />
+                        <input type="hidden" name="YardFilter" value="@Model.YardFilter" />
+                        <input type="text" name="SearchTerm" class="form-control form-control-sm" placeholder="Search BOL, Yard, BOM, Heat..." value="@Model.SearchTerm" />
+                        <button type="submit" class="btn btn-primary btn-sm">Filter</button>
+                    </form>
+                </div>
+            </div>
+
+            <div class="card border-0 shadow-sm">
+                <div class="table-responsive">
+                    <table class="table table-hover align-middle mb-0 small">
+                        <thead class="table-light text-uppercase small text-muted">
+                            <tr>
+                                <th>Status</th>
+                                <th>Origin &rarr; Destination</th>
+                                <th>BOL #</th>
+                                <th>BOM ID</th>
+                                <th>Description</th>
+                                <th>Bin Audit Trail</th>
+                                <th>Heat #</th>
+                                <th class="text-end">Qty</th>
+                                <th>Date Dispatched</th>
+                                <th>Notes</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @if (Model.OutboundItems.Count == 0)
+                            {
+                                <tr>
+                                    <td colspan="10" class="text-center py-4 text-muted">
+                                        <i class="bi bi-truck fs-3 d-block mb-2"></i> No inter-yard outbound transfers visible for this yard.
+                                    </td>
+                                </tr>
+                            }
+                            @foreach (var ob in Model.OutboundItems)
+                            {
+                                <tr>
+                                    <td>
+                                        @if (ob.IsOutboundCleared)
+                                        {
+                                            <span class="badge bg-success-subtle text-success border border-success-subtle">
+                                                <i class="bi bi-check2-circle me-1"></i>Delivered
+                                            </span>
+                                        }
+                                        else
+                                        {
+                                            <span class="badge badge-outbound">
+                                                <i class="bi bi-truck me-1"></i>In Transit
+                                            </span>
+                                        }
+                                    </td>
+                                    <td class="text-nowrap">
+                                        <span class="yard-badge @GetYardBadgeClass(ob.OriginYard ?? ob.YardName)">@(ob.OriginYard ?? ob.YardName)</span>
+                                        <i class="bi bi-arrow-right mx-1 text-muted"></i>
+                                        <span class="yard-badge @GetYardBadgeClass(ob.DestinationYard)">@(ob.DestinationYard ?? "External")</span>
+                                    </td>
+                                    <td>
+                                        <a asp-page="/Shipping" class="badge bg-dark text-white text-decoration-none font-monospace">
+                                            @(string.IsNullOrWhiteSpace(ob.FormNumber) ? ob.PoNumber : ob.FormNumber)
+                                        </a>
+                                    </td>
+                                    <td><span class="badge bg-light text-primary border font-monospace">@ob.BomId</span></td>
+                                    <td>@ob.Description</td>
+                                    <td class="text-nowrap">
+                                        <span class="text-muted">@(string.IsNullOrWhiteSpace(ob.PreviousBinLocation) ? "-" : ob.PreviousBinLocation)</span>
+                                        <i class="bi bi-arrow-right mx-1 text-primary"></i>
+                                        <span class="loc-pill mb-0">@ob.BinLocation</span>
+                                    </td>
+                                    <td class="font-monospace">@(string.IsNullOrWhiteSpace(ob.HeatNumber) ? "-" : ob.HeatNumber)</td>
+                                    <td class="text-end fw-bold">@ob.QuantityReceived.ToString("N0") @ob.Unit</td>
+                                    <td class="text-nowrap">@(ob.ReceivedDate?.ToString("yyyy-MM-dd HH:mm") ?? "-")</td>
+                                    <td class="text-muted">@ob.Notes</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
     </div>
 </div>
 
@@ -483,11 +684,11 @@
 <div id="floatingBolBar" class="floating-bol-bar">
     <div>
         <span id="selectedCountBadge" class="badge bg-light text-dark fw-bold me-2">0</span>
-        <span class="small">items selected for outgoing dispatch</span>
+        <span class="small">items selected to stage for Outgoing BOL</span>
     </div>
     <div class="d-flex align-items-center gap-2">
         <button type="button" class="btn btn-warning btn-sm fw-bold px-3" onclick="openMultiBolModal()">
-            <i class="bi bi-truck me-1"></i> Create Outgoing BOL
+            <i class="bi bi-truck me-1"></i> Stage Outgoing BOL
         </button>
         <button type="button" class="btn btn-outline-light btn-sm" onclick="clearSelections()">
             Clear
@@ -495,7 +696,7 @@
     </div>
 </div>
 
-<!-- Modal: Create Outgoing BOL from Selected Items -->
+<!-- Modal 1: Stage Outgoing BOL from Selected Items -->
 <div class="modal fade" id="createBolModal" tabindex="-1" aria-labelledby="createBolModalLabel" aria-hidden="true">
     <div class="modal-dialog modal-xl modal-dialog-scrollable">
         <div class="modal-content">
@@ -503,74 +704,154 @@
                 <input type="hidden" name="SelectedItemsJson" id="selectedItemsJsonInput" />
                 <div class="modal-header bg-dark text-white">
                     <h5 class="modal-title" id="createBolModalLabel">
-                        <i class="bi bi-truck me-2 text-warning"></i>Create Outgoing Bill of Lading (BOL)
+                        <i class="bi bi-truck me-2 text-warning"></i>Stage Outgoing Bill of Lading (BOL)
                     </h5>
                     <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
                 </div>
                 <div class="modal-body">
                     <div class="row g-3 mb-3 bg-light p-3 rounded border">
-                        <div class="col-md-3">
+                        <div class="col-md-2">
                             <label class="form-label small fw-bold">Job Number</label>
                             <input type="text" name="JobNumber" class="form-control form-control-sm" value="251078C" required />
                         </div>
                         <div class="col-md-3">
-                            <label class="form-label small fw-bold">Ship To Destination</label>
-                            <input type="text" name="ShipTo" class="form-control form-control-sm" value="Cenovus" required />
-                        </div>
-                        <div class="col-md-3">
-                            <label class="form-label small fw-bold">Kitter / Shipper</label>
-                            <select name="Kitter" class="form-select form-select-sm">
-                                <option value="Kris" selected>Kris</option>
-                                <option value="Brandon">Brandon</option>
-                                <option value="Aaron Victoria">Aaron Victoria</option>
+                            <label class="form-label small fw-bold">Transfer Destination Yard</label>
+                            <select name="DestinationYard" id="destinationYardSelect" class="form-select form-select-sm" onchange="onDestinationYardChange(this)">
+                                <option value="">External Client (Client Site)</option>
+                                @foreach (var y in Model.YardOptions)
+                                {
+                                    <option value="@y">Inter-Yard &rarr; @y</option>
+                                }
                             </select>
                         </div>
                         <div class="col-md-3">
+                            <label class="form-label small fw-bold">Ship To</label>
+                            <input type="text" name="ShipTo" id="shipToInput" class="form-control form-control-sm" value="Cenovus" required />
+                        </div>
+                        <div class="col-md-2">
+                            <label class="form-label small fw-bold">Staging Location</label>
+                            <input type="text" name="StagingLocation" class="form-control form-control-sm" value="Walkway" required />
+                        </div>
+                        <div class="col-md-2">
                             <label class="form-label small fw-bold">BOL Type</label>
                             <select name="Type" class="form-select form-select-sm">
                                 <option value="Shiploose" selected>Shiploose</option>
                                 <option value="Assembly">Assembly</option>
                             </select>
                         </div>
-                        <div class="col-12">
+                        <div class="col-md-3">
+                            <label class="form-label small fw-bold">Kitter / Shipper</label>
+                            <input type="text" name="Kitter" class="form-control form-control-sm" value="@Model.CurrentPersona.DisplayName" required />
+                        </div>
+                        <div class="col-md-9">
                             <label class="form-label small fw-bold">Dispatch Notes / Priority</label>
-                            <input type="text" name="Notes" class="form-control form-control-sm" placeholder="e.g. Priority 1 - Skid 104 Modules, Handle with care" />
+                            <input type="text" name="Notes" class="form-control form-control-sm" placeholder="e.g. Priority 101 - Staged in Walkway awaiting driver signature" />
                         </div>
                     </div>
 
                     <h6 class="fw-bold mb-2 text-dark">
-                        <i class="bi bi-card-checklist me-1 text-primary"></i>Selected Line Items &amp; Package Allocations
+                        <i class="bi bi-card-checklist me-1 text-primary"></i>Selected Line Items &amp; Packaging Units
                     </h6>
                     <div class="table-responsive border rounded mb-2">
                         <table class="table table-sm table-hover align-middle mb-0" id="bolItemsTable">
                             <thead class="table-light small text-muted text-uppercase">
                                 <tr>
+                                    <th>Yard</th>
                                     <th>BOM ID</th>
                                     <th>Description</th>
                                     <th>Available</th>
-                                    <th style="width: 130px;">Qty to Ship</th>
-                                    <th style="width: 180px;">Package / Staging Location</th>
+                                    <th style="width: 120px;">Qty to Stage</th>
+                                    <th style="width: 170px;">Package (Pallet / Crate)</th>
                                     <th>Notes</th>
-                                    <th style="width: 50px;"></th>
+                                    <th style="width: 45px;"></th>
                                 </tr>
                             </thead>
-                            <tbody id="bolItemsTableBody">
-                                <!-- Populated dynamically by JavaScript -->
-                            </tbody>
+                            <tbody id="bolItemsTableBody"></tbody>
                         </table>
                     </div>
 
-                    <div class="alert alert-info py-2 small mb-0 d-flex align-items-center">
-                        <i class="bi bi-info-circle-fill me-2 fs-5"></i>
+                    <div class="alert alert-warning py-2 small mb-0 d-flex align-items-center">
+                        <i class="bi bi-hourglass-split me-2 fs-5"></i>
                         <div>
-                            Package locations like <strong>Pallet 1</strong> or <strong>Crate 1</strong> will be automatically counted to calculate the total Pallet &amp; Crate counts on the resulting Bill of Lading. Shipped quantities will be deducted from active shop inventory.
+                            <strong>Staging Rule:</strong> Creating this BOL moves items into <strong>Staged</strong> status at the origin yard's staging floor (e.g. <em>Walkway</em>). Items transition to <strong>Outbound</strong> (inter-yard) or <strong>Shipped</strong> (external client) only after the driver signs in <strong>/Shipping</strong>.
                         </div>
                     </div>
                 </div>
                 <div class="modal-footer bg-light">
                     <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Cancel</button>
                     <button type="submit" class="btn btn-primary btn-sm px-4 fw-bold" id="submitBolBtn">
-                        <i class="bi bi-check2-circle me-1"></i> Generate BOL &amp; Deduct Inventory
+                        <i class="bi bi-check2-circle me-1"></i> Stage BOL &amp; Send to Shipping
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- Modal 2: Log Kitting Issue -->
+<div class="modal fade" id="kittingModal" tabindex="-1" aria-labelledby="kittingModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-lg">
+        <div class="modal-content">
+            <form method="post" asp-page-handler="LogKitting">
+                <input type="hidden" name="sourceMaterialItemId" id="kitSourceItemId" />
+                <div class="modal-header bg-primary text-white">
+                    <h5 class="modal-title" id="kittingModalLabel">
+                        <i class="bi bi-tools me-2"></i>Log Kitting Issue (Permanent Stock Exit)
+                    </h5>
+                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="alert alert-light border mb-3 py-2">
+                        <div class="d-flex justify-content-between align-items-center">
+                            <div>
+                                <span class="badge bg-primary-subtle text-primary font-monospace me-1" id="kitBomDisplay"></span>
+                                <strong id="kitDescDisplay"></strong>
+                            </div>
+                            <span class="badge bg-dark" id="kitYardDisplay"></span>
+                        </div>
+                        <div class="small text-muted mt-1">Available on hand: <strong id="kitAvailDisplay"></strong></div>
+                    </div>
+
+                    <div class="row g-3">
+                        <div class="col-md-4">
+                            <label class="form-label small fw-bold">Kitting Type</label>
+                            <select name="kittingType" class="form-select form-select-sm" required>
+                                <option value="Fabrication" selected>Fabrication</option>
+                                <option value="Assembly">Assembly</option>
+                                <option value="Shiploose">Shiploose</option>
+                            </select>
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label small fw-bold">Control # / Spool #</label>
+                            <input type="text" name="controlNumber" class="form-control form-control-sm" placeholder="e.g. 10101A" />
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label small fw-bold">Priority</label>
+                            <input type="text" name="priority" class="form-control form-control-sm" placeholder="e.g. 101" />
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label small fw-bold">Quantity to Kit</label>
+                            <input type="number" name="quantity" id="kitQtyInput" class="form-control form-control-sm" min="0.01" step="any" required />
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label small fw-bold">Approved Heat #</label>
+                            <input type="text" name="heatNumber" id="kitHeatInput" class="form-control form-control-sm font-monospace" list="kitHeatSuggestions" placeholder="Select or type Heat #" />
+                            <datalist id="kitHeatSuggestions"></datalist>
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label small fw-bold">Kitter</label>
+                            <input type="text" name="kitter" class="form-control form-control-sm" value="@Model.CurrentPersona.DisplayName" required />
+                        </div>
+                        <div class="col-12">
+                            <label class="form-label small fw-bold">Kitting Notes</label>
+                            <input type="text" name="notes" class="form-control form-control-sm" placeholder="e.g. Issued to Fab Bay 2 for spool 10101A" />
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer bg-light">
+                    <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Cancel</button>
+                    <button type="submit" class="btn btn-primary btn-sm px-4 fw-bold">
+                        <i class="bi bi-check2-circle me-1"></i> Confirm Kitting Issue
                     </button>
                 </div>
             </form>
@@ -584,7 +865,6 @@
     <option value="Pallet 3"></option>
     <option value="Crate 1"></option>
     <option value="Crate 2"></option>
-    <option value="Walkway"></option>
 </datalist>
 
 @section Scripts {
@@ -597,11 +877,19 @@
         window.history.replaceState({}, '', url);
     }
 
+    function onDestinationYardChange(selectEl) {
+        const shipToInput = document.getElementById('shipToInput');
+        if (selectEl.value) {
+            shipToInput.value = `Alstar Group - ${selectEl.value} Yard`;
+        } else {
+            shipToInput.value = 'Cenovus';
+        }
+    }
+
     function toggleSelectAll(masterCheckbox) {
         const checkboxes = document.querySelectorAll('.item-select-checkbox:not(:disabled)');
         checkboxes.forEach(cb => {
             cb.checked = masterCheckbox.checked;
-            handleItemCheck(cb);
         });
         updateSelectionBar();
     }
@@ -614,11 +902,11 @@
             const id = parseInt(cb.getAttribute('data-id'), 10);
             selectedItems.set(id, {
                 itemId: id,
+                yard: cb.getAttribute('data-yard') || 'Shep North',
                 bomId: cb.getAttribute('data-bom') || 'N/A',
                 description: cb.getAttribute('data-desc') || '',
                 available: parseFloat(cb.getAttribute('data-avail')) || 0,
-                unit: cb.getAttribute('data-unit') || 'EA',
-                location: cb.getAttribute('data-locs') ? cb.getAttribute('data-locs').split(',')[0].trim() : 'Pallet 1'
+                unit: cb.getAttribute('data-unit') || 'EA'
             });
         });
 
@@ -633,25 +921,8 @@
         }
     }
 
-    function handleItemCheck(cb) {
-        const id = parseInt(cb.getAttribute('data-id'), 10);
-        if (cb.checked) {
-            selectedItems.set(id, {
-                itemId: id,
-                bomId: cb.getAttribute('data-bom') || 'N/A',
-                description: cb.getAttribute('data-desc') || '',
-                available: parseFloat(cb.getAttribute('data-avail')) || 0,
-                unit: cb.getAttribute('data-unit') || 'EA',
-                location: cb.getAttribute('data-locs') ? cb.getAttribute('data-locs').split(',')[0].trim() : 'Pallet 1'
-            });
-        } else {
-            selectedItems.delete(id);
-        }
-    }
-
     function clearSelections() {
-        const checkboxes = document.querySelectorAll('.item-select-checkbox');
-        checkboxes.forEach(cb => cb.checked = false);
+        document.querySelectorAll('.item-select-checkbox').forEach(cb => cb.checked = false);
         const master = document.getElementById('selectAllCheckbox');
         if (master) master.checked = false;
         selectedItems.clear();
@@ -660,21 +931,21 @@
 
     function triggerMultiBolModal() {
         if (selectedItems.size === 0) {
-            alert('Please select at least one item from the table using the checkboxes.');
+            alert('Please select at least one available item from the table using the checkboxes.');
             return;
         }
         openMultiBolModal();
     }
 
-    function shipSingleItem(itemId, bomId, desc, available, loc) {
+    function shipSingleItem(itemId, yard, bomId, desc, available, loc) {
         selectedItems.clear();
         selectedItems.set(itemId, {
             itemId: itemId,
+            yard: yard,
             bomId: bomId,
             description: desc,
             available: available,
-            unit: 'EA',
-            location: loc && loc !== 'Walkway' ? loc : 'Pallet 1'
+            unit: 'EA'
         });
         openMultiBolModal();
     }
@@ -688,9 +959,10 @@
             return;
         }
 
-        selectedItems.forEach((item, id) => {
+        selectedItems.forEach((item) => {
             const tr = document.createElement('tr');
             tr.innerHTML = `
+                <td><span class="badge bg-light text-dark border">${item.yard}</span></td>
                 <td><span class="badge bg-light text-primary border font-monospace">${item.bomId}</span></td>
                 <td><div class="small fw-semibold">${item.description}</div></td>
                 <td><span class="badge bg-success-subtle text-success">${item.available} ${item.unit}</span></td>
@@ -698,7 +970,7 @@
                     <input type="number" class="form-control form-control-sm bol-item-qty"
                            data-id="${item.itemId}"
                            value="${item.available > 0 ? Math.min(item.available, 1) : 1}"
-                           min="1" max="${item.available > 0 ? item.available : 999999}" required />
+                           min="0.01" step="any" max="${item.available > 0 ? item.available : 999999}" required />
                 </td>
                 <td>
                     <input type="text" class="form-control form-control-sm bol-item-loc"
@@ -720,9 +992,7 @@
             tbody.appendChild(tr);
         });
 
-        const modalEl = document.getElementById('createBolModal');
-        const modal = new bootstrap.Modal(modalEl);
-        modal.show();
+        new bootstrap.Modal(document.getElementById('createBolModal')).show();
     }
 
     function removeModalItem(id, btn) {
@@ -735,10 +1005,33 @@
 
         updateSelectionBar();
         if (selectedItems.size === 0) {
-            const modalEl = document.getElementById('createBolModal');
-            const modal = bootstrap.Modal.getInstance(modalEl);
+            const modal = bootstrap.Modal.getInstance(document.getElementById('createBolModal'));
             if (modal) modal.hide();
         }
+    }
+
+    function openKittingModal(itemId, yard, bomId, desc, available, heatsCsv) {
+        document.getElementById('kitSourceItemId').value = itemId;
+        document.getElementById('kitBomDisplay').innerText = bomId;
+        document.getElementById('kitDescDisplay').innerText = desc;
+        document.getElementById('kitYardDisplay').innerText = yard;
+        document.getElementById('kitAvailDisplay').innerText = available;
+
+        const qtyInput = document.getElementById('kitQtyInput');
+        qtyInput.max = available > 0 ? available : 999999;
+        qtyInput.value = available > 0 ? Math.min(available, 1) : 1;
+
+        const datalist = document.getElementById('kitHeatSuggestions');
+        datalist.innerHTML = '';
+        const heats = (heatsCsv || '').split(',').map(h => h.trim()).filter(Boolean);
+        heats.forEach(h => {
+            const opt = document.createElement('option');
+            opt.value = h;
+            datalist.appendChild(opt);
+        });
+        document.getElementById('kitHeatInput').value = heats.length > 0 ? heats[0] : '';
+
+        new bootstrap.Modal(document.getElementById('kittingModal')).show();
     }
 
     document.getElementById('createBolForm').addEventListener('submit', function (e) {
@@ -755,16 +1048,11 @@
             const locInput = tr.querySelector('.bol-item-loc');
             const notesInput = tr.querySelector('.bol-item-notes');
 
-            const id = parseInt(qtyInput.getAttribute('data-id'), 10);
-            const qty = parseFloat(qtyInput.value) || 1;
-            const loc = locInput.value.trim() || 'Pallet 1';
-            const notes = notesInput ? notesInput.value.trim() : '';
-
             itemsPayload.push({
-                itemId: id,
-                quantity: qty,
-                location: loc,
-                notes: notes
+                itemId: parseInt(qtyInput.getAttribute('data-id'), 10),
+                quantity: parseFloat(qtyInput.value) || 1,
+                location: locInput.value.trim() || 'Pallet 1',
+                notes: notesInput ? notesInput.value.trim() : ''
             });
         });
 
