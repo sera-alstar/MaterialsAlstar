@@ -336,4 +336,227 @@ public class ErrorLogTests
         Assert.Equal("Aaron Victoria", finalStep.Actor);
         Assert.Contains("Approved for Use", finalStep.Note);
     }
+
+    [Fact]
+    public async Task MultiYard_InterYardErrorVisibility_BiDirectionalAcrossPersonas()
+    {
+        var dbName = $"MultiYard_Visibility_{Guid.NewGuid()}";
+        await using var db = CreateInMemoryDbContext(dbName);
+        var service = new ErrorLogService(db);
+
+        // Seed 1 Inter-Yard Transfer Error (OriginYard = "Shep North", YardName = "Shep South")
+        var interYardError = new InspectionError
+        {
+            JpKey = "251078C-XFER-01",
+            PoNumber = "AO26.BOL004",
+            VendorName = "Alstar Yard Transfer (Shep North)",
+            PackingSlipNumber = "AO26.BOL004",
+            ErrorType = "Damaged Goods",
+            ErrorDescription = "Transit flange gouge observed on arrival at Shep South",
+            YardName = "Shep South",
+            OriginYard = "Shep North",
+            SourceBolId = 4,
+            BallInCourt = "Materials / QA Admin",
+            Status = "Open",
+            IsResolved = false
+        };
+
+        // Seed 1 Fulton-only error
+        var fultonError = new InspectionError
+        {
+            JpKey = "251078C0901",
+            PoNumber = "0901",
+            VendorName = "MRC Global",
+            PackingSlipNumber = "PS-FUL-901",
+            ErrorType = "Missing MTR / Paperwork",
+            ErrorDescription = "Missing MTR for Fulton stock",
+            YardName = "Fulton",
+            OriginYard = null,
+            BallInCourt = "Materials / QA Admin",
+            Status = "Open",
+            IsResolved = false
+        };
+
+        db.InspectionErrors.AddRange(interYardError, fultonError);
+        await db.SaveChangesAsync();
+
+        // 1. Shep North (sending yard) sees interYardError, does NOT see fultonError
+        var shepNorthPage = new ErrorLogModel(db, service, new UserPersonaService("shep-north"));
+        await shepNorthPage.OnGetAsync();
+        Assert.Single(shepNorthPage.Errors);
+        Assert.Equal("251078C-XFER-01", shepNorthPage.Errors[0].JpKey);
+        Assert.Equal(1, shepNorthPage.TotalErrorsCount);
+
+        // 2. Shep South (receiving yard) ALSO sees interYardError, does NOT see fultonError
+        var shepSouthPage = new ErrorLogModel(db, service, new UserPersonaService("shep-south"));
+        await shepSouthPage.OnGetAsync();
+        Assert.Single(shepSouthPage.Errors);
+        Assert.Equal("251078C-XFER-01", shepSouthPage.Errors[0].JpKey);
+
+        // 3. Fulton sees ONLY fultonError, does NOT see interYardError
+        var fultonPage = new ErrorLogModel(db, service, new UserPersonaService("fulton"));
+        await fultonPage.OnGetAsync();
+        Assert.Single(fultonPage.Errors);
+        Assert.Equal("251078C0901", fultonPage.Errors[0].JpKey);
+
+        // 4. Leduc sees NEITHER error
+        var leducPage = new ErrorLogModel(db, service, new UserPersonaService("leduc"));
+        await leducPage.OnGetAsync();
+        Assert.Empty(leducPage.Errors);
+        Assert.Equal(0, leducPage.TotalErrorsCount);
+
+        // Leduc cannot mutate Shep South/North inter-yard error
+        var forbidResult = await leducPage.OnPostRouteErrorAsync(interYardError.Id, "Project Manager", "Tasha Sterling", "Unauthorized attempt");
+        Assert.IsType<ForbidResult>(forbidResult);
+
+        // 5. Dev Admin sees BOTH errors and can filter by YardFilter (matching OriginYard OR YardName)
+        var devAdminAll = new ErrorLogModel(db, service, new UserPersonaService("dev-admin"));
+        await devAdminAll.OnGetAsync();
+        Assert.Equal(2, devAdminAll.Errors.Count);
+
+        var devAdminFilterNorth = new ErrorLogModel(db, service, new UserPersonaService("dev-admin")) { YardFilter = "Shep North" };
+        await devAdminFilterNorth.OnGetAsync();
+        Assert.Single(devAdminFilterNorth.Errors);
+        Assert.Equal("251078C-XFER-01", devAdminFilterNorth.Errors[0].JpKey);
+    }
+
+    [Fact]
+    public async Task MultiYard_QuarantineScopedToErrorYard_AndReleasesWithoutLeakingToShepNorth()
+    {
+        var dbName = $"MultiYard_Quarantine_{Guid.NewGuid()}";
+        await using var db = CreateInMemoryDbContext(dbName);
+        var service = new ErrorLogService(db);
+
+        // Seed existing clean Shep North material with same "Walkway" / "Quarantine" concept to ensure zero leakage
+        db.Materials.Add(new MaterialItem
+        {
+            JobNumber = "251078",
+            PoNumber = "0111",
+            Description = "Shep North Existing Stock",
+            BomId = "SN-ONLY-1",
+            QuantityReceived = 10,
+            BinLocation = "Quarantine",
+            TransactionType = "Quarantine",
+            Status = "Quarantine",
+            YardName = "Shep North"
+        });
+        await db.SaveChangesAsync();
+
+        // Create manual error as Shep South persona without passing yardName explicitly (should default to "Shep South")
+        var shepSouthPage = new ErrorLogModel(db, service, new UserPersonaService("shep-south"));
+        var createResult = await shepSouthPage.OnPostCreateManualErrorAsync(
+            jpKey: "251078C0955",
+            poNumber: "0955",
+            jobNumber: "251078C",
+            vendorName: "Apex Valves",
+            packingSlipNumber: "PS-SS-955",
+            inspectorName: null,
+            errorType: "Failed Chem",
+            errorDescription: "Spectrometer alloy check failed at Shep South",
+            severity: "High",
+            affectedLineNumber: "1.00",
+            bomId: "VLV-SS-955",
+            itemDescription: "4\" Gate Valve 300#",
+            heatNumber: "HT-SS-955",
+            ballInCourt: "Materials / QA Admin",
+            quantityOrdered: 3,
+            quantityDue: 3,
+            quantityReceived: 3,
+            isQcChecked: true,
+            isSubmittedToScm: false);
+
+        Assert.IsType<RedirectToPageResult>(createResult);
+
+        var createdErr = await db.InspectionErrors.SingleAsync(e => e.JpKey == "251078C0955");
+        Assert.Equal("Shep South", createdErr.YardName);
+        Assert.True(createdErr.IsQuarantinedInInventory);
+        Assert.NotNull(createdErr.QuarantineMaterialItemId);
+
+        var ssQuarantineMat = await db.Materials.FindAsync(createdErr.QuarantineMaterialItemId.Value);
+        Assert.NotNull(ssQuarantineMat);
+        Assert.Equal("Shep South", ssQuarantineMat!.YardName);
+        Assert.Equal("Quarantine", ssQuarantineMat.BinLocation);
+        Assert.Equal("Quarantine", ssQuarantineMat.TransactionType);
+
+        // Resolve as "Approved for Use" -> releases into Shep South ("Walkway"), leaving Shep North untouched
+        await shepSouthPage.OnPostResolveErrorAsync(
+            errorId: createdErr.Id,
+            resolutionAction: "Approved for Use",
+            resolutionNotes: "QA verified mill test report re-test",
+            resolvedBy: null,
+            markQcChecked: true,
+            qcNotes: "Passed",
+            markScmSubmitted: false,
+            scmSubmittedAt: null,
+            scmNotes: null,
+            releaseBin: "Walkway");
+
+        var releasedMat = await db.Materials.FindAsync(createdErr.QuarantineMaterialItemId.Value);
+        Assert.NotNull(releasedMat);
+        Assert.Equal("Rec", releasedMat!.TransactionType);
+        Assert.Equal("Released from Quarantine", releasedMat.Status);
+        Assert.Equal("Shep South", releasedMat.YardName);
+        Assert.Equal("Walkway", releasedMat.BinLocation);
+
+        // Verify Shep North material remained untouched
+        var shepNorthMat = await db.Materials.SingleAsync(m => m.BomId == "SN-ONLY-1");
+        Assert.Equal("Shep North", shepNorthMat.YardName);
+        Assert.Equal("Quarantine", shepNorthMat.TransactionType);
+        Assert.Equal("Quarantine", shepNorthMat.BinLocation);
+    }
+
+    [Fact]
+    public async Task ReconcileErrors_CopiesMultiYardMetadataFromReceivingLogEntry()
+    {
+        var dbName = $"Reconcile_MultiYard_{Guid.NewGuid()}";
+        await using var db = CreateInMemoryDbContext(dbName);
+        var service = new ErrorLogService(db);
+
+        var entry = new ReceivingLogEntry
+        {
+            Id = 77,
+            JpKey = "251078C-XFER-77",
+            JobNumber = "251078C",
+            PoNumber = "AO26.BOL077",
+            VendorName = "Alstar Yard Transfer (Fulton)",
+            PackingSlipNumber = "AO26.BOL077",
+            ReceiverName = "Tasha Sterling",
+            YardName = "Leduc",
+            OriginYard = "Fulton",
+            SourceBolId = 77,
+            ArrivalDateTime = DateTime.Now
+        };
+        db.ReceivingLogs.Add(entry);
+
+        db.InspectionLines.Add(new InspectionLineItem
+        {
+            Id = 770,
+            ReceivingLogEntryId = 77,
+            JpKey = "251078C-XFER-77",
+            PoNumber = "AO26.BOL077",
+            PoLineNumber = "1.00",
+            ItemDescription = "6\" Elbow 90 LR",
+            BomId = "ELB-600",
+            QuantityOrdered = 4,
+            QuantityDue = 4,
+            QuantityReceivedThisShipment = 4,
+            HeatNumber = "HT-FUL-77",
+            HasError = true,
+            Notes = "Bevel damage on transit"
+        });
+        await db.SaveChangesAsync();
+
+        await service.ReconcileErrorsWithInspectionLinesAsync();
+
+        var err = await db.InspectionErrors.SingleAsync(e => e.ReceivingLogEntryId == 77);
+        Assert.Equal("Leduc", err.YardName);
+        Assert.Equal("Fulton", err.OriginYard);
+        Assert.Equal(77, err.SourceBolId);
+        Assert.True(err.IsQuarantinedInInventory);
+
+        var qMat = await db.Materials.SingleAsync(m => m.LinkedErrorId == err.Id);
+        Assert.Equal("Leduc", qMat.YardName);
+        Assert.Equal("Fulton", qMat.OriginYard);
+        Assert.Equal("Quarantine", qMat.TransactionType);
+    }
 }

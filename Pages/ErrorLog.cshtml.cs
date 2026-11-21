@@ -11,12 +11,21 @@ public class ErrorLogModel : PageModel
 {
     private readonly AppDbContext _context;
     private readonly IErrorLogService _errorLogService;
+    private readonly IUserPersonaService _personaService;
 
-    public ErrorLogModel(AppDbContext context, IErrorLogService? errorLogService = null)
+    public ErrorLogModel(
+        AppDbContext context,
+        IErrorLogService? errorLogService = null,
+        IUserPersonaService? personaService = null)
     {
         _context = context;
         _errorLogService = errorLogService ?? new ErrorLogService(context);
+        _personaService = personaService ?? new UserPersonaService();
     }
+
+    public UserPersona CurrentPersona => _personaService.CurrentPersona;
+    public bool IsDevAdmin => _personaService.CurrentPersona.IsDevAdmin;
+    public IReadOnlyList<string> YardOptions => _personaService.Yards;
 
     [BindProperty(SupportsGet = true)]
     public string? SearchTerm { get; set; }
@@ -35,6 +44,9 @@ public class ErrorLogModel : PageModel
 
     [BindProperty(SupportsGet = true)]
     public string ErrorTypeFilter { get; set; } = "all";
+
+    [BindProperty(SupportsGet = true)]
+    public string YardFilter { get; set; } = "all";
 
     // KPI Metrics
     public int TotalErrorsCount { get; set; }
@@ -70,30 +82,45 @@ public class ErrorLogModel : PageModel
             .OrderByDescending(e => e.CreatedAt)
             .ToListAsync();
 
-        TotalErrorsCount = allErrors.Count;
-        OpenErrorsCount = allErrors.Count(e => !e.IsResolved);
-        OpenStatusCount = allErrors.Count(e => !e.IsResolved && e.Status != "In Review");
-        InReviewCount = allErrors.Count(e => !e.IsResolved && e.Status == "In Review");
-        PendingQcCount = allErrors.Count(e => !e.IsQcChecked);
-        AwaitingScmCount = allErrors.Count(e => !e.IsSubmittedToScm);
-        ResolvedErrorsCount = allErrors.Count(e => e.IsResolved);
+        // Bi-directional multi-yard visibility scoping:
+        // Inter-yard errors (OriginYard -> YardName) are visible to BOTH sending and receiving yards
+        var accessibleErrors = allErrors
+            .Where(e => _personaService.CanAccessError(e.YardName, e.OriginYard))
+            .ToList();
 
-        // Ball In Court counts for active/open errors
-        BicQaCount = allErrors.Count(e => !e.IsResolved && (string.IsNullOrWhiteSpace(e.BallInCourt) || e.BallInCourt == "Materials / QA Admin"));
-        BicPmCount = allErrors.Count(e => !e.IsResolved && e.BallInCourt == "Project Manager");
-        BicVendorCount = allErrors.Count(e => !e.IsResolved && e.BallInCourt == "Vendor");
-        BicClientCount = allErrors.Count(e => !e.IsResolved && e.BallInCourt == "Client");
-        BicRecognizedCount = allErrors.Count(e => !e.IsResolved && e.BallInCourt == "Recognized");
-        QuarantinedCount = allErrors.Count(e => e.IsQuarantinedInInventory && !e.IsResolved);
+        TotalErrorsCount = accessibleErrors.Count;
+        OpenErrorsCount = accessibleErrors.Count(e => !e.IsResolved);
+        OpenStatusCount = accessibleErrors.Count(e => !e.IsResolved && e.Status != "In Review");
+        InReviewCount = accessibleErrors.Count(e => !e.IsResolved && e.Status == "In Review");
+        PendingQcCount = accessibleErrors.Count(e => !e.IsQcChecked);
+        AwaitingScmCount = accessibleErrors.Count(e => !e.IsSubmittedToScm);
+        ResolvedErrorsCount = accessibleErrors.Count(e => e.IsResolved);
 
-        ErrorTypeOptions = allErrors
+        // Ball In Court counts for active/open accessible errors
+        BicQaCount = accessibleErrors.Count(e => !e.IsResolved && (string.IsNullOrWhiteSpace(e.BallInCourt) || e.BallInCourt == "Materials / QA Admin"));
+        BicPmCount = accessibleErrors.Count(e => !e.IsResolved && e.BallInCourt == "Project Manager");
+        BicVendorCount = accessibleErrors.Count(e => !e.IsResolved && e.BallInCourt == "Vendor");
+        BicClientCount = accessibleErrors.Count(e => !e.IsResolved && e.BallInCourt == "Client");
+        BicRecognizedCount = accessibleErrors.Count(e => !e.IsResolved && e.BallInCourt == "Recognized");
+        QuarantinedCount = accessibleErrors.Count(e => e.IsQuarantinedInInventory && !e.IsResolved);
+
+        ErrorTypeOptions = accessibleErrors
             .Select(e => e.ErrorType)
             .Where(t => !string.IsNullOrWhiteSpace(t))
             .Distinct()
             .OrderBy(t => t)
             .ToList();
 
-        var query = allErrors.AsQueryable();
+        IEnumerable<InspectionError> query = accessibleErrors;
+
+        // 0. Dev Admin Yard Filter (matches receiving YardName or sending OriginYard)
+        if (IsDevAdmin && !string.IsNullOrWhiteSpace(YardFilter) && !string.Equals(YardFilter, "all", StringComparison.OrdinalIgnoreCase))
+        {
+            var targetYard = YardFilter.Trim();
+            query = query.Where(e =>
+                string.Equals(e.YardName, targetYard, StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(e.OriginYard, targetYard, StringComparison.OrdinalIgnoreCase));
+        }
 
         // 1. Status Filter
         if (StatusFilter == "open")
@@ -110,42 +137,18 @@ public class ErrorLogModel : PageModel
         }
 
         // 2. Ball In Court Filter
-        if (!string.IsNullOrWhiteSpace(BallInCourtFilter) && BallInCourtFilter != "all")
+        if (!string.IsNullOrWhiteSpace(BallInCourtFilter) && !string.Equals(BallInCourtFilter, "all", StringComparison.OrdinalIgnoreCase))
         {
-            if (BallInCourtFilter.Equals("Materials / QA Admin", StringComparison.OrdinalIgnoreCase) ||
-                BallInCourtFilter.Equals("qa", StringComparison.OrdinalIgnoreCase))
+            query = BallInCourtFilter.ToLowerInvariant() switch
             {
-                query = query.Where(e => !e.IsResolved && (string.IsNullOrWhiteSpace(e.BallInCourt) || e.BallInCourt == "Materials / QA Admin"));
-            }
-            else if (BallInCourtFilter.Equals("Project Manager", StringComparison.OrdinalIgnoreCase) ||
-                     BallInCourtFilter.Equals("pm", StringComparison.OrdinalIgnoreCase))
-            {
-                query = query.Where(e => !e.IsResolved && e.BallInCourt == "Project Manager");
-            }
-            else if (BallInCourtFilter.Equals("Vendor", StringComparison.OrdinalIgnoreCase) ||
-                     BallInCourtFilter.Equals("vendor", StringComparison.OrdinalIgnoreCase))
-            {
-                query = query.Where(e => !e.IsResolved && e.BallInCourt == "Vendor");
-            }
-            else if (BallInCourtFilter.Equals("Client", StringComparison.OrdinalIgnoreCase) ||
-                     BallInCourtFilter.Equals("client", StringComparison.OrdinalIgnoreCase))
-            {
-                query = query.Where(e => !e.IsResolved && e.BallInCourt == "Client");
-            }
-            else if (BallInCourtFilter.Equals("Recognized", StringComparison.OrdinalIgnoreCase) ||
-                     BallInCourtFilter.Equals("recognized", StringComparison.OrdinalIgnoreCase))
-            {
-                query = query.Where(e => !e.IsResolved && e.BallInCourt == "Recognized");
-            }
-            else if (BallInCourtFilter.Equals("Resolved", StringComparison.OrdinalIgnoreCase) ||
-                     BallInCourtFilter.Equals("resolved", StringComparison.OrdinalIgnoreCase))
-            {
-                query = query.Where(e => e.IsResolved || e.BallInCourt == "Resolved");
-            }
-            else
-            {
-                query = query.Where(e => string.Equals(e.BallInCourt, BallInCourtFilter, StringComparison.OrdinalIgnoreCase));
-            }
+                "materials / qa admin" or "qa" => query.Where(e => !e.IsResolved && (string.IsNullOrWhiteSpace(e.BallInCourt) || e.BallInCourt == "Materials / QA Admin")),
+                "project manager" or "pm" => query.Where(e => !e.IsResolved && e.BallInCourt == "Project Manager"),
+                "vendor" => query.Where(e => !e.IsResolved && e.BallInCourt == "Vendor"),
+                "client" => query.Where(e => !e.IsResolved && e.BallInCourt == "Client"),
+                "recognized" => query.Where(e => !e.IsResolved && e.BallInCourt == "Recognized"),
+                "resolved" => query.Where(e => e.IsResolved || e.BallInCourt == "Resolved"),
+                _ => query.Where(e => string.Equals(e.BallInCourt, BallInCourtFilter, StringComparison.OrdinalIgnoreCase))
+            };
         }
 
         // 3. QC Filter
@@ -169,7 +172,7 @@ public class ErrorLogModel : PageModel
         }
 
         // 5. Error Type Filter
-        if (!string.IsNullOrWhiteSpace(ErrorTypeFilter) && ErrorTypeFilter != "all")
+        if (!string.IsNullOrWhiteSpace(ErrorTypeFilter) && !string.Equals(ErrorTypeFilter, "all", StringComparison.OrdinalIgnoreCase))
         {
             query = query.Where(e => e.ErrorType.Equals(ErrorTypeFilter, StringComparison.OrdinalIgnoreCase));
         }
@@ -189,6 +192,8 @@ public class ErrorLogModel : PageModel
                 (e.ItemDescription ?? "").ToLowerInvariant().Contains(term) ||
                 (e.HeatNumber ?? "").ToLowerInvariant().Contains(term) ||
                 (e.BallInCourt ?? "").ToLowerInvariant().Contains(term) ||
+                (e.YardName ?? "").ToLowerInvariant().Contains(term) ||
+                (e.OriginYard ?? "").ToLowerInvariant().Contains(term) ||
                 e.ErrorDescription.ToLowerInvariant().Contains(term) ||
                 e.ErrorType.ToLowerInvariant().Contains(term) ||
                 (e.ResolutionAction ?? "").ToLowerInvariant().Contains(term) ||
@@ -199,33 +204,40 @@ public class ErrorLogModel : PageModel
         Errors = query.ToList();
     }
 
+    private IActionResult RedirectWithFilters()
+    {
+        return RedirectToPage(new { StatusFilter, BallInCourtFilter, QcFilter, ScmFilter, ErrorTypeFilter, YardFilter, SearchTerm });
+    }
+
     public async Task<IActionResult> OnPostRouteErrorAsync(
         int errorId,
         string toStage,
-        string actor,
+        string? actor,
         string? routingNote)
     {
         var error = await _context.InspectionErrors.FindAsync(errorId);
         if (error == null) return NotFound();
+        if (!_personaService.CanAccessError(error.YardName, error.OriginYard)) return Forbid();
 
         if (string.IsNullOrWhiteSpace(toStage))
         {
             if (TempData != null) TempData["WarningMessage"] = "Please select a valid stage to route the error to.";
-            return RedirectToPage(new { StatusFilter, BallInCourtFilter, QcFilter, ScmFilter, ErrorTypeFilter, SearchTerm });
+            return RedirectWithFilters();
         }
 
-        await _errorLogService.RouteErrorAsync(error, toStage, actor, routingNote);
+        var effectiveActor = string.IsNullOrWhiteSpace(actor) ? _personaService.CurrentPersona.DisplayName : actor.Trim();
+        await _errorLogService.RouteErrorAsync(error, toStage, effectiveActor, routingNote);
 
-        if (TempData != null) TempData["SuccessMessage"] = $"Error for shipment {error.JpKey} (Line {error.AffectedLineNumber ?? "1"}) routed to {error.BallInCourt} by {actor}!";
+        if (TempData != null) TempData["SuccessMessage"] = $"Error for shipment {error.JpKey} (Line {error.AffectedLineNumber ?? "1"}) routed to {error.BallInCourt} by {effectiveActor}!";
 
-        return RedirectToPage(new { StatusFilter, BallInCourtFilter, QcFilter, ScmFilter, ErrorTypeFilter, SearchTerm });
+        return RedirectWithFilters();
     }
 
     public async Task<IActionResult> OnPostResolveErrorAsync(
         int errorId,
         string resolutionAction,
         string resolutionNotes,
-        string resolvedBy,
+        string? resolvedBy,
         bool markQcChecked,
         string? qcNotes,
         bool markScmSubmitted,
@@ -235,6 +247,7 @@ public class ErrorLogModel : PageModel
     {
         var error = await _context.InspectionErrors.FindAsync(errorId);
         if (error == null) return NotFound();
+        if (!_personaService.CanAccessError(error.YardName, error.OriginYard)) return Forbid();
 
         var prevStage = string.IsNullOrWhiteSpace(error.BallInCourt) ? "Materials / QA Admin" : error.BallInCourt;
 
@@ -242,7 +255,7 @@ public class ErrorLogModel : PageModel
         error.Status = "Resolved";
         error.BallInCourt = "Resolved";
         error.ResolvedAt = DateTime.Now;
-        error.ResolvedBy = string.IsNullOrWhiteSpace(resolvedBy) ? "Aaron Victoria" : resolvedBy.Trim();
+        error.ResolvedBy = string.IsNullOrWhiteSpace(resolvedBy) ? _personaService.CurrentPersona.DisplayName : resolvedBy.Trim();
         error.ResolutionAction = string.IsNullOrWhiteSpace(resolutionAction) ? "Approved for Use" : resolutionAction.Trim();
         error.ResolutionNotes = resolutionNotes?.Trim();
 
@@ -273,7 +286,7 @@ public class ErrorLogModel : PageModel
             }
         }
 
-        // Automatic Quarantine Release / Sync
+        // Automatic Yard-Scoped Quarantine Release / Sync
         await _errorLogService.SyncQuarantineInventoryAsync(error, releaseBin);
 
         // Sync with linked ReceivingLogEntry if present
@@ -311,13 +324,14 @@ public class ErrorLogModel : PageModel
 
         if (TempData != null) TempData["SuccessMessage"] = $"Error for shipment {error.JpKey} (PO {error.PoNumber}) successfully resolved ({error.ResolutionAction}) by {error.ResolvedBy}!";
 
-        return RedirectToPage(new { StatusFilter, BallInCourtFilter, QcFilter, ScmFilter, ErrorTypeFilter, SearchTerm });
+        return RedirectWithFilters();
     }
 
     public async Task<IActionResult> OnPostReopenErrorAsync(int errorId, string? reopenReason)
     {
         var error = await _context.InspectionErrors.FindAsync(errorId);
         if (error == null) return NotFound();
+        if (!_personaService.CanAccessError(error.YardName, error.OriginYard)) return Forbid();
 
         error.IsResolved = false;
         error.Status = "Open";
@@ -334,23 +348,22 @@ public class ErrorLogModel : PageModel
             error,
             "Resolved",
             "Materials / QA Admin",
-            "Aaron Victoria",
+            _personaService.CurrentPersona.DisplayName,
             $"Reopened: {note}");
 
-        // Restore quarantine inventory if material discrepancy exists
         await _errorLogService.SyncQuarantineInventoryAsync(error);
-
         await _context.SaveChangesAsync();
 
         if (TempData != null) TempData["SuccessMessage"] = $"Inspection error for shipment {error.JpKey} has been reopened and returned to Materials / QA Admin.";
 
-        return RedirectToPage(new { StatusFilter, BallInCourtFilter, QcFilter, ScmFilter, ErrorTypeFilter, SearchTerm });
+        return RedirectWithFilters();
     }
 
     public async Task<IActionResult> OnPostUpdateScmStatusAsync(int errorId, bool isSubmitted, DateTime? submittedAt, string? notes)
     {
         var error = await _context.InspectionErrors.FindAsync(errorId);
         if (error == null) return NotFound();
+        if (!_personaService.CanAccessError(error.YardName, error.OriginYard)) return Forbid();
 
         error.IsSubmittedToScm = isSubmitted;
         error.ScmSubmittedAt = isSubmitted ? (submittedAt ?? DateTime.Now) : null;
@@ -376,7 +389,7 @@ public class ErrorLogModel : PageModel
                 : $"SCM submission status reset for {error.JpKey}.";
         }
 
-        return RedirectToPage(new { StatusFilter, BallInCourtFilter, QcFilter, ScmFilter, ErrorTypeFilter, SearchTerm });
+        return RedirectWithFilters();
     }
 
     public async Task<IActionResult> OnPostCreateManualErrorAsync(
@@ -398,16 +411,33 @@ public class ErrorLogModel : PageModel
         decimal? quantityDue,
         decimal? quantityReceived,
         bool isQcChecked,
-        bool isSubmittedToScm)
+        bool isSubmittedToScm,
+        string? yardName = null,
+        string? originYard = null)
     {
         if (string.IsNullOrWhiteSpace(jpKey) || string.IsNullOrWhiteSpace(poNumber) || string.IsNullOrWhiteSpace(vendorName))
         {
             if (TempData != null) TempData["WarningMessage"] = "Please fill in all required shipment fields (JP Key, PO#, Vendor).";
-            return RedirectToPage();
+            return RedirectWithFilters();
         }
 
         var entry = await _context.ReceivingLogs
             .FirstOrDefaultAsync(r => r.JpKey == jpKey.Trim() || r.PoNumber == poNumber.Trim());
+
+        var effectiveYard = !string.IsNullOrWhiteSpace(yardName)
+            ? yardName.Trim()
+            : (!string.IsNullOrWhiteSpace(entry?.YardName)
+                ? entry.YardName.Trim()
+                : (_personaService.CurrentPersona.AssignedYard ?? "Shep North"));
+
+        var effectiveOriginYard = !string.IsNullOrWhiteSpace(originYard)
+            ? originYard.Trim()
+            : (string.IsNullOrWhiteSpace(entry?.OriginYard) ? null : entry.OriginYard.Trim());
+
+        if (!_personaService.CanAccessError(effectiveYard, effectiveOriginYard))
+        {
+            return Forbid();
+        }
 
         var assignedBic = !string.IsNullOrWhiteSpace(ballInCourt) ? ballInCourt.Trim() : "Materials / QA Admin";
 
@@ -419,7 +449,7 @@ public class ErrorLogModel : PageModel
             PoNumber = poNumber.Trim(),
             VendorName = vendorName.Trim(),
             PackingSlipNumber = string.IsNullOrWhiteSpace(packingSlipNumber) ? (entry?.PackingSlipNumber ?? "TBD") : packingSlipNumber.Trim(),
-            InspectorName = string.IsNullOrWhiteSpace(inspectorName) ? (entry?.ReceiverName ?? "Receiver") : inspectorName.Trim(),
+            InspectorName = string.IsNullOrWhiteSpace(inspectorName) ? (entry?.ReceiverName ?? _personaService.CurrentPersona.DisplayName) : inspectorName.Trim(),
             ArrivalDate = entry?.ArrivalDateTime ?? DateTime.Now,
             DateInspected = entry?.ReceiveEndTime ?? DateTime.Now,
             IsQcChecked = isQcChecked || (entry?.QcMtrCheck == "Complete"),
@@ -437,6 +467,9 @@ public class ErrorLogModel : PageModel
             QuantityOrdered = quantityOrdered,
             QuantityDue = quantityDue,
             QuantityReceived = quantityReceived,
+            YardName = effectiveYard,
+            OriginYard = effectiveOriginYard,
+            SourceBolId = entry?.SourceBolId,
             Status = "Open",
             IsResolved = false,
             CreatedAt = DateTime.Now
@@ -446,17 +479,16 @@ public class ErrorLogModel : PageModel
             newErr,
             "Recognized",
             newErr.BallInCourt,
-            newErr.InspectorName ?? "Receiver",
+            newErr.InspectorName ?? _personaService.CurrentPersona.DisplayName,
             newErr.ErrorDescription);
 
         _context.InspectionErrors.Add(newErr);
         await _context.SaveChangesAsync();
 
-        // Automatic Quarantine Inventory creation
         await _errorLogService.SyncQuarantineInventoryAsync(newErr);
 
-        if (TempData != null) TempData["SuccessMessage"] = $"New inspection error logged for {newErr.JpKey} ({newErr.ErrorType}) assigned to {newErr.BallInCourt}.";
+        if (TempData != null) TempData["SuccessMessage"] = $"New inspection error logged for {newErr.JpKey} ({newErr.ErrorType}) at {newErr.YardName} assigned to {newErr.BallInCourt}.";
 
-        return RedirectToPage(new { StatusFilter = "open" });
+        return RedirectToPage(new { StatusFilter = "open", YardFilter });
     }
 }
