@@ -23,6 +23,14 @@ public static class DbInitializer
                 {
                     b.Id = 0;
                     if (string.IsNullOrWhiteSpace(b.OriginYard)) b.OriginYard = "Shep North";
+                    if (b.LineItems != null)
+                    {
+                        foreach (var li in b.LineItems)
+                        {
+                            li.Id = 0;
+                            li.BillOfLadingId = 0;
+                        }
+                    }
                 }
                 context.BillsOfLading.AddRange(persistedBols);
                 context.SaveChanges();
@@ -329,6 +337,7 @@ public static class DbInitializer
             {
                 for (int i = 0; i < expectedOrders.Count; i++)
                 {
+                    expectedOrders[i].Id = 0;
                     expectedOrders[i].DestinationYard = yards[i % yards.Count];
                 }
                 context.ExpectedOrders.AddRange(expectedOrders);
@@ -408,6 +417,7 @@ public static class DbInitializer
             {
                 for (int i = 0; i < recLogs.Count; i++)
                 {
+                    recLogs[i].Id = 0;
                     recLogs[i].YardName = yards[i % yards.Count];
                 }
                 context.ReceivingLogs.AddRange(recLogs);

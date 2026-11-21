@@ -91,4 +91,27 @@ public class SharedContractSmokeTests
         Assert.Equal(1, await db.BillsOfLading.CountAsync());
         Assert.Equal(1, await db.BolLineItems.CountAsync());
     }
+
+    [Fact]
+    public void DbInitializer_SeedsAllFourYardsWithoutIdentityConflicts()
+    {
+        var options = new DbContextOptionsBuilder<AppDbContext>()
+            .UseInMemoryDatabase($"DbInitSmoke_{Guid.NewGuid()}")
+            .Options;
+
+        using var db = new AppDbContext(options);
+        DbInitializer.Initialize(db);
+
+        Assert.True(db.Materials.Any());
+        Assert.True(db.ExpectedOrders.Any());
+        Assert.True(db.ReceivingLogs.Any());
+        Assert.True(db.InspectionErrors.Any());
+        Assert.True(db.BillsOfLading.Any());
+
+        foreach (var yard in new[] { "Shep North", "Shep South", "Fulton", "Leduc" })
+        {
+            Assert.Contains(db.Materials, m => m.YardName == yard);
+            Assert.Contains(db.ExpectedOrders, o => o.DestinationYard == yard);
+        }
+    }
 }
