@@ -28,6 +28,12 @@ public class ReceivingLogModel : PageModel
     [BindProperty(SupportsGet = true)]
     public string? YardFilter { get; set; }
 
+    [BindProperty(SupportsGet = true)]
+    public string? SortBy { get; set; }
+
+    [BindProperty(SupportsGet = true)]
+    public string SortDir { get; set; } = "asc";
+
     private static string ResolveYardName(string? yardName) =>
         string.IsNullOrWhiteSpace(yardName) ? "Shep North" : yardName.Trim();
 
@@ -46,6 +52,25 @@ public class ReceivingLogModel : PageModel
         }
 
         return true;
+    }
+
+    private bool MatchesActiveScope(ReceivingLogEntry entry) =>
+        MatchesActiveYardFilter(entry.YardName) &&
+        _personaService.MatchesClientJobScope(entry.ClientName, entry.JobNumber);
+
+    public string GetSortDirFor(string column) =>
+        string.Equals(SortBy, column, StringComparison.OrdinalIgnoreCase) &&
+        string.Equals(SortDir, "asc", StringComparison.OrdinalIgnoreCase)
+            ? "desc"
+            : "asc";
+
+    public string GetSortIndicator(string column)
+    {
+        if (!string.Equals(SortBy, column, StringComparison.OrdinalIgnoreCase))
+        {
+            return string.Empty;
+        }
+        return string.Equals(SortDir, "desc", StringComparison.OrdinalIgnoreCase) ? " ▼" : " ▲";
     }
 
     // View & Filter Parameters
@@ -165,12 +190,14 @@ public class ReceivingLogModel : PageModel
 
     public async Task OnGetAsync()
     {
+        SortDir = string.Equals(SortDir, "desc", StringComparison.OrdinalIgnoreCase) ? "desc" : "asc";
+
         // 1. Load Admin Check-In Verification Queue (entries that need Materials Admin PO/Job approval)
         AdminPendingShipments = (await _context.ReceivingLogs
             .Where(r => !r.IsAdminVerified)
             .OrderByDescending(r => r.ArrivalDateTime)
             .ToListAsync())
-            .Where(r => MatchesActiveYardFilter(r.YardName))
+            .Where(MatchesActiveScope)
             .ToList();
 
         TotalAdminPendingCount = AdminPendingShipments.Count;
@@ -180,7 +207,7 @@ public class ReceivingLogModel : PageModel
             .Where(r => r.Status == "Pending Admin Approval")
             .OrderByDescending(r => r.ReceiveEndTime ?? r.ArrivalDateTime)
             .ToListAsync())
-            .Where(r => MatchesActiveYardFilter(r.YardName))
+            .Where(MatchesActiveScope)
             .ToList();
 
         TotalAdminInspectionCount = AdminInspectionApprovalQueue.Count;
@@ -201,7 +228,7 @@ public class ReceivingLogModel : PageModel
         }
 
         var allVerified = (await query.ToListAsync())
-            .Where(r => MatchesActiveYardFilter(r.YardName))
+            .Where(MatchesActiveScope)
             .ToList();
 
         TotalLandedCount = allVerified.Count;
@@ -231,12 +258,12 @@ public class ReceivingLogModel : PageModel
             .OrderBy(s => s)
             .ToList();
 
-        // Distinct jobs from yard-accessible Receiving Log entries for Admin Verification & Approval Modal
+        // Distinct jobs from scoped Receiving Log entries for Admin Verification & Approval Modal
         var rawJobs = (await _context.ReceivingLogs
             .Where(r => !string.IsNullOrWhiteSpace(r.JobNumber))
             .Select(r => new { Job = r.JobNumber!.Trim(), r.ClientName, r.YardName })
             .ToListAsync())
-            .Where(r => MatchesActiveYardFilter(r.YardName));
+            .Where(r => MatchesActiveYardFilter(r.YardName) && _personaService.MatchesClientJobScope(r.ClientName, r.Job));
 
         AvailableJobs = rawJobs
             .GroupBy(r => r.Job, StringComparer.OrdinalIgnoreCase)
@@ -285,13 +312,52 @@ public class ReceivingLogModel : PageModel
         }
 
         // 4. Flat items list and fallback grouping
-        Items = filtered
-            .OrderBy(i => i.JpKey)
-            .ThenBy(i => i.JobNumber ?? "ZZZZZ")
-            .ThenBy(i => i.StagingLocation)
-            .ToList();
+        Items = ApplySort(filtered).ToList();
 
         Groups = BuildGroups(filtered, GroupBy);
+    }
+
+    private IEnumerable<ReceivingLogEntry> ApplySort(IEnumerable<ReceivingLogEntry> source)
+    {
+        if (string.IsNullOrWhiteSpace(SortBy))
+        {
+            return source
+                .OrderBy(i => i.JpKey)
+                .ThenBy(i => i.JobNumber ?? "ZZZZZ")
+                .ThenBy(i => i.StagingLocation);
+        }
+
+        bool desc = string.Equals(SortDir, "desc", StringComparison.OrdinalIgnoreCase);
+        var key = SortBy.Trim().ToLowerInvariant();
+
+        return (key, desc) switch
+        {
+            ("jpkey", false) => source.OrderBy(i => i.JpKey, StringComparer.OrdinalIgnoreCase).ThenBy(i => i.Id),
+            ("jpkey", true) => source.OrderByDescending(i => i.JpKey, StringComparer.OrdinalIgnoreCase).ThenByDescending(i => i.Id),
+            ("job", false) => source.OrderBy(i => i.JobNumber ?? string.Empty, StringComparer.OrdinalIgnoreCase).ThenBy(i => i.JpKey),
+            ("job", true) => source.OrderByDescending(i => i.JobNumber ?? string.Empty, StringComparer.OrdinalIgnoreCase).ThenBy(i => i.JpKey),
+            ("po", false) => source.OrderBy(i => i.PoNumber, StringComparer.OrdinalIgnoreCase).ThenBy(i => i.JpKey),
+            ("po", true) => source.OrderByDescending(i => i.PoNumber, StringComparer.OrdinalIgnoreCase).ThenBy(i => i.JpKey),
+            ("vendor", false) => source.OrderBy(i => i.VendorName, StringComparer.OrdinalIgnoreCase).ThenBy(i => i.JpKey),
+            ("vendor", true) => source.OrderByDescending(i => i.VendorName, StringComparer.OrdinalIgnoreCase).ThenBy(i => i.JpKey),
+            ("slip", false) => source.OrderBy(i => i.PackingSlipNumber, StringComparer.OrdinalIgnoreCase).ThenBy(i => i.JpKey),
+            ("slip", true) => source.OrderByDescending(i => i.PackingSlipNumber, StringComparer.OrdinalIgnoreCase).ThenBy(i => i.JpKey),
+            ("bol", false) => source.OrderBy(i => i.BolNumber, StringComparer.OrdinalIgnoreCase).ThenBy(i => i.JpKey),
+            ("bol", true) => source.OrderByDescending(i => i.BolNumber, StringComparer.OrdinalIgnoreCase).ThenBy(i => i.JpKey),
+            ("packages", false) => source.OrderBy(i => i.PalletCount + i.CrateCount + i.BoxCount).ThenBy(i => i.PalletCount).ThenBy(i => i.JpKey),
+            ("packages", true) => source.OrderByDescending(i => i.PalletCount + i.CrateCount + i.BoxCount).ThenByDescending(i => i.PalletCount).ThenBy(i => i.JpKey),
+            ("loadtype", false) => source.OrderBy(i => i.LoadType, StringComparer.OrdinalIgnoreCase).ThenBy(i => i.JpKey),
+            ("loadtype", true) => source.OrderByDescending(i => i.LoadType, StringComparer.OrdinalIgnoreCase).ThenBy(i => i.JpKey),
+            ("staging", false) => source.OrderBy(i => i.StagingLocation, StringComparer.OrdinalIgnoreCase).ThenBy(i => i.JpKey),
+            ("staging", true) => source.OrderByDescending(i => i.StagingLocation, StringComparer.OrdinalIgnoreCase).ThenBy(i => i.JpKey),
+            ("arrival", false) => source.OrderBy(i => i.ArrivalDateTime).ThenBy(i => i.JpKey),
+            ("arrival", true) => source.OrderByDescending(i => i.ArrivalDateTime).ThenBy(i => i.JpKey),
+            ("photo", false) => source.OrderBy(i => string.IsNullOrEmpty(i.PhotoPath) ? 0 : 1).ThenBy(i => i.JpKey),
+            ("photo", true) => source.OrderByDescending(i => string.IsNullOrEmpty(i.PhotoPath) ? 0 : 1).ThenBy(i => i.JpKey),
+            ("status", false) => source.OrderBy(i => GetStatusDisplayName(i.Status), StringComparer.OrdinalIgnoreCase).ThenBy(i => i.JpKey),
+            ("status", true) => source.OrderByDescending(i => GetStatusDisplayName(i.Status), StringComparer.OrdinalIgnoreCase).ThenBy(i => i.JpKey),
+            _ => source.OrderBy(i => i.JpKey).ThenBy(i => i.JobNumber ?? "ZZZZZ").ThenBy(i => i.StagingLocation)
+        };
     }
 
     private List<ReceivingGroupViewModel> BuildGroups(IEnumerable<ReceivingLogEntry> items, string groupBy)
