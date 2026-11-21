@@ -10,10 +10,16 @@ public static class DbInitializer
 
         if (!context.Materials.Any())
         {
-            var importService = new MaterialsAlstar.Services.ShipmentImportService();
-            var materials = importService.LoadMaterialItems();
+            var invService = new MaterialsAlstar.Services.InventoryImportService();
+            var materials = invService.LoadAllInventoryTransactions();
+            if (materials.Count == 0)
+            {
+                var importService = new MaterialsAlstar.Services.ShipmentImportService();
+                materials = importService.LoadMaterialItems();
+            }
             if (materials.Count > 0)
             {
+                foreach (var m in materials) m.Id = 0;
                 context.Materials.AddRange(materials);
                 context.SaveChanges();
             }
