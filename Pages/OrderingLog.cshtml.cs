@@ -264,7 +264,8 @@ public class OrderingLogModel : PageModel
                 case "pastdue":
                     filtered = filtered.Where(o =>
                         o.ExpectedDate.HasValue &&
-                        o.ExpectedDate.Value.Date < YesterdayBusinessDay.Date);
+                        o.ExpectedDate.Value.Date < YesterdayBusinessDay.Date &&
+                        !o.HasLandedInYard);
                     break;
 
                 case "future":
@@ -542,9 +543,9 @@ public class OrderingLogModel : PageModel
         var lower = loadType.ToLowerInvariant();
         if (lower.Contains("valve")) return "badge-valves";
         if (lower.Contains("flange") || lower.Contains("fitting")) return "badge-flanges";
-        if (lower.Contains("pipe")) return "badge-pipe";
-        if (lower.Contains("sng") || lower.Contains("bolt") || lower.Contains("fastener")) return "badge-sng";
         if (lower.Contains("support")) return "badge-supports";
+        if (lower.Contains("pipe")) return "badge-pipe";
+        if (lower.Contains("sng") || lower.Contains("bolt") || lower.Contains("fastener") || lower.Contains("stud") || lower.Contains("gasket")) return "badge-sng";
         if (lower.Contains("electrical")) return "badge-electrical";
         if (lower.Contains("instrument")) return "badge-instrumentation";
         return "badge-default";
