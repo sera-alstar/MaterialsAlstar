@@ -64,11 +64,23 @@
     </div>
 
     <div class="hs-title-row">
-        <div class="d-flex align-items-center gap-3">
+        <div class="d-flex align-items-center gap-3 flex-wrap">
             <h1 class="hs-page-title mb-0">
                 Expected Shipments
                 <span class="hs-count-badge" id="recordCountBadge">@Model.Orders.Count shipments</span>
             </h1>
+            @if (Model.IsDevAdmin)
+            {
+                <span class="badge bg-dark text-white px-2 py-1 small">
+                    <i class="bi bi-shield-lock me-1"></i>Dev Admin &bull; @(string.IsNullOrWhiteSpace(Model.YardFilter) || Model.YardFilter == "all" ? "All 4 Yards" : Model.YardFilter)
+                </span>
+            }
+            else
+            {
+                <span class="badge bg-primary-subtle text-primary border border-primary-subtle px-2 py-1 small fw-semibold">
+                    <i class="bi bi-geo-alt-fill me-1"></i>Yard: @Model.CurrentPersona.AssignedYard
+                </span>
+            }
             <span class="badge bg-light text-muted border px-2 py-1 small">
                 <i class="bi bi-calendar-event me-1"></i> Monday &ndash; Friday receiving window
             </span>
@@ -83,6 +95,7 @@
             <!-- Date Context & Picker -->
             <form method="get" class="d-flex align-items-center gap-2">
                 <input type="hidden" name="ViewMode" value="@Model.ViewMode" />
+                @if (!string.IsNullOrEmpty(Model.YardFilter)) { <input type="hidden" name="YardFilter" value="@Model.YardFilter" /> }
                 @if (!string.IsNullOrEmpty(Model.VendorFilter)) { <input type="hidden" name="VendorFilter" value="@Model.VendorFilter" /> }
                 @if (!string.IsNullOrEmpty(Model.LoadTypeFilter)) { <input type="hidden" name="LoadTypeFilter" value="@Model.LoadTypeFilter" /> }
                 @if (!string.IsNullOrEmpty(Model.YardStatusFilter)) { <input type="hidden" name="YardStatusFilter" value="@Model.YardStatusFilter" /> }
@@ -96,7 +109,7 @@
 
                 @if (Model.ReferenceDate.Date != DateTime.Today)
                 {
-                    <a asp-page="/OrderingLog" asp-route-ViewMode="@Model.ViewMode" class="hs-btn-secondary btn-sm py-1 px-2" title="Reset to Today">
+                    <a asp-page="/OrderingLog" asp-route-ViewMode="@Model.ViewMode" asp-route-YardFilter="@Model.YardFilter" class="hs-btn-secondary btn-sm py-1 px-2" title="Reset to Today">
                         <i class="bi bi-arrow-counterclockwise"></i> Today
                     </a>
                 }
@@ -134,6 +147,7 @@
         <a asp-page="/OrderingLog" 
            asp-route-ViewMode="3day" 
            asp-route-ReferenceDateStr="@Model.ReferenceDate.ToString("yyyy-MM-dd")"
+           asp-route-YardFilter="@Model.YardFilter"
            asp-route-VendorFilter="@Model.VendorFilter"
            asp-route-LoadTypeFilter="@Model.LoadTypeFilter"
            asp-route-SearchTerm="@Model.SearchTerm"
@@ -147,6 +161,7 @@
         <a asp-page="/OrderingLog" 
            asp-route-ViewMode="pastdue" 
            asp-route-ReferenceDateStr="@Model.ReferenceDate.ToString("yyyy-MM-dd")"
+           asp-route-YardFilter="@Model.YardFilter"
            asp-route-VendorFilter="@Model.VendorFilter"
            asp-route-LoadTypeFilter="@Model.LoadTypeFilter"
            asp-route-SearchTerm="@Model.SearchTerm"
@@ -160,6 +175,7 @@
         <a asp-page="/OrderingLog" 
            asp-route-ViewMode="future" 
            asp-route-ReferenceDateStr="@Model.ReferenceDate.ToString("yyyy-MM-dd")"
+           asp-route-YardFilter="@Model.YardFilter"
            asp-route-VendorFilter="@Model.VendorFilter"
            asp-route-LoadTypeFilter="@Model.LoadTypeFilter"
            asp-route-SearchTerm="@Model.SearchTerm"
@@ -173,6 +189,7 @@
         <a asp-page="/OrderingLog" 
            asp-route-ViewMode="all" 
            asp-route-ReferenceDateStr="@Model.ReferenceDate.ToString("yyyy-MM-dd")"
+           asp-route-YardFilter="@Model.YardFilter"
            asp-route-VendorFilter="@Model.VendorFilter"
            asp-route-LoadTypeFilter="@Model.LoadTypeFilter"
            asp-route-SearchTerm="@Model.SearchTerm"
@@ -302,6 +319,18 @@
                        placeholder="Search Job#, PO#, or JP Key (e.g. 251078C0123)..." />
             </div>
 
+            <!-- Yard Filter Dropdown (Dev Admin Only) -->
+            @if (Model.IsDevAdmin)
+            {
+                <select name="YardFilter" class="form-select form-select-sm" style="width: 165px;" onchange="this.form.submit()">
+                    <option value="all" selected="@(string.IsNullOrEmpty(Model.YardFilter) || Model.YardFilter == "all")">All Yards (@Model.YardOptions.Count)</option>
+                    @foreach (var y in Model.YardOptions)
+                    {
+                        <option value="@y" selected="@(Model.YardFilter == y)">@y</option>
+                    }
+                </select>
+            }
+
             <!-- Vendor Filter Dropdown -->
             <select name="VendorFilter" class="form-select form-select-sm" style="width: 170px;" onchange="this.form.submit()">
                 <option value="">All Vendors (@Model.VendorOptions.Count)</option>
@@ -331,7 +360,7 @@
                 <i class="bi bi-funnel"></i> Apply
             </button>
 
-            @if (!string.IsNullOrEmpty(Model.SearchTerm) || !string.IsNullOrEmpty(Model.VendorFilter) || !string.IsNullOrEmpty(Model.LoadTypeFilter) || !string.IsNullOrEmpty(Model.YardStatusFilter))
+            @if (!string.IsNullOrEmpty(Model.SearchTerm) || !string.IsNullOrEmpty(Model.VendorFilter) || !string.IsNullOrEmpty(Model.LoadTypeFilter) || !string.IsNullOrEmpty(Model.YardStatusFilter) || (Model.IsDevAdmin && !string.IsNullOrEmpty(Model.YardFilter) && Model.YardFilter != "all"))
             {
                 <a asp-page="/OrderingLog" asp-route-ViewMode="@Model.ViewMode" asp-route-ReferenceDateStr="@Model.ReferenceDate.ToString("yyyy-MM-dd")" class="text-decoration-none text-danger small ms-1">
                     <i class="bi bi-x-circle"></i> Clear filters
@@ -441,19 +470,39 @@
                                 data-loadtype="@order.LoadType"
                                 data-expected="@(order.ExpectedDate?.ToString("yyyy-MM-dd") ?? "")"
                                 data-expected-ts="@(order.ExpectedDate.HasValue ? order.ExpectedDate.Value.Ticks : 0)"
+                                data-haslanded="@order.HasLandedInYard.ToString()"
+                                data-actualarrival="@(order.ActualArrivalDate?.ToString("g") ?? "")"
                                 data-yardstatus="@(order.HasLandedInYard ? "Landed in Yard" : (order.ExpectedDate.HasValue && order.ExpectedDate.Value.Date < Model.YesterdayBusinessDay.Date ? "Overdue In Transit" : "In Transit"))"
                                 data-recstatus="@order.ReceivingStatus"
                                 data-client="@(order.ClientName ?? "")"
                                 data-pm="@(order.ProjectManager ?? "")"
                                 data-notes="@(order.Notes ?? "")"
-                                onclick="openOrderDrawer('@order.Id', '@order.JpKey', '@order.JobNumber', '@order.PoNumber', '@Html.Raw(order.VendorName)', '@Html.Raw(order.PackingSlipNumber)', '@Html.Raw(order.LoadType)', '@(order.ExpectedDate?.ToString("yyyy-MM-dd") ?? "")', '@order.HasLandedInYard', '@(order.ActualArrivalDate?.ToString("g") ?? "")', '@order.ReceivingStatus', '@order.ClientName', '@order.ProjectManager', '@Html.Raw(order.Notes)')">
-                                <!-- JP Key & Job # with client -->
+                                data-destyard="@order.DestinationYard"
+                                data-originyard="@(order.OriginYard ?? "")"
+                                onclick="openOrderDrawerFromRow(this)">
+                                <!-- JP Key & Job # with client & yard badges -->
                                 <td>
                                     <span class="badge bg-dark-subtle text-dark border font-monospace fw-bold" style="font-size: 11px;">@order.JpKey</span>
                                     <div class="text-muted small mt-1">@order.JobNumber</div>
                                     @if (!string.IsNullOrEmpty(order.ClientName))
                                     {
                                         <div class="text-muted" style="font-size: 10px;">@order.ClientName</div>
+                                    }
+                                    @if (Model.IsDevAdmin)
+                                    {
+                                        <div class="mt-1">
+                                            <span class="badge bg-info-subtle text-dark border border-info-subtle" style="font-size: 10px;">
+                                                <i class="bi bi-geo-alt me-1"></i>@order.DestinationYard
+                                            </span>
+                                        </div>
+                                    }
+                                    @if (order.IsInterYardTransfer)
+                                    {
+                                        <div class="mt-1">
+                                            <span class="badge bg-primary-subtle text-primary border border-primary-subtle fw-semibold" style="font-size: 10px;">
+                                                <i class="bi bi-arrow-left-right me-1"></i>Inter-Yard from @(string.IsNullOrWhiteSpace(order.OriginYard) ? "Alstar Yard" : order.OriginYard)
+                                            </span>
+                                        </div>
                                     }
                                 </td>
 
@@ -576,12 +625,12 @@
                                 <td style="text-align: right;">
                                     <div class="d-flex align-items-center justify-content-end gap-1">
                                         <button class="btn btn-sm btn-primary py-1 px-2 fw-semibold" type="button"
-                                                onclick="event.stopPropagation(); openAcceptModal('@order.Id', '@order.JpKey', '@order.JobNumber', '@order.PoNumber', '@Html.Raw(order.VendorName)', '@Html.Raw(order.PackingSlipNumber)', '@Html.Raw(order.LoadType)')"
+                                                onclick="event.stopPropagation(); openAcceptModalFromRow(this.closest('tr'))"
                                                 title="Accept shipment and check into yard">
                                             <i class="bi bi-box-arrow-in-down me-1"></i> Accept
                                         </button>
                                         <button class="btn btn-sm btn-light border py-1 px-2" type="button" 
-                                                onclick="event.stopPropagation(); openOrderDrawer('@order.Id', '@order.JpKey', '@order.JobNumber', '@order.PoNumber', '@Html.Raw(order.VendorName)', '@Html.Raw(order.PackingSlipNumber)', '@Html.Raw(order.LoadType)', '@(order.ExpectedDate?.ToString("yyyy-MM-dd") ?? "")', '@order.HasLandedInYard', '@(order.ActualArrivalDate?.ToString("g") ?? "")', '@order.ReceivingStatus', '@order.ClientName', '@order.ProjectManager', '@Html.Raw(order.Notes)')"
+                                                onclick="event.stopPropagation(); openOrderDrawerFromRow(this.closest('tr'))"
                                                 title="View Details">
                                             <i class="bi bi-eye"></i>
                                         </button>
@@ -604,6 +653,7 @@
                 <input type="hidden" name="expectedOrderId" id="acceptOrderId" />
                 <input type="hidden" name="ViewMode" value="@Model.ViewMode" />
                 <input type="hidden" name="ReferenceDateStr" value="@Model.ReferenceDate.ToString("yyyy-MM-dd")" />
+                <input type="hidden" name="YardFilter" value="@Model.YardFilter" />
 
                 <div class="modal-header bg-light">
                     <div>
@@ -757,6 +807,7 @@
             <form method="post" asp-page-handler="CreateNewShipment" enctype="multipart/form-data">
                 <input type="hidden" name="ViewMode" value="@Model.ViewMode" />
                 <input type="hidden" name="ReferenceDateStr" value="@Model.ReferenceDate.ToString("yyyy-MM-dd")" />
+                <input type="hidden" name="YardFilter" value="@Model.YardFilter" />
 
                 <div class="modal-header bg-warning-subtle border-bottom border-warning-subtle">
                     <div>
@@ -970,6 +1021,25 @@
                             </div>
                         </div>
 
+                        <!-- Destination Yard -->
+                        <div class="col-md-6">
+                            <label class="form-label fw-semibold small">Receiving Yard <span class="text-danger">*</span></label>
+                            @if (Model.IsDevAdmin)
+                            {
+                                <select name="destinationYard" class="form-select" required>
+                                    @foreach (var y in Model.YardOptions)
+                                    {
+                                        <option value="@y" selected="@(Model.YardFilter == y)">@y</option>
+                                    }
+                                </select>
+                            }
+                            else
+                            {
+                                <input type="hidden" name="destinationYard" value="@Model.CurrentPersona.AssignedYard" />
+                                <input type="text" class="form-control bg-light" value="@Model.CurrentPersona.AssignedYard" readonly />
+                            }
+                        </div>
+
                         <!-- Staging Location -->
                         <div class="col-md-6">
                             <label class="form-label fw-semibold small">Staging Location <span class="text-danger">*</span></label>
@@ -1122,6 +1192,41 @@
 @section Scripts {
 <script>
     var currentDrawerOrder = null;
+
+    function openOrderDrawerFromRow(row) {
+        if (!row) return;
+        var d = row.dataset;
+        openOrderDrawer(
+            d.id,
+            d.jpkey,
+            d.job,
+            d.po,
+            d.vendor,
+            d.slip,
+            d.loadtype,
+            d.expected,
+            d.haslanded,
+            d.actualarrival,
+            d.recstatus,
+            d.client,
+            d.pm,
+            d.notes
+        );
+    }
+
+    function openAcceptModalFromRow(row) {
+        if (!row) return;
+        var d = row.dataset;
+        openAcceptModal(
+            d.id,
+            d.jpkey,
+            d.job,
+            d.po,
+            d.vendor,
+            d.slip,
+            d.loadtype
+        );
+    }
 
     function openOrderDrawer(id, jpKey, job, po, vendor, packingSlip, loadType, expectedDate, hasLanded, actualArrival, recStatus, client, pm, notes) {
         currentDrawerOrder = { id, jpKey, job, po, vendor, packingSlip, loadType };

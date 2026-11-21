@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Mvc.RazorPages;
 using Microsoft.EntityFrameworkCore;
 using MaterialsAlstar.Data;
 using MaterialsAlstar.Models;
+using MaterialsAlstar.Services;
 
 namespace MaterialsAlstar.Pages;
 
@@ -11,12 +12,22 @@ public class OrderingLogModel : PageModel
 {
     private readonly AppDbContext _context;
     private readonly IWebHostEnvironment _env;
+    private readonly IUserPersonaService _personaService;
 
-    public OrderingLogModel(AppDbContext context, IWebHostEnvironment env)
+    public OrderingLogModel(AppDbContext context, IWebHostEnvironment env, IUserPersonaService? personaService = null)
     {
         _context = context;
         _env = env;
+        _personaService = personaService ?? new UserPersonaService();
     }
+
+    // Persona & Yard Scoping
+    public UserPersona CurrentPersona => _personaService.CurrentPersona;
+    public bool IsDevAdmin => CurrentPersona.IsDevAdmin;
+    public IReadOnlyList<string> YardOptions => _personaService.Yards;
+
+    [BindProperty(SupportsGet = true)]
+    public string? YardFilter { get; set; }
 
     // Filters
     [BindProperty(SupportsGet = true)]
@@ -96,19 +107,37 @@ public class OrderingLogModel : PageModel
 
         ComputeBusinessDays();
 
-        // 2. Fetch all open material orders (exclude structural steel)
-        var allOpenOrders = await _context.ExpectedOrders
+        // 2. Fetch all open material orders (exclude structural steel) and apply strict yard persona scoping
+        var openOrderCandidates = await _context.ExpectedOrders
             .Where(o => !o.IsStructural && o.ReceivingStatus != "Received")
             .ToListAsync();
+
+        var allOpenOrders = openOrderCandidates
+            .Where(o => _personaService.CanAccessYard(o.DestinationYard))
+            .ToList();
+
+        if (IsDevAdmin &&
+            !string.IsNullOrWhiteSpace(YardFilter) &&
+            !YardFilter.Equals("all", StringComparison.OrdinalIgnoreCase))
+        {
+            var normalizedYardFilter = YardFilter.Trim();
+            allOpenOrders = allOpenOrders
+                .Where(o => string.Equals(
+                    string.IsNullOrWhiteSpace(o.DestinationYard) ? "Shep North" : o.DestinationYard.Trim(),
+                    normalizedYardFilter,
+                    StringComparison.OrdinalIgnoreCase))
+                .ToList();
+        }
 
         TotalOpenOrders = allOpenOrders.Count;
         LandedInYardCount = allOpenOrders.Count(o => o.HasLandedInYard);
 
-        // Calculate KPI counts
+        // Calculate KPI counts (include unlanded inter-yard transfers in active arrival window)
         TotalWindowOrders = allOpenOrders.Count(o =>
-            o.ExpectedDate.HasValue &&
-            o.ExpectedDate.Value.Date >= YesterdayBusinessDay.Date &&
-            o.ExpectedDate.Value.Date <= TomorrowBusinessDay.Date);
+            (o.IsInterYardTransfer && !o.HasLandedInYard) ||
+            (o.ExpectedDate.HasValue &&
+             o.ExpectedDate.Value.Date >= YesterdayBusinessDay.Date &&
+             o.ExpectedDate.Value.Date <= TomorrowBusinessDay.Date));
 
         PastDueCount = allOpenOrders.Count(o =>
             o.ExpectedDate.HasValue &&
@@ -142,53 +171,42 @@ public class OrderingLogModel : PageModel
             .OrderBy(j => j)
             .ToList();
 
-
-        // Populate Auto-suggest Options for Create New Shipment Modal
-        var expectedVendors = await _context.ExpectedOrders
-            .Select(o => o.VendorName)
-            .Where(v => !string.IsNullOrWhiteSpace(v))
-            .Distinct()
+        // Populate Auto-suggest Options for Create New Shipment Modal using two consolidated queries
+        var expectedSuggestions = await _context.ExpectedOrders
+            .Select(o => new
+            {
+                o.VendorName,
+                o.PoNumber,
+                JobNumber = (string?)o.JobNumber,
+                o.LoadType,
+                ClientName = (string?)o.ClientName
+            })
             .ToListAsync();
 
-        var receivingVendors = await _context.ReceivingLogs
-            .Select(r => r.VendorName)
-            .Where(v => !string.IsNullOrWhiteSpace(v))
-            .Distinct()
+        var receivingSuggestions = await _context.ReceivingLogs
+            .Select(r => new
+            {
+                r.VendorName,
+                r.PoNumber,
+                r.JobNumber,
+                r.LoadType,
+                r.ClientName
+            })
             .ToListAsync();
 
-        ExistingVendors = expectedVendors
-            .Concat(receivingVendors)
-            .Select(v => v.Trim())
+        var combinedSuggestions = expectedSuggestions.Concat(receivingSuggestions).ToList();
+
+        ExistingVendors = combinedSuggestions
+            .Select(s => s.VendorName)
             .Where(v => !string.IsNullOrWhiteSpace(v))
+            .Select(v => v!.Trim())
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .OrderBy(v => v)
             .ToList();
 
-        var expectedPOs = await _context.ExpectedOrders
-            .Where(o => !string.IsNullOrWhiteSpace(o.PoNumber))
-            .Select(o => new PoLookupOption
-            {
-                PoNumber = o.PoNumber.Trim(),
-                VendorName = o.VendorName,
-                JobNumber = o.JobNumber,
-                LoadType = o.LoadType
-            })
-            .ToListAsync();
-
-        var receivingPOs = await _context.ReceivingLogs
-            .Where(r => !string.IsNullOrWhiteSpace(r.PoNumber))
-            .Select(r => new PoLookupOption
-            {
-                PoNumber = r.PoNumber.Trim(),
-                VendorName = r.VendorName,
-                JobNumber = r.JobNumber,
-                LoadType = r.LoadType
-            })
-            .ToListAsync();
-
-        ExistingPOs = expectedPOs
-            .Concat(receivingPOs)
-            .GroupBy(p => p.PoNumber, StringComparer.OrdinalIgnoreCase)
+        ExistingPOs = combinedSuggestions
+            .Where(s => !string.IsNullOrWhiteSpace(s.PoNumber))
+            .GroupBy(s => s.PoNumber!.Trim(), StringComparer.OrdinalIgnoreCase)
             .Select(g => new PoLookupOption
             {
                 PoNumber = g.Key,
@@ -199,27 +217,9 @@ public class OrderingLogModel : PageModel
             .OrderBy(p => p.PoNumber)
             .ToList();
 
-        var expectedJobs = await _context.ExpectedOrders
-            .Where(o => !string.IsNullOrWhiteSpace(o.JobNumber))
-            .Select(o => new JobLookupOption
-            {
-                JobNumber = o.JobNumber.Trim(),
-                ClientName = o.ClientName
-            })
-            .ToListAsync();
-
-        var receivingJobs = await _context.ReceivingLogs
-            .Where(r => !string.IsNullOrWhiteSpace(r.JobNumber))
-            .Select(r => new JobLookupOption
-            {
-                JobNumber = r.JobNumber!.Trim(),
-                ClientName = r.ClientName
-            })
-            .ToListAsync();
-
-        ExistingJobs = expectedJobs
-            .Concat(receivingJobs)
-            .GroupBy(j => j.JobNumber, StringComparer.OrdinalIgnoreCase)
+        ExistingJobs = combinedSuggestions
+            .Where(s => !string.IsNullOrWhiteSpace(s.JobNumber))
+            .GroupBy(s => s.JobNumber!.Trim(), StringComparer.OrdinalIgnoreCase)
             .Select(g => new JobLookupOption
             {
                 JobNumber = g.Key,
@@ -229,8 +229,7 @@ public class OrderingLogModel : PageModel
             .ToList();
 
         // 3. Search Logic
-        // If a SearchTerm / JP Key is provided, search across ALL open orders (even outside the 3-day window)
-        // because an arriving shipment might have been expected anytime.
+        // If a SearchTerm / JP Key is provided, search across ALL accessible open orders
         IEnumerable<ExpectedOrder> filtered;
 
         if (!string.IsNullOrWhiteSpace(SearchTerm))
@@ -240,14 +239,15 @@ public class OrderingLogModel : PageModel
             var termClean = term.Replace("-", "").Replace(" ", "");
 
             filtered = allOpenOrders.Where(o =>
-                o.JpKey.ToLowerInvariant().Contains(termClean) ||
+                (o.JpKey ?? string.Empty).ToLowerInvariant().Contains(termClean) ||
                 $"{o.JobNumber}{o.PoNumber}".ToLowerInvariant().Contains(termClean) ||
-                o.JobNumber.ToLowerInvariant().Contains(term) ||
-                o.PoNumber.ToLowerInvariant().Contains(term) ||
-                o.VendorName.ToLowerInvariant().Contains(term) ||
-                o.PackingSlipNumber.ToLowerInvariant().Contains(term) ||
-                o.ClientName.ToLowerInvariant().Contains(term) ||
-                o.LoadType.ToLowerInvariant().Contains(term));
+                (o.JobNumber ?? string.Empty).ToLowerInvariant().Contains(term) ||
+                (o.PoNumber ?? string.Empty).ToLowerInvariant().Contains(term) ||
+                (o.VendorName ?? string.Empty).ToLowerInvariant().Contains(term) ||
+                (o.PackingSlipNumber ?? string.Empty).ToLowerInvariant().Contains(term) ||
+                (o.BolNumber ?? string.Empty).ToLowerInvariant().Contains(term) ||
+                (o.ClientName ?? string.Empty).ToLowerInvariant().Contains(term) ||
+                (o.LoadType ?? string.Empty).ToLowerInvariant().Contains(term));
 
             if (!filtered.Any())
             {
@@ -291,9 +291,10 @@ public class OrderingLogModel : PageModel
                 case "3day":
                 default:
                     filtered = filtered.Where(o =>
-                        o.ExpectedDate.HasValue &&
-                        o.ExpectedDate.Value.Date >= YesterdayBusinessDay.Date &&
-                        o.ExpectedDate.Value.Date <= TomorrowBusinessDay.Date);
+                        (o.IsInterYardTransfer && !o.HasLandedInYard) ||
+                        (o.ExpectedDate.HasValue &&
+                         o.ExpectedDate.Value.Date >= YesterdayBusinessDay.Date &&
+                         o.ExpectedDate.Value.Date <= TomorrowBusinessDay.Date));
                     break;
             }
         }
@@ -301,12 +302,12 @@ public class OrderingLogModel : PageModel
         // 4. Apply additional interactive filters
         if (!string.IsNullOrWhiteSpace(VendorFilter))
         {
-            filtered = filtered.Where(o => o.VendorName.Equals(VendorFilter, StringComparison.OrdinalIgnoreCase));
+            filtered = filtered.Where(o => string.Equals(o.VendorName, VendorFilter, StringComparison.OrdinalIgnoreCase));
         }
 
         if (!string.IsNullOrWhiteSpace(LoadTypeFilter))
         {
-            filtered = filtered.Where(o => o.LoadType.Equals(LoadTypeFilter, StringComparison.OrdinalIgnoreCase));
+            filtered = filtered.Where(o => string.Equals(o.LoadType, LoadTypeFilter, StringComparison.OrdinalIgnoreCase));
         }
 
         if (!string.IsNullOrWhiteSpace(YardStatusFilter))
@@ -321,9 +322,10 @@ public class OrderingLogModel : PageModel
             }
         }
 
-        // 5. Order results: Landed in yard first, then by expected date, job, and PO
+        // 5. Order results: Unlanded inter-yard transfers & landed orders first, then expected date, job, PO
         Orders = filtered
-            .OrderByDescending(o => o.HasLandedInYard)
+            .OrderByDescending(o => o.IsInterYardTransfer && !o.HasLandedInYard)
+            .ThenByDescending(o => o.HasLandedInYard)
             .ThenBy(o => o.ExpectedDate)
             .ThenBy(o => o.JobNumber)
             .ThenBy(o => o.PoNumber)
@@ -355,16 +357,28 @@ public class OrderingLogModel : PageModel
             photoPath = await SaveUploadedPhotoAsync(shipmentPhoto, order.JpKey);
         }
 
+        var effectiveStagingLocation = string.IsNullOrWhiteSpace(stagingLocation) ? "Walkway" : stagingLocation.Trim();
+        var effectiveYard = string.IsNullOrWhiteSpace(order.DestinationYard)
+            ? (_personaService.CurrentPersona.AssignedYard ?? "Shep North")
+            : order.DestinationYard.Trim();
+        var cleanSlip = packingSlipNumber?.Trim() ?? string.Empty;
+        var cleanBol = bolNumber?.Trim() ?? string.Empty;
+
         // Update ExpectedOrder status
         order.HasLandedInYard = true;
         order.ActualArrivalDate = DateTime.Now;
         order.YardStatus = "Landed in Yard";
         order.ReceivingStatus = "Pending Inspection";
-        order.PackingSlipNumber = string.IsNullOrWhiteSpace(order.PackingSlipNumber)
-            ? packingSlipNumber
-            : (order.PackingSlipNumber.Contains(packingSlipNumber) ? order.PackingSlipNumber : $"{order.PackingSlipNumber}, {packingSlipNumber}");
-        order.BolNumber = bolNumber;
-        order.StagingLocation = stagingLocation;
+        if (!string.IsNullOrWhiteSpace(cleanSlip))
+        {
+            order.PackingSlipNumber = string.IsNullOrWhiteSpace(order.PackingSlipNumber)
+                ? cleanSlip
+                : (order.PackingSlipNumber.Contains(cleanSlip, StringComparison.OrdinalIgnoreCase)
+                    ? order.PackingSlipNumber
+                    : $"{order.PackingSlipNumber}, {cleanSlip}");
+        }
+        order.BolNumber = cleanBol;
+        order.StagingLocation = effectiveStagingLocation;
         order.PalletCount = palletCount;
         order.CrateCount = crateCount;
         order.BoxCount = boxCount;
@@ -373,37 +387,80 @@ public class OrderingLogModel : PageModel
             order.PhotoPath = photoPath;
         }
 
-        // Create new entry in Receiving Log
+        // Create new entry in Receiving Log carrying multi-yard & source BOL context
         var receivingEntry = new ReceivingLogEntry
         {
             JpKey = order.JpKey,
             JobNumber = order.JobNumber,
             PoNumber = order.PoNumber,
             VendorName = order.VendorName,
-            PackingSlipNumber = packingSlipNumber,
-            BolNumber = bolNumber,
+            PackingSlipNumber = cleanSlip,
+            BolNumber = cleanBol,
             PalletCount = palletCount,
             CrateCount = crateCount,
             BoxCount = boxCount,
-            LoadType = string.IsNullOrWhiteSpace(selectedLoadType) ? order.LoadType : selectedLoadType,
-            StagingLocation = stagingLocation,
+            LoadType = string.IsNullOrWhiteSpace(selectedLoadType) ? order.LoadType : selectedLoadType.Trim(),
+            StagingLocation = effectiveStagingLocation,
             ArrivalDateTime = DateTime.Now,
             PhotoPath = photoPath,
             Status = "Landed - Pending Inspection",
-            IsAdminVerified = true, // Expected from SCM, automatically verified
+            IsAdminVerified = true, // Expected from SCM / inter-yard BOL, automatically verified
             ExpectedOrderId = order.Id,
             ClientName = order.ClientName,
             ProjectManager = order.ProjectManager,
-            Notes = checkInNotes
+            Notes = checkInNotes,
+            YardName = effectiveYard,
+            OriginYard = order.OriginYard,
+            SourceBolId = order.SourceBolId
         };
 
         _context.ReceivingLogs.Add(receivingEntry);
         await _context.SaveChangesAsync();
 
-        TempData["SuccessMessage"] = $"Shipment for {order.JpKey} ({order.VendorName}) successfully accepted and checked into yard at {stagingLocation}! Logged into Receiving Log.";
+        // Pre-hydrate InspectionLineItems when accepting an Inter-Yard BOL transfer
+        if (order.SourceBolId.HasValue)
+        {
+            var bolLines = await _context.BolLineItems
+                .Where(li => li.BillOfLadingId == order.SourceBolId.Value)
+                .OrderBy(li => li.Id)
+                .ToListAsync();
+
+            for (int i = 0; i < bolLines.Count; i++)
+            {
+                var li = bolLines[i];
+                var idx = i + 1;
+                _context.InspectionLines.Add(new InspectionLineItem
+                {
+                    ReceivingLogEntryId = receivingEntry.Id,
+                    JpKey = order.JpKey,
+                    PoNumber = order.PoNumber,
+                    PoLineNumber = $"{idx}.00",
+                    ItemDescription = li.Description,
+                    BomId = li.BomId,
+                    QuantityOrdered = li.Quantity,
+                    QuantityPreviouslyReceived = 0,
+                    QuantityDue = li.Quantity,
+                    UnitOfMeasure = string.IsNullOrWhiteSpace(li.Unit) ? "EA" : li.Unit,
+                    QuantityReceivedThisShipment = li.Quantity,
+                    HeatNumber = li.HeatNumber,
+                    SerialNumber = li.SerialOrTagNumber,
+                    StorageLocation = effectiveStagingLocation,
+                    Notes = li.Notes ?? string.Empty,
+                    HasError = false,
+                    SourceBolLineItemId = li.Id
+                });
+            }
+
+            if (bolLines.Count > 0)
+            {
+                await _context.SaveChangesAsync();
+            }
+        }
+
+        TempData["SuccessMessage"] = $"Shipment for {order.JpKey} ({order.VendorName}) successfully accepted and checked into {effectiveYard} at {effectiveStagingLocation}! Logged into Receiving Log.";
         TempData["NewReceivingId"] = receivingEntry.Id;
 
-        return RedirectToPage(new { ViewMode, ReferenceDateStr });
+        return RedirectToPage(new { ViewMode, ReferenceDateStr, YardFilter });
     }
 
     public async Task<IActionResult> OnPostCreateNewShipmentAsync(
@@ -418,11 +475,21 @@ public class OrderingLogModel : PageModel
         string loadType,
         string stagingLocation,
         IFormFile? shipmentPhoto,
-        string? notes)
+        string? notes,
+        string? destinationYard = null)
     {
+        var cleanPo = poNumber?.Trim() ?? string.Empty;
+        var cleanVendor = vendorName?.Trim() ?? string.Empty;
+        var cleanSlip = packingSlipNumber?.Trim() ?? string.Empty;
+        var cleanBol = bolNumber?.Trim() ?? string.Empty;
+        var effectiveStaging = string.IsNullOrWhiteSpace(stagingLocation) ? "Walkway" : stagingLocation.Trim();
+        var effectiveYard = !string.IsNullOrWhiteSpace(destinationYard)
+            ? (UserPersonaService.NormalizeYardName(destinationYard) ?? destinationYard.Trim())
+            : (_personaService.CurrentPersona.AssignedYard ?? "Shep North");
+
         string jpKey = string.IsNullOrWhiteSpace(jobNumber)
-            ? $"UNKNOWN-{poNumber.Trim()}"
-            : $"{jobNumber.Trim()}{poNumber.Trim()}";
+            ? $"UNKNOWN-{cleanPo}"
+            : $"{jobNumber.Trim()}{cleanPo}";
 
         string? photoPath = null;
         if (shipmentPhoto != null && shipmentPhoto.Length > 0)
@@ -434,36 +501,37 @@ public class OrderingLogModel : PageModel
         {
             JpKey = jpKey,
             JobNumber = string.IsNullOrWhiteSpace(jobNumber) ? null : jobNumber.Trim(),
-            PoNumber = poNumber.Trim(),
-            VendorName = vendorName.Trim(),
-            PackingSlipNumber = packingSlipNumber.Trim(),
-            BolNumber = bolNumber.Trim(),
+            PoNumber = cleanPo,
+            VendorName = cleanVendor,
+            PackingSlipNumber = cleanSlip,
+            BolNumber = cleanBol,
             PalletCount = palletCount,
             CrateCount = crateCount,
             BoxCount = boxCount,
             LoadType = loadType,
-            StagingLocation = stagingLocation,
+            StagingLocation = effectiveStaging,
             ArrivalDateTime = DateTime.Now,
             PhotoPath = photoPath,
             Status = "Pending Admin Verification",
             IsAdminVerified = false, // Must be verified by materials admin
-            Notes = notes
+            Notes = notes,
+            YardName = effectiveYard
         };
 
         _context.ReceivingLogs.Add(entry);
         await _context.SaveChangesAsync();
 
-        TempData["WarningMessage"] = $"Unscheduled shipment for PO {poNumber} ({vendorName}) accepted at yard ({stagingLocation}) and submitted for Materials Admin verification before appearing in receiving queue.";
+        TempData["WarningMessage"] = $"Unscheduled shipment for PO {cleanPo} ({cleanVendor}) accepted at {effectiveYard} ({effectiveStaging}) and submitted for Materials Admin verification before appearing in receiving queue.";
         TempData["NewReceivingId"] = entry.Id;
 
-        return RedirectToPage(new { ViewMode, ReferenceDateStr });
+        return RedirectToPage(new { ViewMode, ReferenceDateStr, YardFilter });
     }
 
     private async Task<string> SaveUploadedPhotoAsync(IFormFile photo, string identifier)
     {
         try
         {
-            var webRoot = _env.WebRootPath ?? Path.Combine(Directory.GetCurrentDirectory(), "wwwroot");
+            var webRoot = _env?.WebRootPath ?? Path.Combine(Directory.GetCurrentDirectory(), "wwwroot");
             var uploadsDir = Path.Combine(webRoot, "uploads", "shipments");
             if (!Directory.Exists(uploadsDir))
             {
@@ -538,8 +606,9 @@ public class OrderingLogModel : PageModel
         return $"In {futureDiff}d";
     }
 
-    public string GetLoadTypeBadgeClass(string loadType)
+    public string GetLoadTypeBadgeClass(string? loadType)
     {
+        if (string.IsNullOrWhiteSpace(loadType)) return "badge-default";
         var lower = loadType.ToLowerInvariant();
         if (lower.Contains("valve")) return "badge-valves";
         if (lower.Contains("flange") || lower.Contains("fitting")) return "badge-flanges";

@@ -1,6 +1,7 @@
 using MaterialsAlstar.Data;
 using MaterialsAlstar.Models;
 using MaterialsAlstar.Pages;
+using MaterialsAlstar.Services;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -32,13 +33,18 @@ public class OrderingLogTests
         public void SaveTempData(HttpContext context, IDictionary<string, object> values) { }
     }
 
-    private (OrderingLogModel model, AppDbContext db) CreateModel(string dbName)
+    private (OrderingLogModel model, AppDbContext db) CreateModel(string dbName, string personaId = "dev-admin")
     {
         var options = new DbContextOptionsBuilder<AppDbContext>()
             .UseInMemoryDatabase(dbName)
             .Options;
 
         var db = new AppDbContext(options);
+        return CreateModelWithDb(db, personaId);
+    }
+
+    private (OrderingLogModel model, AppDbContext db) CreateModelWithDb(AppDbContext db, string personaId = "dev-admin")
+    {
         var env = new DummyWebHostEnvironment();
 
         var httpContext = new DefaultHttpContext();
@@ -52,7 +58,8 @@ public class OrderingLogTests
             ViewData = viewData
         };
 
-        var model = new OrderingLogModel(db, env)
+        var personaService = new UserPersonaService(personaId);
+        var model = new OrderingLogModel(db, env, personaService)
         {
             PageContext = pageContext,
             TempData = tempData
@@ -484,5 +491,364 @@ public class OrderingLogTests
         Assert.Equal("badge-electrical", model.GetLoadTypeBadgeClass("Electrical"));
         Assert.Equal("badge-instrumentation", model.GetLoadTypeBadgeClass("Instrumentation"));
         Assert.Equal("badge-default", model.GetLoadTypeBadgeClass("Tools & Consumables"));
+        Assert.Equal("badge-default", model.GetLoadTypeBadgeClass(null));
+    }
+
+    [Fact]
+    public async Task OnGetAsync_YardPersonaScoping_IsolatesYardsAcrossAllKpisAndSearch()
+    {
+        var options = new DbContextOptionsBuilder<AppDbContext>()
+            .UseInMemoryDatabase(nameof(OnGetAsync_YardPersonaScoping_IsolatesYardsAcrossAllKpisAndSearch))
+            .Options;
+
+        await using var db = new AppDbContext(options);
+
+        db.ExpectedOrders.AddRange(
+            new ExpectedOrder
+            {
+                JobNumber = "251078C",
+                PoNumber = "1001",
+                VendorName = "North Vendor",
+                DestinationYard = "Shep North",
+                ExpectedDate = new DateTime(2026, 10, 5),
+                ReceivingStatus = "Not Received"
+            },
+            new ExpectedOrder
+            {
+                JobNumber = "251078C",
+                PoNumber = "2001",
+                VendorName = "South Vendor",
+                DestinationYard = "Shep South",
+                ExpectedDate = new DateTime(2026, 10, 5),
+                ReceivingStatus = "Not Received"
+            },
+            new ExpectedOrder
+            {
+                JobNumber = "251078C",
+                PoNumber = "2002",
+                VendorName = "South Past Due Vendor",
+                DestinationYard = "Shep South",
+                ExpectedDate = new DateTime(2026, 9, 25),
+                ReceivingStatus = "Not Received"
+            },
+            new ExpectedOrder
+            {
+                JobNumber = "251078C",
+                PoNumber = "3001",
+                VendorName = "Fulton Vendor",
+                DestinationYard = "Fulton",
+                ExpectedDate = new DateTime(2026, 10, 5),
+                ReceivingStatus = "Not Received"
+            },
+            new ExpectedOrder
+            {
+                JobNumber = "251078C",
+                PoNumber = "4001",
+                VendorName = "Leduc Vendor",
+                DestinationYard = "Leduc",
+                ExpectedDate = new DateTime(2026, 10, 5),
+                ReceivingStatus = "Not Received"
+            }
+        );
+        await db.SaveChangesAsync();
+
+        // 1. Shep South worker sees ONLY Shep South orders in KPIs and table
+        var (southModel, _) = CreateModelWithDb(db, "shep-south");
+        southModel.ReferenceDateStr = "2026-10-05";
+        southModel.ViewMode = "3day";
+        await southModel.OnGetAsync();
+
+        Assert.False(southModel.IsDevAdmin);
+        Assert.Equal("Shep South", southModel.CurrentPersona.AssignedYard);
+        Assert.Equal(2, southModel.TotalOpenOrders);
+        Assert.Equal(1, southModel.TotalWindowOrders);
+        Assert.Equal(1, southModel.PastDueCount);
+        Assert.Single(southModel.Orders);
+        Assert.Equal("2001", southModel.Orders[0].PoNumber);
+
+        // 2. Global JP Key search for a Shep North PO MUST NOT leak to Shep South worker
+        var (southSearchModel, _) = CreateModelWithDb(db, "shep-south");
+        southSearchModel.ReferenceDateStr = "2026-10-05";
+        southSearchModel.SearchTerm = "251078C1001";
+        await southSearchModel.OnGetAsync();
+
+        Assert.True(southSearchModel.IsJpSearchActive);
+        Assert.True(southSearchModel.IsSearchNotFound);
+        Assert.Empty(southSearchModel.Orders);
+
+        // 3. Fulton & Leduc personas stay isolated to their respective yards
+        var (fultonModel, _) = CreateModelWithDb(db, "fulton");
+        fultonModel.ReferenceDateStr = "2026-10-05";
+        await fultonModel.OnGetAsync();
+        Assert.Single(fultonModel.Orders);
+        Assert.Equal("3001", fultonModel.Orders[0].PoNumber);
+
+        var (leducModel, _) = CreateModelWithDb(db, "leduc");
+        leducModel.ReferenceDateStr = "2026-10-05";
+        await leducModel.OnGetAsync();
+        Assert.Single(leducModel.Orders);
+        Assert.Equal("4001", leducModel.Orders[0].PoNumber);
+    }
+
+    [Fact]
+    public async Task OnGetAsync_DevAdmin_SeesAllFourYards_AndCanNarrowWithYardFilter()
+    {
+        var options = new DbContextOptionsBuilder<AppDbContext>()
+            .UseInMemoryDatabase(nameof(OnGetAsync_DevAdmin_SeesAllFourYards_AndCanNarrowWithYardFilter))
+            .Options;
+
+        await using var db = new AppDbContext(options);
+
+        db.ExpectedOrders.AddRange(
+            new ExpectedOrder { JobNumber = "251078C", PoNumber = "1001", DestinationYard = "Shep North", ExpectedDate = new DateTime(2026, 10, 5) },
+            new ExpectedOrder { JobNumber = "251078C", PoNumber = "2001", DestinationYard = "Shep South", ExpectedDate = new DateTime(2026, 10, 5) },
+            new ExpectedOrder { JobNumber = "251078C", PoNumber = "3001", DestinationYard = "Fulton", ExpectedDate = new DateTime(2026, 10, 5) },
+            new ExpectedOrder { JobNumber = "251078C", PoNumber = "4001", DestinationYard = "Leduc", ExpectedDate = new DateTime(2026, 10, 5) }
+        );
+        await db.SaveChangesAsync();
+
+        // Dev Admin without filter sees all 4 yards
+        var (adminAll, _) = CreateModelWithDb(db, "dev-admin");
+        adminAll.ReferenceDateStr = "2026-10-05";
+        await adminAll.OnGetAsync();
+
+        Assert.True(adminAll.IsDevAdmin);
+        Assert.Equal(4, adminAll.YardOptions.Count);
+        Assert.Equal(4, adminAll.TotalOpenOrders);
+        Assert.Equal(4, adminAll.Orders.Count);
+
+        // Dev Admin narrowed with YardFilter = "Fulton"
+        var (adminFulton, _) = CreateModelWithDb(db, "dev-admin");
+        adminFulton.ReferenceDateStr = "2026-10-05";
+        adminFulton.YardFilter = "Fulton";
+        await adminFulton.OnGetAsync();
+
+        Assert.Equal(1, adminFulton.TotalOpenOrders);
+        Assert.Single(adminFulton.Orders);
+        Assert.Equal("3001", adminFulton.Orders[0].PoNumber);
+    }
+
+    [Fact]
+    public async Task OnGetAsync_InterYardTransfer_AppearsImmediatelyInDestination3DayWindow_RegardlessOfReferenceDate()
+    {
+        var options = new DbContextOptionsBuilder<AppDbContext>()
+            .UseInMemoryDatabase(nameof(OnGetAsync_InterYardTransfer_AppearsImmediatelyInDestination3DayWindow_RegardlessOfReferenceDate))
+            .Options;
+
+        await using var db = new AppDbContext(options);
+
+        var bol = new BillOfLading
+        {
+            BolNumber = "AO26.BOL501",
+            JobNumber = "251078C",
+            OriginYard = "Shep North",
+            DestinationYard = "Shep South",
+            Status = "Signed & Dispatched"
+        };
+        db.BillsOfLading.Add(bol);
+        await db.SaveChangesAsync();
+
+        // Newly signed inter-yard truck arrives Today (DateTime.Today), while demo ReferenceDate is Oct 5, 2026
+        db.ExpectedOrders.Add(new ExpectedOrder
+        {
+            JobNumber = "251078C",
+            PoNumber = "AO26.BOL501",
+            BolNumber = "AO26.BOL501",
+            PackingSlipNumber = "AO26.BOL501",
+            VendorName = "Alstar Yard Transfer (Shep North)",
+            OriginYard = "Shep North",
+            DestinationYard = "Shep South",
+            SourceBolId = bol.Id,
+            ShipmentNature = "Inter-Yard Transfer",
+            ExpectedDate = DateTime.Today,
+            HasLandedInYard = false,
+            ReceivingStatus = "Not Received"
+        });
+        await db.SaveChangesAsync();
+
+        // Shep South sees it immediately in 3-day window
+        var (southModel, _) = CreateModelWithDb(db, "shep-south");
+        southModel.ReferenceDateStr = "2026-10-05";
+        southModel.ViewMode = "3day";
+        await southModel.OnGetAsync();
+
+        Assert.Equal(1, southModel.TotalWindowOrders);
+        Assert.Single(southModel.Orders);
+        Assert.True(southModel.Orders[0].IsInterYardTransfer);
+        Assert.Equal("Shep North", southModel.Orders[0].OriginYard);
+        Assert.Equal(bol.Id, southModel.Orders[0].SourceBolId);
+
+        // Shep North (origin) does NOT see it as an incoming order in its Ordering Log
+        var (northModel, _) = CreateModelWithDb(db, "shep-north");
+        northModel.ReferenceDateStr = "2026-10-05";
+        northModel.ViewMode = "3day";
+        await northModel.OnGetAsync();
+        Assert.Empty(northModel.Orders);
+    }
+
+    [Fact]
+    public async Task OnPostAcceptShipmentAsync_InterYardOrder_CarriesYardMetadata_AndPreHydratesInspectionLinesFromBol()
+    {
+        var (model, db) = CreateModel(
+            nameof(OnPostAcceptShipmentAsync_InterYardOrder_CarriesYardMetadata_AndPreHydratesInspectionLinesFromBol),
+            "shep-south");
+        await using var _ = db;
+
+        var bol = new BillOfLading
+        {
+            BolNumber = "AO26.BOL777",
+            JobNumber = "251078C",
+            OriginYard = "Shep North",
+            DestinationYard = "Shep South",
+            Status = "Signed & Dispatched"
+        };
+        db.BillsOfLading.Add(bol);
+        await db.SaveChangesAsync();
+
+        var bolLine1 = new BolLineItem
+        {
+            BillOfLadingId = bol.Id,
+            BolNumber = bol.BolNumber,
+            BomId = "VLV-101",
+            Description = "4\" 300# RF Gate Valve",
+            Quantity = 3,
+            Unit = "EA",
+            HeatNumber = "HT-9981A",
+            SerialOrTagNumber = "SN-4401",
+            Notes = "Handle carefully"
+        };
+        var bolLine2 = new BolLineItem
+        {
+            BillOfLadingId = bol.Id,
+            BolNumber = bol.BolNumber,
+            BomId = "FLG-202",
+            Description = "4\" 300# WN Flange",
+            Quantity = 6,
+            Unit = "EA",
+            HeatNumber = "HT-5510B",
+            SerialOrTagNumber = "",
+            Notes = ""
+        };
+        db.BolLineItems.AddRange(bolLine1, bolLine2);
+
+        var order = new ExpectedOrder
+        {
+            JobNumber = "251078C",
+            PoNumber = "AO26.BOL777",
+            BolNumber = "AO26.BOL777",
+            PackingSlipNumber = "AO26.BOL777",
+            VendorName = "Alstar Yard Transfer (Shep North)",
+            LoadType = "Valves & Flanges",
+            OriginYard = "Shep North",
+            DestinationYard = "Shep South",
+            SourceBolId = bol.Id,
+            ShipmentNature = "Inter-Yard Transfer",
+            ExpectedDate = DateTime.Today,
+            ReceivingStatus = "Not Received"
+        };
+        db.ExpectedOrders.Add(order);
+        await db.SaveChangesAsync();
+
+        // Blank stagingLocation should default to "Walkway"
+        var result = await model.OnPostAcceptShipmentAsync(
+            expectedOrderId: order.Id,
+            packingSlipNumber: "AO26.BOL777",
+            bolNumber: "AO26.BOL777",
+            palletCount: 1,
+            crateCount: 1,
+            boxCount: 0,
+            selectedLoadType: "Valves & Flanges",
+            stagingLocation: "",
+            shipmentPhoto: null,
+            checkInNotes: "Unloaded at Shep South walkway");
+
+        Assert.IsType<RedirectToPageResult>(result);
+
+        var receivingEntry = await db.ReceivingLogs.FirstOrDefaultAsync(r => r.ExpectedOrderId == order.Id);
+        Assert.NotNull(receivingEntry);
+        Assert.Equal("Shep South", receivingEntry.YardName);
+        Assert.Equal("Shep North", receivingEntry.OriginYard);
+        Assert.Equal(bol.Id, receivingEntry.SourceBolId);
+        Assert.Equal("Walkway", receivingEntry.StagingLocation);
+        Assert.Equal("Landed - Pending Inspection", receivingEntry.Status);
+        Assert.True(receivingEntry.IsAdminVerified);
+
+        var inspectionLines = await db.InspectionLines
+            .Where(l => l.ReceivingLogEntryId == receivingEntry.Id)
+            .OrderBy(l => l.PoLineNumber)
+            .ToListAsync();
+
+        Assert.Equal(2, inspectionLines.Count);
+
+        Assert.Equal("1.00", inspectionLines[0].PoLineNumber);
+        Assert.Equal("VLV-101", inspectionLines[0].BomId);
+        Assert.Equal("4\" 300# RF Gate Valve", inspectionLines[0].ItemDescription);
+        Assert.Equal(3, inspectionLines[0].QuantityOrdered);
+        Assert.Equal(3, inspectionLines[0].QuantityDue);
+        Assert.Equal(3, inspectionLines[0].QuantityReceivedThisShipment);
+        Assert.Equal("EA", inspectionLines[0].UnitOfMeasure);
+        Assert.Equal("HT-9981A", inspectionLines[0].HeatNumber);
+        Assert.Equal("SN-4401", inspectionLines[0].SerialNumber);
+        Assert.Equal("Walkway", inspectionLines[0].StorageLocation);
+        Assert.Equal(bolLine1.Id, inspectionLines[0].SourceBolLineItemId);
+        Assert.Equal(order.JpKey, inspectionLines[0].JpKey);
+        Assert.Equal(order.PoNumber, inspectionLines[0].PoNumber);
+
+        Assert.Equal("2.00", inspectionLines[1].PoLineNumber);
+        Assert.Equal("FLG-202", inspectionLines[1].BomId);
+        Assert.Equal("HT-5510B", inspectionLines[1].HeatNumber);
+        Assert.Equal(6, inspectionLines[1].QuantityDue);
+        Assert.Equal(bolLine2.Id, inspectionLines[1].SourceBolLineItemId);
+    }
+
+    [Fact]
+    public async Task OnPostCreateNewShipmentAsync_StampsDestinationYardFromParameterOrPersona()
+    {
+        var (southModel, southDb) = CreateModel(
+            nameof(OnPostCreateNewShipmentAsync_StampsDestinationYardFromParameterOrPersona) + "_South",
+            "shep-south");
+        await using var _ = southDb;
+
+        await southModel.OnPostCreateNewShipmentAsync(
+            vendorName: "Unscheduled Pipe Co",
+            poNumber: "8811",
+            jobNumber: "251078C",
+            packingSlipNumber: "PS-8811",
+            bolNumber: "BOL-8811",
+            palletCount: 1,
+            crateCount: 0,
+            boxCount: 0,
+            loadType: "Pipe",
+            stagingLocation: "Walkway",
+            shipmentPhoto: null,
+            notes: "Arrived at Shep South gate");
+
+        var southEntry = await southDb.ReceivingLogs.FirstOrDefaultAsync(r => r.PoNumber == "8811");
+        Assert.NotNull(southEntry);
+        Assert.Equal("Shep South", southEntry.YardName);
+
+        var (adminModel, adminDb) = CreateModel(
+            nameof(OnPostCreateNewShipmentAsync_StampsDestinationYardFromParameterOrPersona) + "_Admin",
+            "dev-admin");
+        await using var __ = adminDb;
+
+        await adminModel.OnPostCreateNewShipmentAsync(
+            vendorName: "Leduc Supply Co",
+            poNumber: "8822",
+            jobNumber: "251078C",
+            packingSlipNumber: "PS-8822",
+            bolNumber: "BOL-8822",
+            palletCount: 1,
+            crateCount: 0,
+            boxCount: 0,
+            loadType: "Valves",
+            stagingLocation: "Walkway",
+            shipmentPhoto: null,
+            notes: "Admin logged for Leduc",
+            destinationYard: "Leduc");
+
+        var leducEntry = await adminDb.ReceivingLogs.FirstOrDefaultAsync(r => r.PoNumber == "8822");
+        Assert.NotNull(leducEntry);
+        Assert.Equal("Leduc", leducEntry.YardName);
     }
 }
