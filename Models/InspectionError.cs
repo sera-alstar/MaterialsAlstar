@@ -44,5 +44,13 @@ public class InspectionError
     public string? ResolutionNotes { get; set; }
 
     public DateTime CreatedAt { get; set; } = DateTime.Now;
+
+    // Multi-stage horizontal routing & Quarantine tracking
+    public string BallInCourt { get; set; } = "Materials / QA Admin"; // "Recognized", "Materials / QA Admin", "Project Manager", "Vendor", "Client", "Resolved"
+    public string? ItemDescription { get; set; }
+    public string? HeatNumber { get; set; }
+    public string? RoutingHistoryJson { get; set; }
+    public bool IsQuarantinedInInventory { get; set; } = false;
+    public int? QuarantineMaterialItemId { get; set; }
 }
 

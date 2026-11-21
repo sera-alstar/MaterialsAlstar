@@ -1,3 +1,4 @@
 <Solution>
   <Project Path="MaterialsAlstar.csproj" />
+  <Project Path="MaterialsAlstar.Tests/MaterialsAlstar.Tests.csproj" />
 </Solution>

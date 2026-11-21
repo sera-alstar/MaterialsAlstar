@@ -57,6 +57,17 @@ public class BillOfLading
     [Display(Name = "Notes")]
     public string? Notes { get; set; }
 
+    public string Status { get; set; } = "Ready for Driver"; // "Draft", "Ready for Driver", "Signed & Dispatched"
+    public string? CarrierName { get; set; }
+    public string? DriverName { get; set; }
+    public string? TruckNumber { get; set; }
+    public string? DriverSignatureDataUrl { get; set; }
+    public DateTime? DriverSignedAt { get; set; }
+    public string? ShipperSignedBy { get; set; }
+    public string? ReceiverName { get; set; }
+    public bool InventoryDeducted { get; set; } = false;
+    public List<BolLineItem> LineItems { get; set; } = new();
+
     public static string GenerateNextBolNumber(IEnumerable<string> existingBolNumbers, DateTime now)
     {
         string yy = (now.Year % 100).ToString("00");
