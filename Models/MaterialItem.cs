@@ -38,4 +38,5 @@ public class MaterialItem
     public string? KittingType { get; set; } // "Fabrication", "Assembly", "Shiploose"
     public string? ControlNumber { get; set; } // e.g., "10101A"
     public string? Priority { get; set; } // e.g., "101"
+    public int? SourceBolLineItemId { get; set; } // Links Staged/Outbound/Transfer In rows to exact BolLineItem for partial-receipt tracking
 }

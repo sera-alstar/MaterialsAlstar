@@ -16,4 +16,73 @@ public class AppDbContext : DbContext
     public DbSet<InspectionError> InspectionErrors => Set<InspectionError>();
     public DbSet<BillOfLading> BillsOfLading => Set<BillOfLading>();
     public DbSet<BolLineItem> BolLineItems => Set<BolLineItem>();
+
+    protected override void OnModelCreating(ModelBuilder modelBuilder)
+    {
+        base.OnModelCreating(modelBuilder);
+
+        // SQL Database Precision & Indexing Configuration
+        modelBuilder.Entity<MaterialItem>(entity =>
+        {
+            entity.Property(e => e.QuantityShipped).HasPrecision(18, 4);
+            entity.Property(e => e.QuantityReceived).HasPrecision(18, 4);
+            entity.HasIndex(e => new { e.YardName, e.BomId });
+            entity.HasIndex(e => e.TransactionType);
+            entity.HasIndex(e => e.LinkedBolId);
+            entity.HasIndex(e => e.LinkedErrorId);
+            entity.HasIndex(e => e.SourceBolLineItemId);
+        });
+
+        modelBuilder.Entity<ExpectedOrder>(entity =>
+        {
+            entity.HasIndex(e => new { e.DestinationYard, e.YardStatus });
+            entity.HasIndex(e => e.SourceBolId);
+            entity.HasIndex(e => new { e.JobNumber, e.PoNumber });
+        });
+
+        modelBuilder.Entity<ReceivingLogEntry>(entity =>
+        {
+            entity.HasIndex(e => new { e.YardName, e.Status });
+            entity.HasIndex(e => e.SourceBolId);
+            entity.HasIndex(e => e.ExpectedOrderId);
+            entity.HasIndex(e => e.JpKey);
+        });
+
+        modelBuilder.Entity<InspectionLineItem>(entity =>
+        {
+            entity.Property(e => e.QuantityOrdered).HasPrecision(18, 4);
+            entity.Property(e => e.QuantityPreviouslyReceived).HasPrecision(18, 4);
+            entity.Property(e => e.QuantityDue).HasPrecision(18, 4);
+            entity.Property(e => e.QuantityReceivedThisShipment).HasPrecision(18, 4);
+            entity.HasIndex(e => e.ReceivingLogEntryId);
+            entity.HasIndex(e => e.SourceBolLineItemId);
+        });
+
+        modelBuilder.Entity<InspectionError>(entity =>
+        {
+            entity.Property(e => e.QuantityOrdered).HasPrecision(18, 4);
+            entity.Property(e => e.QuantityDue).HasPrecision(18, 4);
+            entity.Property(e => e.QuantityReceived).HasPrecision(18, 4);
+            entity.HasIndex(e => new { e.YardName, e.OriginYard, e.IsResolved });
+            entity.HasIndex(e => e.ReceivingLogEntryId);
+            entity.HasIndex(e => e.SourceBolId);
+        });
+
+        modelBuilder.Entity<BillOfLading>(entity =>
+        {
+            entity.HasIndex(e => e.BolNumber).IsUnique();
+            entity.HasIndex(e => new { e.OriginYard, e.Status });
+            entity.HasIndex(e => e.DestinationYard);
+            entity.HasMany(e => e.LineItems)
+                  .WithOne()
+                  .HasForeignKey(li => li.BillOfLadingId)
+                  .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<BolLineItem>(entity =>
+        {
+            entity.Property(e => e.Quantity).HasPrecision(18, 4);
+            entity.HasIndex(e => e.BillOfLadingId);
+        });
+    }
 }

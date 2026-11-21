@@ -13,10 +13,12 @@ public static class DbInitializer
         string yy = (DateTime.Now.Year % 100).ToString("00");
 
         // 1. Seed Bills of Lading first so inter-yard ExpectedOrders & Outbound Materials can link to SourceBolId
+        bool isInMemory = string.Equals(context.Database.ProviderName, "Microsoft.EntityFrameworkCore.InMemory", StringComparison.OrdinalIgnoreCase);
+        BillOfLading? bol001 = null;
         BillOfLading? interYardOutboundBol = null;
         if (!context.BillsOfLading.Any())
         {
-            var persistedBols = BillOfLading.LoadPersistedBols();
+            var persistedBols = isInMemory ? null : BillOfLading.LoadPersistedBols();
             if (persistedBols != null && persistedBols.Count > 0)
             {
                 foreach (var b in persistedBols)
@@ -34,6 +36,7 @@ public static class DbInitializer
                 }
                 context.BillsOfLading.AddRange(persistedBols);
                 context.SaveChanges();
+                bol001 = context.BillsOfLading.FirstOrDefault(b => b.BolNumber.EndsWith(".BOL001", StringComparison.OrdinalIgnoreCase));
                 interYardOutboundBol = context.BillsOfLading.FirstOrDefault(b => !string.IsNullOrWhiteSpace(b.DestinationYard));
             }
             else
@@ -53,8 +56,8 @@ public static class DbInitializer
                         ControlNumber = "10101A",
                         Type = "Shiploose",
                         Kitter = "Marcus Vance",
-                        PalletCount = 2,
-                        CrateCount = 1,
+                        PalletCount = 1,
+                        CrateCount = 0,
                         Status = "Ready for Driver",
                         InventoryStaged = true,
                         InventoryDeducted = false,
@@ -116,10 +119,11 @@ public static class DbInitializer
                         Kitter = "Tasha Sterling",
                         PalletCount = 4,
                         CrateCount = 0,
-                        Status = "Ready for Driver",
-                        InventoryStaged = true,
+                        Status = "Draft",
+                        InventoryStaged = false,
+                        InventoryDeducted = false,
                         DateCreated = DateTime.Now.AddDays(-1),
-                        Notes = "Flange kits and spiral wound gaskets shrink-wrapped and tagged by priority."
+                        Notes = "Flange kits and spiral wound gaskets draft list awaiting line items."
                     },
                     new BillOfLading
                     {
@@ -166,8 +170,12 @@ public static class DbInitializer
 
                 context.BillsOfLading.AddRange(seedBols);
                 context.SaveChanges();
+                bol001 = seedBols[0];
                 interYardOutboundBol = seedBols.Last();
-                BillOfLading.SavePersistedBols(context.BillsOfLading.ToList());
+                if (!isInMemory)
+                {
+                    BillOfLading.SavePersistedBols(context.BillsOfLading.ToList());
+                }
             }
         }
 
@@ -188,9 +196,8 @@ public static class DbInitializer
                 {
                     var m = materials[i];
                     m.Id = 0;
-                    // Deterministic multi-yard assignment by PO hash so all items on the same PO share a yard
-                    int hash = Math.Abs((m.PoNumber ?? "").GetHashCode());
-                    m.YardName = yards[hash % yards.Count];
+                    // Deterministic multi-yard assignment by PO (FNV-1a hash, consistent across runs)
+                    m.YardName = yards[UrlSafetyHelper.ComputeStableBucket(m.PoNumber, yards.Count)];
 
                     if (string.Equals(m.TransactionType, "Kitted // Issued", StringComparison.OrdinalIgnoreCase) &&
                         string.IsNullOrWhiteSpace(m.KittingType))
@@ -292,6 +299,64 @@ public static class DbInitializer
                 Notes = "Kitted to Fabrication for Control # 10101A (Priority 101)."
             });
 
+            // Matching Shep North Rec + Staged rows for seeded AOxx.BOL001 so signing BOL001 never drives Shep North negative
+            if (bol001 != null)
+            {
+                context.Materials.Add(new MaterialItem
+                {
+                    JobNumber = "251078C",
+                    PoNumber = "251078C0013",
+                    ReceiverId = "REC-SN-CHV01",
+                    VendorName = "Master Flo Valve",
+                    Description = "4\" HUB CONNECTION ANGLE CHOKE VALVE 1500# TAG# HV-XX05",
+                    BomId = "CNRL-CSS-026",
+                    QuantityShipped = 10,
+                    QuantityReceived = 10,
+                    Unit = "EA",
+                    HeatNumber = "1000353567",
+                    SerialNumber = "HV-XX05",
+                    BinLocation = "1A11",
+                    YardName = "Shep North",
+                    ReceivedBy = "Marcus Vance",
+                    ReceivedDate = DateTime.Now.AddDays(-10),
+                    Status = "Received",
+                    TransactionType = "Rec",
+                    FormNumber = "80225923",
+                    Category = "Valve",
+                    Subcategory = "Choke",
+                    Notes = "Seeded Shep North choke valve stock supporting AOxx.BOL001."
+                });
+
+                context.Materials.Add(new MaterialItem
+                {
+                    JobNumber = "251078C",
+                    PoNumber = bol001.BolNumber,
+                    ReceiverId = bol001.BolNumber,
+                    VendorName = "Master Flo Valve",
+                    Description = "4\" HUB CONNECTION ANGLE CHOKE VALVE 1500# TAG# HV-XX05",
+                    BomId = "CNRL-CSS-026",
+                    QuantityShipped = 2,
+                    QuantityReceived = 2,
+                    Unit = "EA",
+                    HeatNumber = "1000353567",
+                    BinLocation = "Walkway",
+                    PreviousBinLocation = "1A11",
+                    YardName = "Shep North",
+                    OriginYard = "Shep North",
+                    LinkedBolId = bol001.Id,
+                    SourceBolLineItemId = bol001.LineItems.FirstOrDefault()?.Id,
+                    ReceivedBy = "Marcus Vance",
+                    ReceivedDate = DateTime.Now.AddDays(-2),
+                    Status = "Staged for Shipping",
+                    TransactionType = "Staged",
+                    FormNumber = bol001.BolNumber,
+                    Category = "Valve",
+                    Priority = "101",
+                    ControlNumber = "10101A",
+                    Notes = $"Staged in Shep North Walkway awaiting driver signature for {bol001.BolNumber}."
+                });
+            }
+
             // Active Outbound Inter-Yard Inventory entry (Shep North -> Shep South) linked to AOxx.BOL004
             if (interYardOutboundBol != null)
             {
@@ -314,6 +379,7 @@ public static class DbInitializer
                     DestinationYard = "Shep South",
                     IsOutboundCleared = false,
                     LinkedBolId = interYardOutboundBol.Id,
+                    SourceBolLineItemId = interYardOutboundBol.LineItems.FirstOrDefault()?.Id,
                     ReceivedBy = "Marcus Vance",
                     ReceivedDate = DateTime.Now.AddHours(-3),
                     Status = "Outbound - In Transit",
@@ -523,34 +589,34 @@ public static class DbInitializer
                 });
             }
 
-            // Shared Inter-Yard Transit Discrepancy visible in BOTH Shep North and Shep South Error Logs
+            // Shared Inter-Yard Transit Discrepancy (from prior shuttle BOL000) visible in BOTH Shep North and Shep South Error Logs
             context.InspectionErrors.Add(new InspectionError
             {
                 ReceivingLogEntryId = 0,
                 JpKey = "251078C-XFER-01",
                 JobNumber = "251078C",
-                PoNumber = $"AO{yy}.BOL004",
+                PoNumber = $"AO{yy}.BOL000",
                 VendorName = "Alstar Yard Transfer (Shep North)",
-                PackingSlipNumber = $"AO{yy}.BOL004",
+                PackingSlipNumber = $"AO{yy}.BOL000",
                 InspectorName = "Elena Rostova",
-                ArrivalDate = DateTime.Now.AddHours(-2),
-                DateInspected = DateTime.Now.AddHours(-1),
+                ArrivalDate = DateTime.Now.AddDays(-1),
+                DateInspected = DateTime.Now.AddHours(-20),
                 ErrorType = "Damaged Goods",
-                ErrorDescription = "Transit flange face gouge observed upon unloading inter-yard shuttle from Shep North at Shep South Walkway.",
+                ErrorDescription = "Transit flange face gouge observed upon unloading prior inter-yard shuttle from Shep North at Shep South Walkway.",
                 Severity = "High",
                 AffectedLineNumber = "1.00",
                 BomId = "FLG2-1RFWNST350",
                 ItemDescription = "2\" 150# RF Weld Neck Std A350-LF2 CL.1",
-                HeatNumber = "HT-SN-8812",
-                QuantityOrdered = 6,
-                QuantityDue = 6,
+                HeatNumber = "HT-SN-8801",
+                QuantityOrdered = 4,
+                QuantityDue = 4,
                 QuantityReceived = 1,
                 Status = "Open",
                 BallInCourt = "Materials / QA Admin",
                 IsResolved = false,
                 YardName = "Shep South",
                 OriginYard = "Shep North",
-                SourceBolId = interYardOutboundBol?.Id,
+                SourceBolId = null,
                 CreatedAt = DateTime.Now.AddMinutes(-45)
             });
 

@@ -1,6 +1,10 @@
 using MaterialsAlstar.Data;
 using MaterialsAlstar.Models;
+using MaterialsAlstar.Services;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.FileProviders;
 using Xunit;
 
 namespace MaterialsAlstar.Tests;
@@ -113,5 +117,71 @@ public class SharedContractSmokeTests
             Assert.Contains(db.Materials, m => m.YardName == yard);
             Assert.Contains(db.ExpectedOrders, o => o.DestinationYard == yard);
         }
+
+        // Verify seeded AOxx.BOL001 has matching Shep North Rec + Staged rows
+        var bol001 = db.BillsOfLading.First(b => b.BolNumber.EndsWith(".BOL001"));
+        Assert.Contains(db.Materials, m => m.LinkedBolId == bol001.Id && m.TransactionType == "Staged" && m.YardName == "Shep North");
+    }
+
+    private class FakeEnv : IWebHostEnvironment
+    {
+        public FakeEnv(string envName) => EnvironmentName = envName;
+        public string ApplicationName { get; set; } = "MaterialsAlstar";
+        public IFileProvider ContentRootFileProvider { get; set; } = new NullFileProvider();
+        public string ContentRootPath { get; set; } = "";
+        public string EnvironmentName { get; set; }
+        public string WebRootPath { get; set; } = "";
+        public IFileProvider WebRootFileProvider { get; set; } = new NullFileProvider();
+    }
+
+    [Fact]
+    public void UserPersonaService_ProductionNeverEscalatesToDevAdmin_AndBlocksQueryOverrideOnPost()
+    {
+        // 1. Production environment must NEVER default to dev-admin
+        var prodCtx = new DefaultHttpContext();
+        prodCtx.Request.Method = "GET";
+        prodCtx.Request.QueryString = new QueryString("?persona=dev-admin");
+        var prodAccessor = new HttpContextAccessor { HttpContext = prodCtx };
+        var prodSvc = new UserPersonaService(prodAccessor, new FakeEnv("Production"));
+
+        Assert.False(prodSvc.IsPersonaSwitcherEnabled);
+        Assert.False(prodSvc.CurrentPersona.IsDevAdmin);
+        Assert.Equal("Shep North", prodSvc.CurrentPersona.AssignedYard);
+
+        // 2. Development POST must ignore ?persona=dev-admin query string escalation
+        var devPostCtx = new DefaultHttpContext();
+        devPostCtx.Request.Method = "POST";
+        devPostCtx.Request.QueryString = new QueryString("?persona=dev-admin");
+        devPostCtx.Request.Headers["Cookie"] = $"{UserPersonaService.PersonaCookieName}=shep-south";
+        var devAccessor = new HttpContextAccessor { HttpContext = devPostCtx };
+        var devSvc = new UserPersonaService(devAccessor, new FakeEnv("Development"));
+
+        Assert.Equal("shep-south", devSvc.CurrentPersona.Id);
+        Assert.False(devSvc.CurrentPersona.IsDevAdmin);
+    }
+
+    [Fact]
+    public void UrlSafetyHelper_BlocksOpenRedirectsSsrfXssAndFormulaInjection()
+    {
+        Assert.True(UrlSafetyHelper.IsSafeLocalReturnUrl("/InventoryLog?SelectedTab=outbound"));
+        Assert.False(UrlSafetyHelper.IsSafeLocalReturnUrl("//evil.com"));
+        Assert.False(UrlSafetyHelper.IsSafeLocalReturnUrl("/\\evil.com"));
+        Assert.False(UrlSafetyHelper.IsSafeLocalReturnUrl("Shipping"));
+
+        Assert.True(UrlSafetyHelper.IsSafeExternalSpreadsheetUrl("https://docs.google.com/spreadsheets/d/abc123"));
+        Assert.False(UrlSafetyHelper.IsSafeExternalSpreadsheetUrl("javascript:alert(1)"));
+        Assert.False(UrlSafetyHelper.IsSafeExternalSpreadsheetUrl("http://docs.google.com/spreadsheets/d/abc123"));
+        Assert.False(UrlSafetyHelper.IsSafeExternalSpreadsheetUrl("https://169.254.169.254/latest/meta-data"));
+        Assert.False(UrlSafetyHelper.IsSafeExternalSpreadsheetUrl("https://127.0.0.1/internal"));
+
+        Assert.Equal("\"'=CMD|' /C calc'!A0\"", UrlSafetyHelper.SanitizeCsvCell("=CMD|' /C calc'!A0"));
+        Assert.Equal("\"'+1+1\"", UrlSafetyHelper.SanitizeCsvCell("+1+1"));
+        Assert.Equal("\"Normal Text\"", UrlSafetyHelper.SanitizeCsvCell("Normal Text"));
+
+        Assert.True(UrlSafetyHelper.IsAllowedPhotoExtension("yard_photo.jpg"));
+        Assert.False(UrlSafetyHelper.IsAllowedPhotoExtension("payload.svg"));
+        Assert.False(UrlSafetyHelper.IsAllowedPhotoExtension("evil.html"));
+
+        Assert.Equal(UrlSafetyHelper.ComputeStableBucket("251078C0435", 4), UrlSafetyHelper.ComputeStableBucket("251078C0435", 4));
     }
 }

@@ -95,7 +95,8 @@ public class UserPersonaService : IUserPersonaService
     public UserPersonaService(IHttpContextAccessor httpContextAccessor, IWebHostEnvironment env)
     {
         _httpContextAccessor = httpContextAccessor;
-        _fallbackPersonaId = "dev-admin";
+        // Least-privilege fallback in non-Development environments (never auto-escalate to dev-admin in Production)
+        _fallbackPersonaId = env.IsDevelopment() ? "dev-admin" : "shep-north";
         _isSwitcherEnabled = env.IsDevelopment();
     }
 
@@ -116,20 +117,36 @@ public class UserPersonaService : IUserPersonaService
         get
         {
             var httpContext = _httpContextAccessor?.HttpContext;
-            if (httpContext != null && _isSwitcherEnabled)
+            if (httpContext != null)
             {
-                if (httpContext.Request.Query.TryGetValue("persona", out var queryPersona) &&
-                    !string.IsNullOrWhiteSpace(queryPersona) &&
-                    IsValidPersonaId(queryPersona.ToString()))
+                if (_isSwitcherEnabled)
                 {
-                    return ResolvePersona(queryPersona.ToString());
-                }
+                    // Allow ?persona= override ONLY on safe read-only GET/HEAD requests in Development
+                    bool isSafeReadMethod = HttpMethods.IsGet(httpContext.Request.Method) || HttpMethods.IsHead(httpContext.Request.Method);
+                    if (isSafeReadMethod &&
+                        httpContext.Request.Query.TryGetValue("persona", out var queryPersona) &&
+                        !string.IsNullOrWhiteSpace(queryPersona) &&
+                        IsValidPersonaId(queryPersona.ToString()))
+                    {
+                        return ResolvePersona(queryPersona.ToString());
+                    }
 
-                if (httpContext.Request.Cookies.TryGetValue(PersonaCookieName, out var cookiePersona) &&
-                    !string.IsNullOrWhiteSpace(cookiePersona) &&
-                    IsValidPersonaId(cookiePersona))
+                    if (httpContext.Request.Cookies.TryGetValue(PersonaCookieName, out var cookiePersona) &&
+                        !string.IsNullOrWhiteSpace(cookiePersona) &&
+                        IsValidPersonaId(cookiePersona))
+                    {
+                        return ResolvePersona(cookiePersona);
+                    }
+                }
+                else if (httpContext.User?.Identity?.IsAuthenticated == true)
                 {
-                    return ResolvePersona(cookiePersona);
+                    // Production claim-based persona resolution (ready for Entra ID / SSO)
+                    var claimPersona = httpContext.User.FindFirst("persona")?.Value
+                                       ?? httpContext.User.FindFirst("yard")?.Value;
+                    if (!string.IsNullOrWhiteSpace(claimPersona) && IsValidPersonaId(claimPersona))
+                    {
+                        return ResolvePersona(claimPersona);
+                    }
                 }
             }
 

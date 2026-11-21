@@ -5,6 +5,10 @@ var builder = WebApplication.CreateBuilder(args);
 
 // Add services to the container.
 builder.Services.AddRazorPages();
+builder.Services.AddAntiforgery(options =>
+{
+    options.HeaderName = "RequestVerificationToken";
+});
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddScoped<MaterialsAlstar.Services.IUserPersonaService>(sp =>
     new MaterialsAlstar.Services.UserPersonaService(
@@ -39,6 +43,7 @@ if (!app.Environment.IsDevelopment())
 app.UseHttpsRedirection();
 app.UseRouting();
 app.UseAuthorization();
+app.UseAntiforgery();
 
 app.MapPost("/persona/switch", (
     HttpContext http,
@@ -60,16 +65,17 @@ app.MapPost("/persona/switch", (
             new CookieOptions
             {
                 HttpOnly = true,
+                Secure = http.Request.IsHttps,
                 SameSite = SameSiteMode.Lax,
                 Expires = DateTimeOffset.UtcNow.AddDays(30)
             });
     }
 
-    var target = (!string.IsNullOrWhiteSpace(returnUrl) && Uri.IsWellFormedUriString(returnUrl, UriKind.Relative))
-        ? returnUrl
+    var target = MaterialsAlstar.Services.UrlSafetyHelper.IsSafeLocalReturnUrl(returnUrl)
+        ? returnUrl!.Trim()
         : "/";
     return Results.LocalRedirect(target);
-}).DisableAntiforgery();
+});
 
 app.MapStaticAssets();
 app.MapRazorPages()
