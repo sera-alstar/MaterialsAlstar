@@ -1,4 +1,5 @@
 using MaterialsAlstar.Models;
+using MaterialsAlstar.Services;
 
 namespace MaterialsAlstar.Data;
 
@@ -8,48 +9,416 @@ public static class DbInitializer
     {
         context.Database.EnsureCreated();
 
+        var yards = UserPersonaService.AllYards; // "Shep North", "Shep South", "Fulton", "Leduc"
+        string yy = (DateTime.Now.Year % 100).ToString("00");
+
+        // 1. Seed Bills of Lading first so inter-yard ExpectedOrders & Outbound Materials can link to SourceBolId
+        BillOfLading? interYardOutboundBol = null;
+        if (!context.BillsOfLading.Any())
+        {
+            var persistedBols = BillOfLading.LoadPersistedBols();
+            if (persistedBols != null && persistedBols.Count > 0)
+            {
+                foreach (var b in persistedBols)
+                {
+                    b.Id = 0;
+                    if (string.IsNullOrWhiteSpace(b.OriginYard)) b.OriginYard = "Shep North";
+                }
+                context.BillsOfLading.AddRange(persistedBols);
+                context.SaveChanges();
+                interYardOutboundBol = context.BillsOfLading.FirstOrDefault(b => !string.IsNullOrWhiteSpace(b.DestinationYard));
+            }
+            else
+            {
+                var seedBols = new List<BillOfLading>
+                {
+                    new BillOfLading
+                    {
+                        BolNumber = $"AO{yy}.BOL001",
+                        JobNumber = "251078C",
+                        OriginYard = "Shep North",
+                        DestinationYard = null,
+                        ShipFrom = "Alstar Group - Shep North Yard\n8700 Venture Ave\nCalgary, AB T3S 0A2",
+                        ShipTo = "Cenovus",
+                        BatchId = 101,
+                        Priorities = "101",
+                        ControlNumber = "10101A",
+                        Type = "Shiploose",
+                        Kitter = "Marcus Vance",
+                        PalletCount = 2,
+                        CrateCount = 1,
+                        Status = "Ready for Driver",
+                        InventoryStaged = true,
+                        InventoryDeducted = false,
+                        DateCreated = DateTime.Now.AddDays(-2),
+                        Notes = "Priority 101 shiploose valves and gaskets staged in Shep North Walkway for Cenovus.",
+                        LineItems =
+                        {
+                            new BolLineItem
+                            {
+                                BolNumber = $"AO{yy}.BOL001",
+                                BomId = "CNRL-CSS-026",
+                                Description = "4\" HUB CONNECTION ANGLE CHOKE VALVE 1500# TAG# HV-XX05",
+                                Category = "Valve",
+                                Quantity = 2,
+                                Unit = "EA",
+                                HeatNumber = "1000353567",
+                                SourceLocation = "1A11",
+                                KittedLocation = "Pallet 1",
+                                Notes = "Priority 101 Shiploose"
+                            }
+                        }
+                    },
+                    new BillOfLading
+                    {
+                        BolNumber = $"AO{yy}.BOL002",
+                        JobNumber = "251078C",
+                        OriginYard = "Fulton",
+                        DestinationYard = null,
+                        ShipFrom = "Alstar Group - Fulton Fab Yard\nEdmonton, AB",
+                        ShipTo = "Cenovus",
+                        BatchId = 102,
+                        Priorities = "3, 7-10",
+                        Type = "Assembly",
+                        Kitter = "Devon Brooks",
+                        PalletCount = 2,
+                        CrateCount = 2,
+                        Status = "Signed & Dispatched",
+                        InventoryStaged = true,
+                        InventoryDeducted = true,
+                        DriverName = "D. Kowalski",
+                        CarrierName = "Alstar Flatbed Fleet",
+                        TruckNumber = "TRK-402",
+                        DriverSignedAt = DateTime.Now.AddDays(-2),
+                        ShipperSignedBy = "Devon Brooks",
+                        DateCreated = DateTime.Now.AddDays(-3),
+                        Notes = "Prefabricated pipe spool assemblies and pipe shoes secured on flatbed skids."
+                    },
+                    new BillOfLading
+                    {
+                        BolNumber = $"AO{yy}.BOL003",
+                        JobNumber = "251078C",
+                        OriginYard = "Leduc",
+                        DestinationYard = null,
+                        ShipFrom = "Alstar Group - Leduc Yard\nLeduc, AB",
+                        ShipTo = "Cenovus",
+                        BatchId = 104,
+                        Priorities = "11-14, 18",
+                        Type = "Shiploose",
+                        Kitter = "Tasha Sterling",
+                        PalletCount = 4,
+                        CrateCount = 0,
+                        Status = "Ready for Driver",
+                        InventoryStaged = true,
+                        DateCreated = DateTime.Now.AddDays(-1),
+                        Notes = "Flange kits and spiral wound gaskets shrink-wrapped and tagged by priority."
+                    },
+                    new BillOfLading
+                    {
+                        BolNumber = $"AO{yy}.BOL004",
+                        JobNumber = "251078C",
+                        OriginYard = "Shep North",
+                        DestinationYard = "Shep South",
+                        ShipFrom = "Alstar Group - Shep North Yard\n8700 Venture Ave\nCalgary, AB",
+                        ShipTo = "Alstar Group - Shep South Yard",
+                        BatchId = 105,
+                        Priorities = "101",
+                        Type = "Shiploose",
+                        Kitter = "Marcus Vance",
+                        PalletCount = 1,
+                        CrateCount = 0,
+                        Status = "Signed & Dispatched",
+                        InventoryStaged = true,
+                        InventoryDeducted = true,
+                        DriverName = "R. Henderson",
+                        CarrierName = "Alstar Shuttle",
+                        TruckNumber = "SH-12",
+                        DriverSignedAt = DateTime.Now.AddHours(-3),
+                        ShipperSignedBy = "Marcus Vance",
+                        DateCreated = DateTime.Now.AddHours(-5),
+                        Notes = "Inter-yard stock transfer from Shep North (1A11) to Shep South for spool 10101A kitting.",
+                        LineItems =
+                        {
+                            new BolLineItem
+                            {
+                                BolNumber = $"AO{yy}.BOL004",
+                                BomId = "FLG2-1RFWNST350",
+                                Description = "2\" 150# RF Weld Neck Std A350-LF2 CL.1",
+                                Category = "Flange",
+                                Quantity = 6,
+                                Unit = "EA",
+                                HeatNumber = "HT-SN-8812",
+                                SourceLocation = "1A11",
+                                KittedLocation = "Pallet 1",
+                                Notes = "Pulled from Shep North bin 1A11 for Shep South fab bay"
+                            }
+                        }
+                    }
+                };
+
+                context.BillsOfLading.AddRange(seedBols);
+                context.SaveChanges();
+                interYardOutboundBol = seedBols.Last();
+                BillOfLading.SavePersistedBols(context.BillsOfLading.ToList());
+            }
+        }
+
+        // 2. Seed Materials Inventory distributed across all 4 Yards + overlapping bin names + Kitting & Outbound examples
         if (!context.Materials.Any())
         {
-            var invService = new MaterialsAlstar.Services.InventoryImportService();
+            var invService = new InventoryImportService();
             var materials = invService.LoadAllInventoryTransactions();
             if (materials.Count == 0)
             {
-                var importService = new MaterialsAlstar.Services.ShipmentImportService();
+                var importService = new ShipmentImportService();
                 materials = importService.LoadMaterialItems();
             }
+
             if (materials.Count > 0)
             {
-                foreach (var m in materials) m.Id = 0;
+                for (int i = 0; i < materials.Count; i++)
+                {
+                    var m = materials[i];
+                    m.Id = 0;
+                    // Deterministic multi-yard assignment by PO hash so all items on the same PO share a yard
+                    int hash = Math.Abs((m.PoNumber ?? "").GetHashCode());
+                    m.YardName = yards[hash % yards.Count];
+
+                    if (string.Equals(m.TransactionType, "Kitted // Issued", StringComparison.OrdinalIgnoreCase) &&
+                        string.IsNullOrWhiteSpace(m.KittingType))
+                    {
+                        m.KittingType = (i % 3) switch
+                        {
+                            0 => "Fabrication",
+                            1 => "Assembly",
+                            _ => "Shiploose"
+                        };
+                        m.Priority = string.IsNullOrWhiteSpace(m.Priority) ? "101" : m.Priority;
+                        if (m.KittingType == "Fabrication" && string.IsNullOrWhiteSpace(m.ControlNumber))
+                        {
+                            m.ControlNumber = $"101{(i % 25) + 1:00}A";
+                        }
+                    }
+                }
                 context.Materials.AddRange(materials);
-                context.SaveChanges();
             }
+
+            // Explicit multi-yard showcase items demonstrating identical bin names ("1A11", "Pipeyard", "Walkway", "Quarantine") in each yard
+            foreach (var yard in yards)
+            {
+                context.Materials.AddRange(new[]
+                {
+                    new MaterialItem
+                    {
+                        JobNumber = "251078C",
+                        PoNumber = "251078C0435",
+                        ReceiverId = $"REC-{yard.Replace(" ", "")}-01",
+                        VendorName = "Comco Pipe and Supply Company",
+                        Description = "2\" 150# RF Weld Neck Std A350-LF2 CL.1",
+                        BomId = "FLG2-1RFWNST350",
+                        QuantityShipped = 20,
+                        QuantityReceived = 20,
+                        Unit = "EA",
+                        HeatNumber = $"HT-{yard.Replace(" ", "").ToUpperInvariant()}-01\nHT-{yard.Replace(" ", "").ToUpperInvariant()}-02",
+                        BinLocation = "1A11",
+                        YardName = yard,
+                        ReceivedBy = "Receiver",
+                        ReceivedDate = DateTime.Now.AddDays(-6),
+                        Status = "Received",
+                        TransactionType = "Rec",
+                        FormNumber = $"PS-{yard.Substring(0, 2).ToUpperInvariant()}-1001",
+                        Category = "Flange",
+                        Subcategory = "RFWN",
+                        Notes = $"Seeded on-hand flange stock at {yard} bin 1A11."
+                    },
+                    new MaterialItem
+                    {
+                        JobNumber = "251078C",
+                        PoNumber = "251078C0431",
+                        ReceiverId = $"REC-{yard.Replace(" ", "")}-02",
+                        VendorName = "CFP Industries",
+                        Description = "2\" Std(3.9) BE x BE A333-Gr.6 SMLS",
+                        BomId = "PIPE2ST333",
+                        QuantityShipped = 12000,
+                        QuantityReceived = 12000,
+                        Unit = "MM",
+                        HeatNumber = $"HT-PIPE-{yard.Substring(0, 2).ToUpperInvariant()}99",
+                        BinLocation = "Pipeyard",
+                        YardName = yard,
+                        ReceivedBy = "Yard Crew",
+                        ReceivedDate = DateTime.Now.AddDays(-4),
+                        Status = "Received",
+                        TransactionType = "Rec",
+                        FormNumber = $"PS-{yard.Substring(0, 2).ToUpperInvariant()}-1002",
+                        Category = "Pipe",
+                        Subcategory = "SMLS",
+                        Notes = $"Seeded pipe stock in {yard} Pipeyard."
+                    }
+                });
+            }
+
+            // Explicit Kitting exit example for Spool 10101A (Priority 101 - Fabrication)
+            context.Materials.Add(new MaterialItem
+            {
+                JobNumber = "251078C",
+                PoNumber = "251078C0435",
+                ReceiverId = "KIT-10101A",
+                VendorName = "Alstar Fabrication",
+                Description = "2\" 150# RF Weld Neck Std A350-LF2 CL.1",
+                BomId = "FLG2-1RFWNST350",
+                QuantityShipped = 4,
+                QuantityReceived = 4,
+                Unit = "EA",
+                HeatNumber = "HT-SHEPNORTH-01",
+                BinLocation = "1A11",
+                YardName = "Shep North",
+                ReceivedBy = "Kris",
+                ReceivedDate = DateTime.Now.AddDays(-1),
+                Status = "Issued",
+                TransactionType = "Kitted // Issued",
+                FormNumber = "KO-FAB-101",
+                Category = "Flange",
+                KittingType = "Fabrication",
+                ControlNumber = "10101A",
+                Priority = "101",
+                Notes = "Kitted to Fabrication for Control # 10101A (Priority 101)."
+            });
+
+            // Active Outbound Inter-Yard Inventory entry (Shep North -> Shep South) linked to AOxx.BOL004
+            if (interYardOutboundBol != null)
+            {
+                context.Materials.Add(new MaterialItem
+                {
+                    JobNumber = "251078C",
+                    PoNumber = interYardOutboundBol.BolNumber,
+                    ReceiverId = interYardOutboundBol.BolNumber,
+                    VendorName = "Alstar Yard Transfer (Shep North)",
+                    Description = "2\" 150# RF Weld Neck Std A350-LF2 CL.1",
+                    BomId = "FLG2-1RFWNST350",
+                    QuantityShipped = 6,
+                    QuantityReceived = 6,
+                    Unit = "EA",
+                    HeatNumber = "HT-SN-8812",
+                    BinLocation = "Walkway",
+                    PreviousBinLocation = "1A11",
+                    YardName = "Shep North",
+                    OriginYard = "Shep North",
+                    DestinationYard = "Shep South",
+                    IsOutboundCleared = false,
+                    LinkedBolId = interYardOutboundBol.Id,
+                    ReceivedBy = "Marcus Vance",
+                    ReceivedDate = DateTime.Now.AddHours(-3),
+                    Status = "Outbound - In Transit",
+                    TransactionType = "Outbound",
+                    FormNumber = interYardOutboundBol.BolNumber,
+                    Category = "Flange",
+                    Priority = "101",
+                    Notes = $"Signed by driver R. Henderson on {interYardOutboundBol.BolNumber}; en route from Shep North to Shep South."
+                });
+            }
+
+            context.SaveChanges();
         }
 
+        // 3. Seed Expected Orders across all 4 Yards + incoming Inter-Yard transfer to Shep South
         if (!context.ExpectedOrders.Any())
         {
-            var importService = new MaterialsAlstar.Services.ShipmentImportService();
+            var importService = new ShipmentImportService();
             var expectedOrders = importService.LoadExpectedOrders();
             if (expectedOrders.Count > 0)
             {
+                for (int i = 0; i < expectedOrders.Count; i++)
+                {
+                    expectedOrders[i].DestinationYard = yards[i % yards.Count];
+                }
                 context.ExpectedOrders.AddRange(expectedOrders);
-                context.SaveChanges();
             }
+
+            var refDate = new DateTime(2026, 10, 5);
+            // Guarantee active 3-day window deliveries exist in every single yard
+            for (int y = 0; y < yards.Count; y++)
+            {
+                var yard = yards[y];
+                context.ExpectedOrders.Add(new ExpectedOrder
+                {
+                    JobNumber = "251078C",
+                    PoNumber = $"09{y + 1}0",
+                    VendorName = y switch
+                    {
+                        0 => "Comco Pipe and Supply Company",
+                        1 => "Master Flo Valve",
+                        2 => "Trans Am Piping Products Ltd",
+                        _ => "Spartan Controls"
+                    },
+                    PackingSlipNumber = $"PS-YD-{y + 1}01",
+                    LoadType = y switch
+                    {
+                        0 => "Flanges & Fittings",
+                        1 => "Valves",
+                        2 => "Pipe",
+                        _ => "Instrumentation"
+                    },
+                    ExpectedDate = refDate,
+                    HasLandedInYard = false,
+                    YardStatus = "In Transit",
+                    ReceivingStatus = "Not Received",
+                    ClientName = "CNRL",
+                    ProjectManager = "Ryan Kallis",
+                    DestinationYard = yard,
+                    Notes = $"Scheduled vendor delivery routed directly to {yard}."
+                });
+            }
+
+            // Active Inter-Yard incoming order signaled to Shep South from signed Shep North BOL004
+            if (interYardOutboundBol != null)
+            {
+                context.ExpectedOrders.Add(new ExpectedOrder
+                {
+                    JobNumber = "251078C",
+                    PoNumber = interYardOutboundBol.BolNumber,
+                    VendorName = "Alstar Yard Transfer (Shep North)",
+                    PackingSlipNumber = interYardOutboundBol.BolNumber,
+                    BolNumber = interYardOutboundBol.BolNumber,
+                    LoadType = interYardOutboundBol.Type,
+                    ExpectedDate = refDate,
+                    HasLandedInYard = false,
+                    YardStatus = "In Transit",
+                    ReceivingStatus = "Not Received",
+                    ClientName = "CNRL",
+                    ProjectManager = "Ryan Kallis",
+                    ShipmentNature = "Inter-Yard Transfer",
+                    OriginYard = "Shep North",
+                    DestinationYard = "Shep South",
+                    SourceBolId = interYardOutboundBol.Id,
+                    PalletCount = interYardOutboundBol.PalletCount,
+                    CrateCount = interYardOutboundBol.CrateCount,
+                    Notes = $"Inter-yard transfer dispatched from Shep North ({interYardOutboundBol.BolNumber}) awaiting arrival at Shep South."
+                });
+            }
+
+            context.SaveChanges();
         }
 
+        // 4. Seed Receiving Logs across all 4 Yards
         if (!context.ReceivingLogs.Any())
         {
-            var importService = new MaterialsAlstar.Services.ShipmentImportService();
+            var importService = new ShipmentImportService();
             var recLogs = importService.LoadReceivingLogs();
             if (recLogs.Count > 0)
             {
+                for (int i = 0; i < recLogs.Count; i++)
+                {
+                    recLogs[i].YardName = yards[i % yards.Count];
+                }
                 context.ReceivingLogs.AddRange(recLogs);
                 context.SaveChanges();
             }
         }
 
+        // 5. Seed Inspection Lines
         if (!context.InspectionLines.Any())
         {
-            var importService = new MaterialsAlstar.Services.ShipmentImportService();
+            var importService = new ShipmentImportService();
 
             var pendingApprovalEntry = context.ReceivingLogs.FirstOrDefault(r => r.JpKey == "251078C0270" || r.PoNumber == "0270");
             if (pendingApprovalEntry != null)
@@ -84,6 +453,7 @@ public static class DbInitializer
             context.SaveChanges();
         }
 
+        // 6. Seed Inspection Errors including a shared Inter-Yard Transfer Error (Shep North -> Shep South)
         if (!context.InspectionErrors.Any())
         {
             var errorLines = context.InspectionLines.Where(l => l.HasError).ToList();
@@ -128,83 +498,53 @@ public static class DbInitializer
                     Severity = hasQtyShortage || hasDescMismatch ? "High" : "Medium",
                     AffectedLineNumber = line.PoLineNumber,
                     BomId = line.BomId,
+                    ItemDescription = line.ItemDescription,
+                    HeatNumber = line.HeatNumber,
                     QuantityOrdered = line.QuantityOrdered,
                     QuantityDue = line.QuantityDue,
                     QuantityReceived = line.QuantityReceivedThisShipment,
                     Status = "Open",
+                    BallInCourt = "Materials / QA Admin",
                     IsResolved = false,
+                    YardName = entry.YardName,
+                    OriginYard = entry.OriginYard,
+                    SourceBolId = entry.SourceBolId,
                     CreatedAt = DateTime.Now.AddHours(-2)
                 });
             }
 
+            // Shared Inter-Yard Transit Discrepancy visible in BOTH Shep North and Shep South Error Logs
+            context.InspectionErrors.Add(new InspectionError
+            {
+                ReceivingLogEntryId = 0,
+                JpKey = "251078C-XFER-01",
+                JobNumber = "251078C",
+                PoNumber = $"AO{yy}.BOL004",
+                VendorName = "Alstar Yard Transfer (Shep North)",
+                PackingSlipNumber = $"AO{yy}.BOL004",
+                InspectorName = "Elena Rostova",
+                ArrivalDate = DateTime.Now.AddHours(-2),
+                DateInspected = DateTime.Now.AddHours(-1),
+                ErrorType = "Damaged Goods",
+                ErrorDescription = "Transit flange face gouge observed upon unloading inter-yard shuttle from Shep North at Shep South Walkway.",
+                Severity = "High",
+                AffectedLineNumber = "1.00",
+                BomId = "FLG2-1RFWNST350",
+                ItemDescription = "2\" 150# RF Weld Neck Std A350-LF2 CL.1",
+                HeatNumber = "HT-SN-8812",
+                QuantityOrdered = 6,
+                QuantityDue = 6,
+                QuantityReceived = 1,
+                Status = "Open",
+                BallInCourt = "Materials / QA Admin",
+                IsResolved = false,
+                YardName = "Shep South",
+                OriginYard = "Shep North",
+                SourceBolId = interYardOutboundBol?.Id,
+                CreatedAt = DateTime.Now.AddMinutes(-45)
+            });
+
             context.SaveChanges();
-        }
-
-        if (!context.BillsOfLading.Any())
-        {
-            var persistedBols = BillOfLading.LoadPersistedBols();
-            if (persistedBols != null && persistedBols.Count > 0)
-            {
-                foreach (var b in persistedBols) b.Id = 0;
-                context.BillsOfLading.AddRange(persistedBols);
-                context.SaveChanges();
-            }
-            else
-            {
-                string yy = (DateTime.Now.Year % 100).ToString("00");
-                var seedBols = new List<BillOfLading>
-                {
-                    new BillOfLading
-                    {
-                        BolNumber = $"AO{yy}.BOL001",
-                        JobNumber = "261073C",
-                        ShipFrom = "Alstar Group - Calgary Fab Shop\n8700 Venture Ave\nCalgary, AB T3S 0A2",
-                        ShipTo = "Cenovus",
-                        BatchId = 101,
-                        Priorities = "11, 12, 13, 14",
-                        Type = "Shiploose",
-                        Kitter = "Kris",
-                        PalletCount = 1,
-                        CrateCount = 1,
-                        DateCreated = DateTime.Now.AddDays(-5),
-                        Notes = "Initial shiploose valves, gaskets, and directional anchors kitted for Area 100."
-                    },
-                    new BillOfLading
-                    {
-                        BolNumber = $"AO{yy}.BOL002",
-                        JobNumber = "251078C",
-                        ShipFrom = "Alstar Group - Calgary Fab Shop\n8700 Venture Ave\nCalgary, AB T3S 0A2",
-                        ShipTo = "Cenovus",
-                        BatchId = 102,
-                        Priorities = "3, 7-10",
-                        Type = "Assembly",
-                        Kitter = "Kris",
-                        PalletCount = 2,
-                        CrateCount = 2,
-                        DateCreated = DateTime.Now.AddDays(-3),
-                        Notes = "Prefabricated pipe spool assemblies and pipe shoes secured on flatbed skids."
-                    },
-                    new BillOfLading
-                    {
-                        BolNumber = $"AO{yy}.BOL003",
-                        JobNumber = "251078",
-                        ShipFrom = "Alstar Group - Calgary Fab Shop\n8700 Venture Ave\nCalgary, AB T3S 0A2",
-                        ShipTo = "Cenovus",
-                        BatchId = 104,
-                        Priorities = "11-14, 18",
-                        Type = "Shiploose",
-                        Kitter = "Aaron Victoria",
-                        PalletCount = 4,
-                        CrateCount = 0,
-                        DateCreated = DateTime.Now.AddDays(-1),
-                        Notes = "Flange kits and spiral wound gaskets shrink-wrapped and tagged by priority."
-                    }
-                };
-
-                context.BillsOfLading.AddRange(seedBols);
-                context.SaveChanges();
-                BillOfLading.SavePersistedBols(context.BillsOfLading.ToList());
-            }
         }
     }
 }

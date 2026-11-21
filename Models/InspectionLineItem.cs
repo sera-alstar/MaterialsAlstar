@@ -25,4 +25,5 @@ public class InspectionLineItem
     public string StorageLocation { get; set; } = string.Empty;
     public string Notes { get; set; } = string.Empty;
     public bool HasError { get; set; }
+    public int? SourceBolLineItemId { get; set; }
 }

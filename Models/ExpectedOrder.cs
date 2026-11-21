@@ -31,6 +31,12 @@ public class ExpectedOrder
     public int? CrateCount { get; set; }
     public int? BoxCount { get; set; }
     public string? PhotoPath { get; set; }
+
+    // Multi-yard & inter-yard transfer fields
+    public string DestinationYard { get; set; } = "Shep North";
+    public string? OriginYard { get; set; }
+    public int? SourceBolId { get; set; }
+    public bool IsInterYardTransfer => !string.IsNullOrWhiteSpace(OriginYard) || SourceBolId.HasValue;
 }
 
 

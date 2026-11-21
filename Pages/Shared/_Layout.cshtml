@@ -1,3 +1,8 @@
+@inject MaterialsAlstar.Services.IUserPersonaService PersonaService
+@{
+    var activePersona = PersonaService.CurrentPersona;
+    var currentReturnUrl = Context.Request.Path + Context.Request.QueryString;
+}
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -50,7 +55,73 @@
                     <button class="hs-icon-btn" title="Notifications" type="button"><i class="bi bi-bell"></i></button>
                     <button class="hs-icon-btn" title="Settings" type="button"><i class="bi bi-gear"></i></button>
                     <button class="hs-icon-btn" title="Help" type="button"><i class="bi bi-question-circle"></i></button>
-                    <div class="hs-avatar ms-1" title="Aaron Victoria">AV</div>
+                    <div class="dropdown ms-1">
+                        <button class="btn btn-sm d-flex align-items-center gap-2 text-white border-0 py-1 px-2 rounded-pill dropdown-toggle"
+                                type="button"
+                                id="userPersonaDropdown"
+                                data-bs-toggle="dropdown"
+                                aria-expanded="false"
+                                style="background: rgba(255,255,255,0.12);">
+                            <span class="hs-avatar" style="background-color: @activePersona.AvatarBg; width: 28px; height: 28px; font-size: 0.72rem;" title="@activePersona.DisplayName">@activePersona.Initials</span>
+                            <span class="d-none d-sm-flex flex-column text-start lh-1">
+                                <span class="fw-semibold" style="font-size: 0.8rem;">@activePersona.DisplayName</span>
+                                <span class="text-white-50" style="font-size: 0.66rem;">@(activePersona.IsDevAdmin ? "All Yards (Dev)" : activePersona.AssignedYard)</span>
+                            </span>
+                        </button>
+                        <div class="dropdown-menu dropdown-menu-end shadow-lg border-0 py-2" aria-labelledby="userPersonaDropdown" style="min-width: 280px;">
+                            <div class="px-3 py-2 border-bottom">
+                                <div class="d-flex align-items-center gap-2">
+                                    <span class="hs-avatar" style="background-color: @activePersona.AvatarBg; width: 36px; height: 36px; font-size: 0.85rem;">@activePersona.Initials</span>
+                                    <div>
+                                        <div class="fw-bold text-dark small">@activePersona.DisplayName</div>
+                                        <div class="text-muted" style="font-size: 0.74rem;">@activePersona.RoleTitle</div>
+                                    </div>
+                                </div>
+                                <div class="mt-2">
+                                    <span class="badge @(activePersona.IsDevAdmin ? "bg-warning text-dark" : "bg-primary") rounded-pill" style="font-size: 0.7rem;">
+                                        <i class="bi @(activePersona.IsDevAdmin ? "bi-globe2" : "bi-geo-alt-fill") me-1"></i>
+                                        Scope: @(activePersona.IsDevAdmin ? "All 4 Yards (Global Admin)" : activePersona.AssignedYard)
+                                    </span>
+                                </div>
+                            </div>
+                            <a class="dropdown-item small py-2 d-flex align-items-center gap-2" href="javascript:void(0)" onclick="alert('Active Account: @activePersona.DisplayName (@activePersona.RoleTitle)')">
+                                <i class="bi bi-person-badge text-muted"></i> Account Profile
+                            </a>
+                            <a class="dropdown-item small py-2 d-flex align-items-center gap-2" asp-page="/Index">
+                                <i class="bi bi-speedometer2 text-muted"></i> Module Overview
+                            </a>
+                            @if (PersonaService.IsPersonaSwitcherEnabled)
+                            {
+                                <div class="dropdown-divider my-1"></div>
+                                <div class="px-3 pt-1 pb-1 d-flex align-items-center justify-content-between">
+                                    <span class="text-uppercase fw-bold text-muted" style="font-size: 0.65rem; letter-spacing: 0.05em;">Switch User (Testing Only)</span>
+                                    <span class="badge bg-info-subtle text-info-emphasis border border-info-subtle" style="font-size: 0.62rem;">DEV</span>
+                                </div>
+                                @foreach (var p in PersonaService.AvailablePersonas)
+                                {
+                                    var isCurrent = string.Equals(p.Id, activePersona.Id, StringComparison.OrdinalIgnoreCase);
+                                    <form method="post" action="/persona/switch" class="px-2 py-0">
+                                        <input type="hidden" name="personaId" value="@p.Id" />
+                                        <input type="hidden" name="returnUrl" value="@currentReturnUrl" />
+                                        <button type="submit" class="dropdown-item rounded-2 py-1 px-2 d-flex align-items-center justify-content-between @(isCurrent ? "active bg-primary-subtle text-primary-emphasis fw-semibold" : "")">
+                                            <span class="d-flex align-items-center gap-2">
+                                                <span class="rounded-circle d-inline-flex align-items-center justify-content-center text-white fw-bold"
+                                                      style="width: 24px; height: 24px; font-size: 0.65rem; background-color: @p.AvatarBg;">@p.Initials</span>
+                                                <span class="d-flex flex-column lh-sm text-start">
+                                                    <span style="font-size: 0.78rem;">@p.DisplayName</span>
+                                                    <span class="text-muted" style="font-size: 0.66rem;">@(p.IsDevAdmin ? "Dev Admin • All Yards" : $"Yard • {p.AssignedYard}")</span>
+                                                </span>
+                                            </span>
+                                            @if (isCurrent)
+                                            {
+                                                <i class="bi bi-check-circle-fill text-primary small"></i>
+                                            }
+                                        </button>
+                                    </form>
+                                }
+                            }
+                        </div>
+                    </div>
                 </div>
             </div>
         </div>

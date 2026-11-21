@@ -52,5 +52,10 @@ public class InspectionError
     public string? RoutingHistoryJson { get; set; }
     public bool IsQuarantinedInInventory { get; set; } = false;
     public int? QuarantineMaterialItemId { get; set; }
+
+    // Multi-yard & inter-yard transfer error visibility
+    public string YardName { get; set; } = "Shep North";
+    public string? OriginYard { get; set; }
+    public int? SourceBolId { get; set; }
 }
 

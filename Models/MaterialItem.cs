@@ -28,4 +28,14 @@ public class MaterialItem
     public string Notes { get; set; } = string.Empty;
     public int? LinkedErrorId { get; set; }
     public int? LinkedBolId { get; set; }
+
+    // Multi-yard location, inter-yard transit loop, and kitting exit fields
+    public string YardName { get; set; } = "Shep North";
+    public string? OriginYard { get; set; }
+    public string? DestinationYard { get; set; }
+    public string? PreviousBinLocation { get; set; }
+    public bool IsOutboundCleared { get; set; } = false;
+    public string? KittingType { get; set; } // "Fabrication", "Assembly", "Shiploose"
+    public string? ControlNumber { get; set; } // e.g., "10101A"
+    public string? Priority { get; set; } // e.g., "101"
 }

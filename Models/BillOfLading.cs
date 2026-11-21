@@ -68,6 +68,13 @@ public class BillOfLading
     public bool InventoryDeducted { get; set; } = false;
     public List<BolLineItem> LineItems { get; set; } = new();
 
+    // Multi-yard origin/destination & staging tracking
+    public string OriginYard { get; set; } = "Shep North";
+    public string? DestinationYard { get; set; } // Null for external client/site, or "Shep North"|"Shep South"|"Fulton"|"Leduc"
+    public bool IsInterYardTransfer => !string.IsNullOrWhiteSpace(DestinationYard);
+    public bool InventoryStaged { get; set; } = false;
+    public string? ControlNumber { get; set; }
+
     public static string GenerateNextBolNumber(IEnumerable<string> existingBolNumbers, DateTime now)
     {
         string yy = (now.Year % 100).ToString("00");

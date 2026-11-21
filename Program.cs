@@ -5,6 +5,8 @@ var builder = WebApplication.CreateBuilder(args);
 
 // Add services to the container.
 builder.Services.AddRazorPages();
+builder.Services.AddHttpContextAccessor();
+builder.Services.AddScoped<MaterialsAlstar.Services.IUserPersonaService, MaterialsAlstar.Services.UserPersonaService>();
 builder.Services.AddScoped<MaterialsAlstar.Services.IErrorLogService, MaterialsAlstar.Services.ErrorLogService>();
 builder.Services.AddScoped<MaterialsAlstar.Services.ShippingService>();
 
@@ -34,6 +36,37 @@ if (!app.Environment.IsDevelopment())
 app.UseHttpsRedirection();
 app.UseRouting();
 app.UseAuthorization();
+
+app.MapPost("/persona/switch", (
+    HttpContext http,
+    IWebHostEnvironment env,
+    [Microsoft.AspNetCore.Mvc.FromForm] string personaId,
+    [Microsoft.AspNetCore.Mvc.FromForm] string? returnUrl) =>
+{
+    if (!env.IsDevelopment())
+    {
+        return Results.Forbid();
+    }
+
+    if (MaterialsAlstar.Services.UserPersonaService.IsValidPersonaId(personaId))
+    {
+        var resolved = MaterialsAlstar.Services.UserPersonaService.ResolvePersona(personaId);
+        http.Response.Cookies.Append(
+            MaterialsAlstar.Services.UserPersonaService.PersonaCookieName,
+            resolved.Id,
+            new CookieOptions
+            {
+                HttpOnly = true,
+                SameSite = SameSiteMode.Lax,
+                Expires = DateTimeOffset.UtcNow.AddDays(30)
+            });
+    }
+
+    var target = (!string.IsNullOrWhiteSpace(returnUrl) && Uri.IsWellFormedUriString(returnUrl, UriKind.Relative))
+        ? returnUrl
+        : "/";
+    return Results.LocalRedirect(target);
+}).DisableAntiforgery();
 
 app.MapStaticAssets();
 app.MapRazorPages()

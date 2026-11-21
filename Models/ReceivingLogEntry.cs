@@ -48,4 +48,9 @@ public class ReceivingLogEntry
     public DateTime? ReceiveEndTime { get; set; } // Set when inspection is submitted
     public string? InspectionDraftJson { get; set; } // Auto-saved draft data for in-progress inspection
     public string? InspectionNotes { get; set; } // Inspector notes on completion
+
+    // Multi-yard & inter-yard transfer fields
+    public string YardName { get; set; } = "Shep North";
+    public string? OriginYard { get; set; }
+    public int? SourceBolId { get; set; }
 }
