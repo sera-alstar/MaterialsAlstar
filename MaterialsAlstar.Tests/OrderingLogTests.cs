@@ -851,4 +851,281 @@ public class OrderingLogTests
         Assert.NotNull(leducEntry);
         Assert.Equal("Leduc", leducEntry.YardName);
     }
+
+    [Fact]
+    public async Task OnPostAcceptShipmentAsync_CrossYardPersona_ReturnsForbid()
+    {
+        var (model, db) = CreateModel(nameof(OnPostAcceptShipmentAsync_CrossYardPersona_ReturnsForbid), "shep-north");
+        await using var _ = db;
+
+        var order = new ExpectedOrder
+        {
+            JobNumber = "251078C",
+            PoNumber = "9001",
+            VendorName = "South Vendor",
+            DestinationYard = "Shep South",
+            ReceivingStatus = "Not Received"
+        };
+        db.ExpectedOrders.Add(order);
+        await db.SaveChangesAsync();
+
+        var result = await model.OnPostAcceptShipmentAsync(
+            expectedOrderId: order.Id,
+            packingSlipNumber: "PS-9001",
+            bolNumber: "BOL-9001",
+            palletCount: 1,
+            crateCount: 0,
+            boxCount: 0,
+            selectedLoadType: "Valves",
+            stagingLocation: "Walkway",
+            shipmentPhoto: null,
+            checkInNotes: null);
+
+        Assert.IsType<ForbidResult>(result);
+        Assert.Empty(await db.ReceivingLogs.ToListAsync());
+    }
+
+    [Fact]
+    public async Task OnPostCreateNewShipmentAsync_NonAdminCrossYardOverride_ReturnsForbid()
+    {
+        var (model, db) = CreateModel(nameof(OnPostCreateNewShipmentAsync_NonAdminCrossYardOverride_ReturnsForbid), "shep-south");
+        await using var _ = db;
+
+        var result = await model.OnPostCreateNewShipmentAsync(
+            vendorName: "Vendor X",
+            poNumber: "9002",
+            jobNumber: "251078C",
+            packingSlipNumber: "PS-9002",
+            bolNumber: "BOL-9002",
+            palletCount: 1,
+            crateCount: 0,
+            boxCount: 0,
+            loadType: "Pipe",
+            stagingLocation: "Walkway",
+            shipmentPhoto: null,
+            notes: null,
+            destinationYard: "Shep North");
+
+        Assert.IsType<ForbidResult>(result);
+        Assert.Empty(await db.ReceivingLogs.ToListAsync());
+    }
+
+    [Fact]
+    public async Task OnPostAcceptShipmentAsync_PartialInterYardReceipt_PreHydratesOnlyRemainingDelta()
+    {
+        var (model, db) = CreateModel(
+            nameof(OnPostAcceptShipmentAsync_PartialInterYardReceipt_PreHydratesOnlyRemainingDelta),
+            "shep-south");
+        await using var _ = db;
+
+        var bol = new BillOfLading
+        {
+            BolNumber = "AO26.BOL888",
+            JobNumber = "251078C",
+            OriginYard = "Shep North",
+            DestinationYard = "Shep South",
+            Status = "Signed & Dispatched"
+        };
+        db.BillsOfLading.Add(bol);
+        await db.SaveChangesAsync();
+
+        var bolLine1 = new BolLineItem
+        {
+            BillOfLadingId = bol.Id,
+            BolNumber = bol.BolNumber,
+            BomId = "VLV-101",
+            Description = "4\" Gate Valve",
+            Quantity = 6,
+            Unit = "EA",
+            HeatNumber = "HT-111"
+        };
+        var bolLine2 = new BolLineItem
+        {
+            BillOfLadingId = bol.Id,
+            BolNumber = bol.BolNumber,
+            BomId = "FLG-202",
+            Description = "4\" WN Flange",
+            Quantity = 3,
+            Unit = "EA",
+            HeatNumber = "HT-222"
+        };
+        db.BolLineItems.AddRange(bolLine1, bolLine2);
+
+        var order = new ExpectedOrder
+        {
+            JobNumber = "251078C",
+            PoNumber = "AO26.BOL888",
+            BolNumber = "AO26.BOL888",
+            VendorName = "Alstar Yard Transfer (Shep North)",
+            OriginYard = "Shep North",
+            DestinationYard = "Shep South",
+            SourceBolId = bol.Id,
+            HasLandedInYard = true,
+            ReceivingStatus = "Partially Received"
+        };
+        db.ExpectedOrders.Add(order);
+
+        // Prior receiving entry received 4 of 6 on line 1, and all 3 of 3 on line 2
+        var priorRec = new ReceivingLogEntry
+        {
+            JpKey = "251078CAO26.BOL888",
+            JobNumber = "251078C",
+            PoNumber = "AO26.BOL888",
+            VendorName = "Alstar Yard Transfer (Shep North)",
+            PackingSlipNumber = "AO26.BOL888",
+            BolNumber = "AO26.BOL888",
+            YardName = "Shep South",
+            OriginYard = "Shep North",
+            SourceBolId = bol.Id,
+            ExpectedOrderId = order.Id,
+            Status = "Complete"
+        };
+        db.ReceivingLogs.Add(priorRec);
+        await db.SaveChangesAsync();
+
+        db.InspectionLines.AddRange(
+            new InspectionLineItem
+            {
+                ReceivingLogEntryId = priorRec.Id,
+                SourceBolLineItemId = bolLine1.Id,
+                BomId = "VLV-101",
+                QuantityOrdered = 6,
+                QuantityPreviouslyReceived = 0,
+                QuantityDue = 2,
+                QuantityReceivedThisShipment = 4
+            },
+            new InspectionLineItem
+            {
+                ReceivingLogEntryId = priorRec.Id,
+                SourceBolLineItemId = bolLine2.Id,
+                BomId = "FLG-202",
+                QuantityOrdered = 3,
+                QuantityPreviouslyReceived = 0,
+                QuantityDue = 0,
+                QuantityReceivedThisShipment = 3
+            });
+        await db.SaveChangesAsync();
+
+        // Second partial accept
+        var result = await model.OnPostAcceptShipmentAsync(
+            expectedOrderId: order.Id,
+            packingSlipNumber: "AO26.BOL888-B",
+            bolNumber: "AO26.BOL888",
+            palletCount: 1,
+            crateCount: 0,
+            boxCount: 0,
+            selectedLoadType: "Valves",
+            stagingLocation: "Walkway",
+            shipmentPhoto: null,
+            checkInNotes: "Remaining 2 valves arrived");
+
+        Assert.IsType<RedirectToPageResult>(result);
+
+        var secondRec = await db.ReceivingLogs
+            .OrderByDescending(r => r.Id)
+            .FirstAsync(r => r.Id != priorRec.Id);
+
+        var hydratedLines = await db.InspectionLines
+            .Where(il => il.ReceivingLogEntryId == secondRec.Id)
+            .ToListAsync();
+
+        // Line 2 (remaining == 0) is skipped; only Line 1 remains with delta 2
+        Assert.Single(hydratedLines);
+        Assert.Equal(bolLine1.Id, hydratedLines[0].SourceBolLineItemId);
+        Assert.Equal(6m, hydratedLines[0].QuantityOrdered);
+        Assert.Equal(4m, hydratedLines[0].QuantityPreviouslyReceived);
+        Assert.Equal(2m, hydratedLines[0].QuantityDue);
+        Assert.Equal(2m, hydratedLines[0].QuantityReceivedThisShipment);
+    }
+
+    [Fact]
+    public async Task SaveUploadedPhoto_RejectsSvgAndHtmlUploads()
+    {
+        var (model, db) = CreateModel(nameof(SaveUploadedPhoto_RejectsSvgAndHtmlUploads), "shep-north");
+        await using var _ = db;
+
+        var order = new ExpectedOrder
+        {
+            JobNumber = "251078C",
+            PoNumber = "9010",
+            VendorName = "Comco",
+            DestinationYard = "Shep North"
+        };
+        db.ExpectedOrders.Add(order);
+        await db.SaveChangesAsync();
+
+        await using var svgStream = new MemoryStream(System.Text.Encoding.UTF8.GetBytes("<svg onload='alert(1)'></svg>"));
+        var svgFile = new FormFile(svgStream, 0, svgStream.Length, "shipmentPhoto", "xss.svg");
+
+        await model.OnPostAcceptShipmentAsync(
+            expectedOrderId: order.Id,
+            packingSlipNumber: "PS-9010",
+            bolNumber: "BOL-9010",
+            palletCount: 1,
+            crateCount: 0,
+            boxCount: 0,
+            selectedLoadType: "Pipe",
+            stagingLocation: "Walkway",
+            shipmentPhoto: svgFile,
+            checkInNotes: null);
+
+        var recSvg = await db.ReceivingLogs.FirstAsync(r => r.ExpectedOrderId == order.Id);
+        Assert.Null(recSvg.PhotoPath);
+        Assert.Contains("only .jpg, .jpeg, .png, and .webp", model.TempData["WarningMessage"]?.ToString() ?? string.Empty);
+
+        await using var htmlStream = new MemoryStream(System.Text.Encoding.UTF8.GetBytes("<script>alert(1)</script>"));
+        var htmlFile = new FormFile(htmlStream, 0, htmlStream.Length, "shipmentPhoto", "payload.html");
+
+        await model.OnPostCreateNewShipmentAsync(
+            vendorName: "Vendor Html",
+            poNumber: "9011",
+            jobNumber: "251078C",
+            packingSlipNumber: "PS-9011",
+            bolNumber: "BOL-9011",
+            palletCount: 1,
+            crateCount: 0,
+            boxCount: 0,
+            loadType: "Pipe",
+            stagingLocation: "Walkway",
+            shipmentPhoto: htmlFile,
+            notes: null);
+
+        var recHtml = await db.ReceivingLogs.FirstAsync(r => r.PoNumber == "9011");
+        Assert.Null(recHtml.PhotoPath);
+    }
+
+    [Fact]
+    public void GetSafeDriveLink_And_InterYardRelativeBadge_EnforceSafetyAndPolish()
+    {
+        var (model, _) = CreateModel(nameof(GetSafeDriveLink_And_InterYardRelativeBadge_EnforceSafetyAndPolish));
+
+        // Safe HTTPS spreadsheet URL passes
+        Assert.Equal(
+            "https://docs.google.com/spreadsheets/d/abc123",
+            model.GetSafeDriveLink("  https://docs.google.com/spreadsheets/d/abc123  "));
+
+        // Unsafe URLs are blocked
+        Assert.Null(model.GetSafeDriveLink("javascript:alert(1)"));
+        Assert.Null(model.GetSafeDriveLink("http://docs.google.com/spreadsheets/d/abc123"));
+        Assert.Null(model.GetSafeDriveLink("https://localhost/sheet"));
+        Assert.Null(model.GetSafeDriveLink("file:///C:/secret.xlsx"));
+        Assert.Null(model.GetSafeDriveLink(""));
+
+        // Inter-yard relative badge shows "Inter-Yard Transit" instead of skewed day offsets
+        model.ReferenceDate = new DateTime(2026, 10, 5);
+        model.YesterdayBusinessDay = new DateTime(2026, 10, 2);
+        model.TomorrowBusinessDay = new DateTime(2026, 10, 6);
+
+        var unlandedInterYard = new ExpectedOrder
+        {
+            OriginYard = "Shep North",
+            DestinationYard = "Shep South",
+            ExpectedDate = new DateTime(2026, 11, 21),
+            HasLandedInYard = false
+        };
+        Assert.Equal("Inter-Yard Transit", model.GetOrderRelativeDateBadge(unlandedInterYard));
+
+        unlandedInterYard.HasLandedInYard = true;
+        Assert.Equal("In 47d", model.GetOrderRelativeDateBadge(unlandedInterYard));
+    }
 }

@@ -8,6 +8,7 @@
         return relBadge switch
         {
             "Today" => "badge-rel-today",
+            "Inter-Yard Transit" => "badge-rel-today",
             "Yesterday" => "badge-rel-yesterday",
             "Tomorrow" => "badge-rel-tomorrow",
             _ when relBadge.Contains("past") => "badge-rel-past",
@@ -456,9 +457,11 @@
                     {
                         @foreach (var order in Model.Orders)
                         {
-                            var relBadge = Model.GetRelativeDateBadge(order.ExpectedDate);
+                            var relBadge = Model.GetOrderRelativeDateBadge(order);
                             var relBadgeClass = GetRelativeClass(relBadge);
                             var loadTypeClass = Model.GetLoadTypeBadgeClass(order.LoadType);
+                            var canAccept = !order.HasLandedInYard || string.Equals(order.ReceivingStatus, "Partially Received", StringComparison.OrdinalIgnoreCase);
+                            var safeDriveLink = Model.GetSafeDriveLink(order.DriveLink);
 
                             <tr class="order-log-row"
                                 data-id="@order.Id"
@@ -467,12 +470,18 @@
                                 data-po="@order.PoNumber"
                                 data-vendor="@order.VendorName"
                                 data-slip="@(order.PackingSlipNumber ?? "")"
+                                data-bol="@(order.BolNumber ?? "")"
+                                data-pallets="@(order.PalletCount ?? 1)"
+                                data-crates="@(order.CrateCount ?? 0)"
+                                data-boxes="@(order.BoxCount ?? 0)"
+                                data-canaccept="@canAccept.ToString()"
+                                data-drivelink="@(safeDriveLink ?? "")"
                                 data-loadtype="@order.LoadType"
                                 data-expected="@(order.ExpectedDate?.ToString("yyyy-MM-dd") ?? "")"
                                 data-expected-ts="@(order.ExpectedDate.HasValue ? order.ExpectedDate.Value.Ticks : 0)"
                                 data-haslanded="@order.HasLandedInYard.ToString()"
                                 data-actualarrival="@(order.ActualArrivalDate?.ToString("g") ?? "")"
-                                data-yardstatus="@(order.HasLandedInYard ? "Landed in Yard" : (order.ExpectedDate.HasValue && order.ExpectedDate.Value.Date < Model.YesterdayBusinessDay.Date ? "Overdue In Transit" : "In Transit"))"
+                                data-yardstatus="@(order.HasLandedInYard ? "Landed in Yard" : (order.IsInterYardTransfer ? "Inter-Yard Transit" : (order.ExpectedDate.HasValue && order.ExpectedDate.Value.Date < Model.YesterdayBusinessDay.Date ? "Overdue In Transit" : "In Transit")))"
                                 data-recstatus="@order.ReceivingStatus"
                                 data-client="@(order.ClientName ?? "")"
                                 data-pm="@(order.ProjectManager ?? "")"
@@ -578,6 +587,12 @@
                                             <div class="text-muted" style="font-size: 11px;">@order.ActualArrivalDate.Value.ToString("MMM d, h:mm tt")</div>
                                         }
                                     }
+                                    else if (order.IsInterYardTransfer)
+                                    {
+                                        <span class="badge-yard-transit">
+                                            <i class="bi bi-arrow-left-right"></i> Inter-Yard Transit
+                                        </span>
+                                    }
                                     else if (order.ExpectedDate.HasValue && order.ExpectedDate.Value.Date < Model.YesterdayBusinessDay.Date)
                                     {
                                         <span class="badge-yard-overdue">
@@ -613,6 +628,17 @@
                                         </span>
                                     }
 
+                                    @if (!string.IsNullOrEmpty(safeDriveLink))
+                                    {
+                                        <div class="mt-1">
+                                            <a href="@safeDriveLink" target="_blank" rel="noopener noreferrer"
+                                               class="badge bg-light text-primary border text-decoration-none"
+                                               onclick="event.stopPropagation();">
+                                                <i class="bi bi-file-earmark-spreadsheet me-1"></i>Docs / Sheet
+                                            </a>
+                                        </div>
+                                    }
+
                                     @if (!string.IsNullOrEmpty(order.Notes))
                                     {
                                         <div class="text-truncate text-muted small mt-1" style="max-width: 180px;" title="@order.Notes">
@@ -624,11 +650,20 @@
                                 <!-- Actions: Accept Shipment into Yard -->
                                 <td style="text-align: right;">
                                     <div class="d-flex align-items-center justify-content-end gap-1">
-                                        <button class="btn btn-sm btn-primary py-1 px-2 fw-semibold" type="button"
-                                                onclick="event.stopPropagation(); openAcceptModalFromRow(this.closest('tr'))"
-                                                title="Accept shipment and check into yard">
-                                            <i class="bi bi-box-arrow-in-down me-1"></i> Accept
-                                        </button>
+                                        @if (canAccept)
+                                        {
+                                            <button class="btn btn-sm btn-primary py-1 px-2 fw-semibold" type="button"
+                                                    onclick="event.stopPropagation(); openAcceptModalFromRow(this.closest('tr'))"
+                                                    title="Accept shipment and check into yard">
+                                                <i class="bi bi-box-arrow-in-down me-1"></i> Accept
+                                            </button>
+                                        }
+                                        else
+                                        {
+                                            <span class="badge bg-success-subtle text-success border border-success-subtle py-1 px-2" title="Already landed in yard">
+                                                <i class="bi bi-check2-circle me-1"></i> Checked In
+                                            </span>
+                                        }
                                         <button class="btn btn-sm btn-light border py-1 px-2" type="button" 
                                                 onclick="event.stopPropagation(); openOrderDrawerFromRow(this.closest('tr'))"
                                                 title="View Details">
@@ -710,19 +745,19 @@
                                 <div class="col-4">
                                     <div class="input-group">
                                         <span class="input-group-text small bg-light">Pallets</span>
-                                        <input type="number" name="palletCount" class="form-control" value="1" min="0" required />
+                                        <input type="number" name="palletCount" id="acceptPalletCount" class="form-control" value="1" min="0" required />
                                     </div>
                                 </div>
                                 <div class="col-4">
                                     <div class="input-group">
                                         <span class="input-group-text small bg-light">Crates</span>
-                                        <input type="number" name="crateCount" class="form-control" value="0" min="0" required />
+                                        <input type="number" name="crateCount" id="acceptCrateCount" class="form-control" value="0" min="0" required />
                                     </div>
                                 </div>
                                 <div class="col-4">
                                     <div class="input-group">
                                         <span class="input-group-text small bg-light">Boxes</span>
-                                        <input type="number" name="boxCount" class="form-control" value="0" min="0" required />
+                                        <input type="number" name="boxCount" id="acceptBoxCount" class="form-control" value="0" min="0" required />
                                     </div>
                                 </div>
                             </div>
@@ -1003,19 +1038,19 @@
                                 <div class="col-4">
                                     <div class="input-group">
                                         <span class="input-group-text small bg-light">Pallets</span>
-                                        <input type="number" name="palletCount" class="form-control" value="1" min="0" required />
+                                        <input type="number" name="palletCount" id="newPalletCount" class="form-control" value="1" min="0" required />
                                     </div>
                                 </div>
                                 <div class="col-4">
                                     <div class="input-group">
                                         <span class="input-group-text small bg-light">Crates</span>
-                                        <input type="number" name="crateCount" class="form-control" value="0" min="0" required />
+                                        <input type="number" name="crateCount" id="newCrateCount" class="form-control" value="0" min="0" required />
                                     </div>
                                 </div>
                                 <div class="col-4">
                                     <div class="input-group">
                                         <span class="input-group-text small bg-light">Boxes</span>
-                                        <input type="number" name="boxCount" class="form-control" value="0" min="0" required />
+                                        <input type="number" name="boxCount" id="newBoxCount" class="form-control" value="0" min="0" required />
                                     </div>
                                 </div>
                             </div>
@@ -1210,7 +1245,12 @@
             d.recstatus,
             d.client,
             d.pm,
-            d.notes
+            d.notes,
+            d.bol,
+            d.pallets,
+            d.crates,
+            d.boxes,
+            d.canaccept
         );
     }
 
@@ -1224,11 +1264,15 @@
             d.po,
             d.vendor,
             d.slip,
-            d.loadtype
+            d.loadtype,
+            d.bol,
+            d.pallets,
+            d.crates,
+            d.boxes
         );
     }
 
-    function openOrderDrawer(id, jpKey, job, po, vendor, packingSlip, loadType, expectedDate, hasLanded, actualArrival, recStatus, client, pm, notes) {
+    function openOrderDrawer(id, jpKey, job, po, vendor, packingSlip, loadType, expectedDate, hasLanded, actualArrival, recStatus, client, pm, notes, bolNumber, pallets, crates, boxes, canAccept) {
         currentDrawerOrder = { id, jpKey, job, po, vendor, packingSlip, loadType };
 
         document.getElementById('drawerJobPoBadge').innerText = job + ' / ' + po;
@@ -1262,10 +1306,16 @@
             statusIcon.innerHTML = '<i class="bi bi-truck fs-3 text-primary"></i>';
         }
 
-        document.getElementById('drawerAcceptBtn').onclick = function() {
-            closeOrderDrawer();
-            openAcceptModal(id, jpKey, job, po, vendor, packingSlip, loadType);
-        };
+        var drawerAcceptBtn = document.getElementById('drawerAcceptBtn');
+        if (canAccept === 'False') {
+            drawerAcceptBtn.classList.add('d-none');
+        } else {
+            drawerAcceptBtn.classList.remove('d-none');
+            drawerAcceptBtn.onclick = function() {
+                closeOrderDrawer();
+                openAcceptModal(id, jpKey, job, po, vendor, packingSlip, loadType, bolNumber, pallets, crates, boxes);
+            };
+        }
 
         document.getElementById('orderDrawerBackdrop').classList.add('active');
         document.getElementById('orderDrawer').style.right = '0';
@@ -1277,14 +1327,21 @@
     }
 
     // Opens the Accept Shipment Modal for an existing SCM Expected Order
-    function openAcceptModal(id, jpKey, job, po, vendor, packingSlip, loadType) {
+    function openAcceptModal(id, jpKey, job, po, vendor, packingSlip, loadType, bolNumber, pallets, crates, boxes) {
         document.getElementById('acceptOrderId').value = id;
         document.getElementById('acceptJpKey').innerText = jpKey || (job + po);
         document.getElementById('acceptJobNumber').innerText = job;
         document.getElementById('acceptPoNumber').innerText = po;
         document.getElementById('acceptVendor').innerText = vendor;
         document.getElementById('acceptPackingSlip').value = packingSlip || '';
-        document.getElementById('acceptBolNumber').value = 'BOL-' + po;
+        document.getElementById('acceptBolNumber').value = (bolNumber && bolNumber.trim() !== '') ? bolNumber.trim() : ('BOL-' + po);
+
+        var palletEl = document.getElementById('acceptPalletCount');
+        var crateEl = document.getElementById('acceptCrateCount');
+        var boxEl = document.getElementById('acceptBoxCount');
+        if (palletEl) palletEl.value = (pallets !== undefined && pallets !== '') ? pallets : '1';
+        if (crateEl) crateEl.value = (crates !== undefined && crates !== '') ? crates : '0';
+        if (boxEl) boxEl.value = (boxes !== undefined && boxes !== '') ? boxes : '0';
 
         // Dynamically populate Load Type select with ONLY what was marked on this order by SCM
         var select = document.getElementById('acceptLoadTypeSelect');
@@ -1378,7 +1435,9 @@
         for (var i = 0; i < rows.length; i++) {
             var row = [], cols = rows[i].querySelectorAll('td, th');
             for (var j = 0; j < cols.length - 1; j++) {
-                var text = cols[j].innerText.replace(/(\r\n|\n|\r)/gm, ' ').replace(/"/g, '""').trim();
+                var text = cols[j].innerText.replace(/(\r\n|\n|\r)/gm, ' ').trim();
+                if (/^[=+\-\x40\t\r]/.test(text)) { text = "'" + text; }
+                text = text.replace(/"/g, '""');
                 row.push('"' + text + '"');
             }
             if (row.length > 0) csv.push(row.join(','));

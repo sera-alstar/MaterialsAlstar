@@ -7,7 +7,6 @@ using MaterialsAlstar.Services;
 
 namespace MaterialsAlstar.Pages;
 
-[IgnoreAntiforgeryToken]
 public class OrderingLogModel : PageModel
 {
     private readonly AppDbContext _context;
@@ -350,7 +349,12 @@ public class OrderingLogModel : PageModel
             return NotFound();
         }
 
-        // Save optional photo if uploaded
+        if (!_personaService.CanAccessYard(order.DestinationYard))
+        {
+            return Forbid();
+        }
+
+        // Save optional photo if uploaded (enforces image extension allowlist)
         string? photoPath = null;
         if (shipmentPhoto != null && shipmentPhoto.Length > 0)
         {
@@ -417,7 +421,7 @@ public class OrderingLogModel : PageModel
         _context.ReceivingLogs.Add(receivingEntry);
         await _context.SaveChangesAsync();
 
-        // Pre-hydrate InspectionLineItems when accepting an Inter-Yard BOL transfer
+        // Pre-hydrate InspectionLineItems when accepting an Inter-Yard BOL transfer (remaining delta only)
         if (order.SourceBolId.HasValue)
         {
             var bolLines = await _context.BolLineItems
@@ -425,23 +429,48 @@ public class OrderingLogModel : PageModel
                 .OrderBy(li => li.Id)
                 .ToListAsync();
 
+            var priorReceivingIds = await _context.ReceivingLogs
+                .Where(r => r.SourceBolId == order.SourceBolId.Value && r.Id != receivingEntry.Id)
+                .Select(r => r.Id)
+                .ToListAsync();
+
+            var priorLines = priorReceivingIds.Count > 0
+                ? await _context.InspectionLines
+                    .Where(il => priorReceivingIds.Contains(il.ReceivingLogEntryId))
+                    .ToListAsync()
+                : new List<InspectionLineItem>();
+
+            int addedLineCount = 0;
             for (int i = 0; i < bolLines.Count; i++)
             {
                 var li = bolLines[i];
-                var idx = i + 1;
+                var prevReceived = priorLines
+                    .Where(il => il.SourceBolLineItemId.HasValue
+                        ? il.SourceBolLineItemId.Value == li.Id
+                        : (!string.IsNullOrWhiteSpace(li.BomId) &&
+                           string.Equals(il.BomId, li.BomId, StringComparison.OrdinalIgnoreCase)))
+                    .Sum(il => il.QuantityReceivedThisShipment);
+
+                var remaining = Math.Max(0m, li.Quantity - prevReceived);
+                if (remaining <= 0m)
+                {
+                    continue;
+                }
+
+                addedLineCount++;
                 _context.InspectionLines.Add(new InspectionLineItem
                 {
                     ReceivingLogEntryId = receivingEntry.Id,
                     JpKey = order.JpKey,
                     PoNumber = order.PoNumber,
-                    PoLineNumber = $"{idx}.00",
+                    PoLineNumber = $"{i + 1}.00",
                     ItemDescription = li.Description,
                     BomId = li.BomId,
                     QuantityOrdered = li.Quantity,
-                    QuantityPreviouslyReceived = 0,
-                    QuantityDue = li.Quantity,
+                    QuantityPreviouslyReceived = prevReceived,
+                    QuantityDue = remaining,
                     UnitOfMeasure = string.IsNullOrWhiteSpace(li.Unit) ? "EA" : li.Unit,
-                    QuantityReceivedThisShipment = li.Quantity,
+                    QuantityReceivedThisShipment = remaining,
                     HeatNumber = li.HeatNumber,
                     SerialNumber = li.SerialOrTagNumber,
                     StorageLocation = effectiveStagingLocation,
@@ -451,7 +480,7 @@ public class OrderingLogModel : PageModel
                 });
             }
 
-            if (bolLines.Count > 0)
+            if (addedLineCount > 0)
             {
                 await _context.SaveChangesAsync();
             }
@@ -478,14 +507,23 @@ public class OrderingLogModel : PageModel
         string? notes,
         string? destinationYard = null)
     {
+        if (!IsDevAdmin && !string.IsNullOrWhiteSpace(destinationYard))
+        {
+            var requestedYard = UserPersonaService.NormalizeYardName(destinationYard) ?? destinationYard.Trim();
+            if (!string.Equals(requestedYard, CurrentPersona.AssignedYard, StringComparison.OrdinalIgnoreCase))
+            {
+                return Forbid();
+            }
+        }
+
         var cleanPo = poNumber?.Trim() ?? string.Empty;
         var cleanVendor = vendorName?.Trim() ?? string.Empty;
         var cleanSlip = packingSlipNumber?.Trim() ?? string.Empty;
         var cleanBol = bolNumber?.Trim() ?? string.Empty;
         var effectiveStaging = string.IsNullOrWhiteSpace(stagingLocation) ? "Walkway" : stagingLocation.Trim();
-        var effectiveYard = !string.IsNullOrWhiteSpace(destinationYard)
+        var effectiveYard = IsDevAdmin && !string.IsNullOrWhiteSpace(destinationYard)
             ? (UserPersonaService.NormalizeYardName(destinationYard) ?? destinationYard.Trim())
-            : (_personaService.CurrentPersona.AssignedYard ?? "Shep North");
+            : (CurrentPersona.AssignedYard ?? "Shep North");
 
         string jpKey = string.IsNullOrWhiteSpace(jobNumber)
             ? $"UNKNOWN-{cleanPo}"
@@ -527,8 +565,14 @@ public class OrderingLogModel : PageModel
         return RedirectToPage(new { ViewMode, ReferenceDateStr, YardFilter });
     }
 
-    private async Task<string> SaveUploadedPhotoAsync(IFormFile photo, string identifier)
+    private async Task<string?> SaveUploadedPhotoAsync(IFormFile photo, string identifier)
     {
+        if (!UrlSafetyHelper.IsAllowedPhotoExtension(photo.FileName))
+        {
+            TempData["WarningMessage"] = "Photo upload rejected: only .jpg, .jpeg, .png, and .webp image files are allowed.";
+            return null;
+        }
+
         try
         {
             var webRoot = _env?.WebRootPath ?? Path.Combine(Directory.GetCurrentDirectory(), "wwwroot");
@@ -538,8 +582,7 @@ public class OrderingLogModel : PageModel
                 Directory.CreateDirectory(uploadsDir);
             }
 
-            var ext = Path.GetExtension(photo.FileName);
-            if (string.IsNullOrEmpty(ext)) ext = ".jpg";
+            var ext = Path.GetExtension(photo.FileName).ToLowerInvariant();
             var safeId = string.Join("_", identifier.Split(Path.GetInvalidFileNameChars()));
             var fileName = $"shipment_{safeId}_{DateTime.Now:yyyyMMdd_HHmmss}_{Guid.NewGuid().ToString()[..6]}{ext}";
             var fullPath = Path.Combine(uploadsDir, fileName);
@@ -551,7 +594,7 @@ public class OrderingLogModel : PageModel
         }
         catch
         {
-            return string.Empty;
+            return null;
         }
     }
 
@@ -586,6 +629,17 @@ public class OrderingLogModel : PageModel
         NextWeekMonday = ReferenceDate.AddDays(daysUntilNextMonday);
         NextWeekFriday = NextWeekMonday.AddDays(4);
     }
+
+    public string GetOrderRelativeDateBadge(ExpectedOrder order)
+    {
+        if (order.IsInterYardTransfer && !order.HasLandedInYard)
+        {
+            return "Inter-Yard Transit";
+        }
+        return GetRelativeDateBadge(order.ExpectedDate);
+    }
+
+    public string? GetSafeDriveLink(string? driveLink) => UrlSafetyHelper.SanitizeExternalUrl(driveLink);
 
     public string GetRelativeDateBadge(DateTime? expectedDate)
     {
