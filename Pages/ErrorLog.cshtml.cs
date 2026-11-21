@@ -26,6 +26,7 @@ public class ErrorLogModel : PageModel
     public UserPersona CurrentPersona => _personaService.CurrentPersona;
     public bool IsDevAdmin => _personaService.CurrentPersona.IsDevAdmin;
     public IReadOnlyList<string> YardOptions => _personaService.Yards;
+    public bool CanAccessYard(string? yardName) => _personaService.CanAccessYard(yardName);
 
     [BindProperty(SupportsGet = true)]
     public string? SearchTerm { get; set; }
@@ -247,7 +248,7 @@ public class ErrorLogModel : PageModel
     {
         var error = await _context.InspectionErrors.FindAsync(errorId);
         if (error == null) return NotFound();
-        if (!_personaService.CanAccessError(error.YardName, error.OriginYard)) return Forbid();
+        if (!_personaService.CanAccessYard(error.YardName)) return Forbid();
 
         var prevStage = string.IsNullOrWhiteSpace(error.BallInCourt) ? "Materials / QA Admin" : error.BallInCourt;
 
@@ -331,7 +332,7 @@ public class ErrorLogModel : PageModel
     {
         var error = await _context.InspectionErrors.FindAsync(errorId);
         if (error == null) return NotFound();
-        if (!_personaService.CanAccessError(error.YardName, error.OriginYard)) return Forbid();
+        if (!_personaService.CanAccessYard(error.YardName)) return Forbid();
 
         error.IsResolved = false;
         error.Status = "Open";
@@ -434,7 +435,7 @@ public class ErrorLogModel : PageModel
             ? originYard.Trim()
             : (string.IsNullOrWhiteSpace(entry?.OriginYard) ? null : entry.OriginYard.Trim());
 
-        if (!_personaService.CanAccessError(effectiveYard, effectiveOriginYard))
+        if (!_personaService.CanAccessYard(effectiveYard))
         {
             return Forbid();
         }

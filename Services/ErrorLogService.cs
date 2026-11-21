@@ -28,6 +28,16 @@ public class ErrorLogService : IErrorLogService
 {
     private readonly AppDbContext _context;
 
+    private static readonly HashSet<string> UnapprovedReceivingStatuses = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "Pending Admin Verification",
+        "Landed - Pending Inspection",
+        "In Yard",
+        "In Inspection",
+        "Inspecting",
+        "Pending Admin Approval"
+    };
+
     public ErrorLogService(AppDbContext context)
     {
         _context = context;
@@ -76,9 +86,8 @@ public class ErrorLogService : IErrorLogService
 
     public bool ShouldQuarantine(InspectionError error)
     {
-        // Avoid creating a Quarantine stock row for pure 0-received shortages where 0 physical pieces landed
-        if (string.Equals(error.ErrorType, "Quantity Shortage", StringComparison.OrdinalIgnoreCase) &&
-            (error.QuantityReceived == null || error.QuantityReceived <= 0))
+        // Pure Quantity Shortages never lock received good units into Quarantine
+        if (string.Equals(error.ErrorType, "Quantity Shortage", StringComparison.OrdinalIgnoreCase))
         {
             return false;
         }
@@ -88,9 +97,23 @@ public class ErrorLogService : IErrorLogService
 
     private static bool IsReleaseResolution(string? resolutionAction)
     {
+        if (string.IsNullOrWhiteSpace(resolutionAction)) return false;
+
         return string.Equals(resolutionAction, "Approved for Use", StringComparison.OrdinalIgnoreCase) ||
                string.Equals(resolutionAction, "Approved on Deviation", StringComparison.OrdinalIgnoreCase) ||
-               string.Equals(resolutionAction, "Engineering Deviation Waiver Approved", StringComparison.OrdinalIgnoreCase);
+               string.Equals(resolutionAction, "Engineering Deviation Waiver Approved", StringComparison.OrdinalIgnoreCase) ||
+               resolutionAction.Contains("Accepted As-Is", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static bool IsTerminalDisposalResolution(string? resolutionAction)
+    {
+        if (string.IsNullOrWhiteSpace(resolutionAction)) return false;
+
+        return string.Equals(resolutionAction, "Return to Vendor (RMA)", StringComparison.OrdinalIgnoreCase) ||
+               string.Equals(resolutionAction, "Scrapped / Reordered", StringComparison.OrdinalIgnoreCase) ||
+               string.Equals(resolutionAction, "Vendor Credit / SCM Adjusted", StringComparison.OrdinalIgnoreCase) ||
+               string.Equals(resolutionAction, "Sent for Repair", StringComparison.OrdinalIgnoreCase) ||
+               string.Equals(resolutionAction, "Replacements Shipped", StringComparison.OrdinalIgnoreCase);
     }
 
     public async Task SyncQuarantineInventoryAsync(InspectionError error, string? releaseBin = null)
@@ -98,7 +121,7 @@ public class ErrorLogService : IErrorLogService
         var effectiveYard = string.IsNullOrWhiteSpace(error.YardName) ? "Shep North" : error.YardName.Trim();
         var effectiveOriginYard = string.IsNullOrWhiteSpace(error.OriginYard) ? null : error.OriginYard.Trim();
 
-        // 1. If resolved with Approved for Use or Approved on Deviation, release linked Quarantine MaterialItem into the error's yard
+        // 1. If resolved with Approved for Use / Approved on Deviation / Accepted As-Is, release linked Quarantine MaterialItem into Rec
         if (error.IsResolved && IsReleaseResolution(error.ResolutionAction))
         {
             var linkedMat = await FindLinkedMaterialAsync(error, effectiveYard);
@@ -127,7 +150,34 @@ public class ErrorLogService : IErrorLogService
             return;
         }
 
-        // 2. If not resolved, ensure physical discrepancy is quarantined inside the error's yard
+        // 2. If resolved with a terminal disposal disposition (RMA, Scrapped, Credit, Repair, Replacements), retire Quarantine row to Transfer Out
+        if (error.IsResolved && IsTerminalDisposalResolution(error.ResolutionAction))
+        {
+            var linkedMat = await FindLinkedMaterialAsync(error, effectiveYard);
+            if (linkedMat != null && string.Equals(linkedMat.TransactionType, "Quarantine", StringComparison.OrdinalIgnoreCase))
+            {
+                linkedMat.YardName = effectiveYard;
+                linkedMat.OriginYard ??= effectiveOriginYard;
+                linkedMat.TransactionType = "Transfer Out";
+                linkedMat.Status = error.ResolutionAction!;
+                linkedMat.PreviousBinLocation = linkedMat.BinLocation;
+                linkedMat.Notes = string.IsNullOrWhiteSpace(linkedMat.Notes)
+                    ? $"[Quarantine Retired]: {error.ResolutionAction}"
+                    : $"{linkedMat.Notes} | [Quarantine Retired]: {error.ResolutionAction}";
+
+                error.QuarantineMaterialItemId = linkedMat.Id;
+                error.IsQuarantinedInInventory = false;
+                await _context.SaveChangesAsync();
+            }
+            else if (error.IsQuarantinedInInventory)
+            {
+                error.IsQuarantinedInInventory = false;
+                await _context.SaveChangesAsync();
+            }
+            return;
+        }
+
+        // 3. If not resolved, ensure physical discrepancy is quarantined inside the error's yard
         if (!error.IsResolved && ShouldQuarantine(error))
         {
             var existingMat = await FindLinkedMaterialAsync(error, effectiveYard);
@@ -147,8 +197,32 @@ public class ErrorLogService : IErrorLogService
                     existingMat.Description = error.ItemDescription.Trim();
                 }
 
-                // If the error was reopened after a previous release, return the material to Quarantine
-                if (!string.Equals(existingMat.TransactionType, "Quarantine", StringComparison.OrdinalIgnoreCase))
+                if (string.Equals(existingMat.TransactionType, "Rec", StringComparison.OrdinalIgnoreCase))
+                {
+                    // Guard against driving AvailableOnHand negative if released stock was already kitted/shipped
+                    var linkedQty = existingMat.QuantityReceived > 0 ? existingMat.QuantityReceived : existingMat.QuantityShipped;
+                    var available = await ComputeAvailableOnHandAsync(existingMat);
+
+                    if (available < linkedQty)
+                    {
+                        var consumedNote = $"Stock already consumed (Available: {available} < {linkedQty}); cannot re-quarantine.";
+                        error.ResolutionNotes = string.IsNullOrWhiteSpace(error.ResolutionNotes)
+                            ? consumedNote
+                            : (error.ResolutionNotes.Contains("cannot re-quarantine", StringComparison.OrdinalIgnoreCase)
+                                ? error.ResolutionNotes
+                                : $"{error.ResolutionNotes} | {consumedNote}");
+                        error.QuarantineMaterialItemId = existingMat.Id;
+                        error.IsQuarantinedInInventory = false;
+                        await _context.SaveChangesAsync();
+                        return;
+                    }
+
+                    existingMat.PreviousBinLocation = existingMat.BinLocation;
+                    existingMat.TransactionType = "Quarantine";
+                    existingMat.Status = "Quarantine";
+                    existingMat.BinLocation = "Quarantine";
+                }
+                else if (!string.Equals(existingMat.TransactionType, "Quarantine", StringComparison.OrdinalIgnoreCase))
                 {
                     existingMat.PreviousBinLocation = existingMat.BinLocation;
                     existingMat.TransactionType = "Quarantine";
@@ -199,6 +273,58 @@ public class ErrorLogService : IErrorLogService
         }
     }
 
+    private async Task<decimal> ComputeAvailableOnHandAsync(MaterialItem targetMat)
+    {
+        var targetYard = string.IsNullOrWhiteSpace(targetMat.YardName) ? "Shep North" : targetMat.YardName.Trim();
+        var targetGroupKey = GetMaterialGroupKey(targetMat);
+
+        var yardItems = await _context.Materials
+            .Where(m => m.YardName == targetYard || (targetYard == "Shep North" && string.IsNullOrEmpty(m.YardName)))
+            .ToListAsync();
+
+        decimal net = 0m;
+        foreach (var m in yardItems)
+        {
+            if (!string.Equals(GetMaterialGroupKey(m), targetGroupKey, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            var qty = m.QuantityReceived > 0 ? m.QuantityReceived : m.QuantityShipped;
+            var tx = (m.TransactionType ?? string.Empty).Trim();
+
+            if (tx.Equals("Rec", StringComparison.OrdinalIgnoreCase) ||
+                tx.Equals("Transfer In", StringComparison.OrdinalIgnoreCase) ||
+                tx.Equals("Received", StringComparison.OrdinalIgnoreCase) ||
+                tx.Length == 0)
+            {
+                net += qty;
+            }
+            else if (tx.Equals("Kitted // Issued", StringComparison.OrdinalIgnoreCase) ||
+                     tx.Equals("Transfer Out", StringComparison.OrdinalIgnoreCase) ||
+                     tx.Equals("Surplus", StringComparison.OrdinalIgnoreCase) ||
+                     tx.Equals("Shipped", StringComparison.OrdinalIgnoreCase) ||
+                     tx.Equals("Staged", StringComparison.OrdinalIgnoreCase) ||
+                     tx.Equals("Outbound", StringComparison.OrdinalIgnoreCase))
+            {
+                net -= qty;
+            }
+        }
+
+        return net;
+    }
+
+    private static string GetMaterialGroupKey(MaterialItem m)
+    {
+        if (!string.IsNullOrWhiteSpace(m.BomId) &&
+            !string.Equals(m.BomId.Trim(), "N/A", StringComparison.OrdinalIgnoreCase))
+        {
+            return "BOM:" + m.BomId.Trim().ToUpperInvariant();
+        }
+
+        return "DESC:" + (m.Description ?? string.Empty).Trim().ToUpperInvariant();
+    }
+
     private async Task<MaterialItem?> FindLinkedMaterialAsync(InspectionError error, string effectiveYard)
     {
         if (error.QuarantineMaterialItemId.HasValue)
@@ -236,7 +362,8 @@ public class ErrorLogService : IErrorLogService
 
         bool changed = false;
 
-        // 1. Remove unresolved auto-reconciled errors when their corresponding inspection line(s) exist and are cleared (HasError == false)
+        // 1. Remove unresolved auto-reconciled errors when their corresponding inspection line(s) exist and are cleared (HasError == false),
+        //    and also delete any linked Quarantine MaterialItem so no orphaned Quarantine rows remain.
         foreach (var err in allErrors.Where(e => e.ReceivingLogEntryId > 0 && !e.IsResolved).ToList())
         {
             var entryLines = allLines.Where(l => l.ReceivingLogEntryId == err.ReceivingLogEntryId).ToList();
@@ -245,6 +372,7 @@ public class ErrorLogService : IErrorLogService
                 continue;
             }
 
+            bool shouldRemove = false;
             if (!string.IsNullOrWhiteSpace(err.AffectedLineNumber))
             {
                 var matchingLine = entryLines.FirstOrDefault(l =>
@@ -252,12 +380,24 @@ public class ErrorLogService : IErrorLogService
 
                 if (matchingLine != null && !matchingLine.HasError)
                 {
-                    _context.InspectionErrors.Remove(err);
-                    changed = true;
+                    shouldRemove = true;
                 }
             }
             else if (!entryLines.Any(l => l.HasError))
             {
+                shouldRemove = true;
+            }
+
+            if (shouldRemove)
+            {
+                var orphanQuarantine = await _context.Materials
+                    .Where(m => m.LinkedErrorId == err.Id && m.TransactionType == "Quarantine")
+                    .ToListAsync();
+                if (orphanQuarantine.Count > 0)
+                {
+                    _context.Materials.RemoveRange(orphanQuarantine);
+                }
+
                 _context.InspectionErrors.Remove(err);
                 changed = true;
             }
@@ -279,6 +419,7 @@ public class ErrorLogService : IErrorLogService
                 string.Equals(e.AffectedLineNumber?.Trim(), lineNum, StringComparison.OrdinalIgnoreCase));
 
             recLogs.TryGetValue(l.ReceivingLogEntryId, out var entry);
+            bool isEntryApproved = entry != null && !UnapprovedReceivingStatuses.Contains(entry.Status);
 
             if (existingErr != null)
             {
@@ -317,7 +458,8 @@ public class ErrorLogService : IErrorLogService
                     changed = true;
                 }
 
-                if (!existingErr.IsResolved && !existingErr.IsQuarantinedInInventory && ShouldQuarantine(existingErr))
+                // Do NOT create Quarantine MaterialItems while the ReceivingLogEntry is still unapproved
+                if (isEntryApproved && !existingErr.IsResolved && !existingErr.IsQuarantinedInInventory && ShouldQuarantine(existingErr))
                 {
                     await SyncQuarantineInventoryAsync(existingErr);
                 }
@@ -377,7 +519,11 @@ public class ErrorLogService : IErrorLogService
                 _context.InspectionErrors.Add(newErr);
                 await _context.SaveChangesAsync();
 
-                await SyncQuarantineInventoryAsync(newErr);
+                // Only create Quarantine MaterialItem once ReceivingLogEntry is approved
+                if (isEntryApproved)
+                {
+                    await SyncQuarantineInventoryAsync(newErr);
+                }
             }
         }
 
