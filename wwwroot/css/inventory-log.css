@@ -1,9 +1,12 @@
-/* Inventory Log & Pipeline Home Styles */
+/* ==========================================================================
+   Inventory Log & Pipeline Home Styles (Industrial Precision Dual-Theme)
+   Supports Field Daylight & Control Room Dark via CSS Custom Properties
+   ========================================================================== */
 
 .inv-kpi-card {
-    background: #ffffff;
-    border: 1px solid #e2e8f0;
-    border-radius: 8px;
+    background: var(--bg-surface);
+    border: 1px solid var(--border-subtle);
+    border-radius: 10px;
     padding: 0.85rem 1rem;
     transition: transform 0.15s ease, box-shadow 0.15s ease;
     height: 100%;
@@ -11,29 +14,16 @@
 
 .inv-kpi-card:hover {
     transform: translateY(-2px);
-    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.05);
-}
-
-.inv-kpi-title {
-    font-size: 0.72rem;
-    font-weight: 700;
-    text-transform: uppercase;
-    letter-spacing: 0.05em;
-    color: #64748b;
-    margin-bottom: 0.25rem;
-}
-
-.inv-kpi-value {
-    font-size: 1.4rem;
-    font-weight: 700;
-    line-height: 1.2;
+    box-shadow: var(--hs-card-shadow);
 }
 
 .heat-dropdown-menu {
     max-height: 240px;
     overflow-y: auto;
     font-size: 0.8125rem;
-    min-width: 180px;
+    min-width: 195px;
+    background: var(--bg-surface);
+    border-color: var(--border-subtle);
 }
 
 .heat-dropdown-menu::-webkit-scrollbar {
@@ -41,7 +31,7 @@
 }
 
 .heat-dropdown-menu::-webkit-scrollbar-thumb {
-    background-color: #cbd5e1;
+    background-color: var(--border-strong);
     border-radius: 3px;
 }
 
@@ -51,11 +41,41 @@
     border-radius: 12px;
     font-size: 0.75rem;
     font-weight: 600;
-    background: #f1f5f9;
-    color: #334155;
-    border: 1px solid #e2e8f0;
+    background: var(--bg-elevated);
+    color: var(--text-primary);
+    border: 1px solid var(--border-subtle);
     margin-right: 0.25rem;
     margin-bottom: 0.25rem;
+}
+
+.inv-surface-bar {
+    background: var(--bg-surface);
+    border: 1px solid var(--border-subtle);
+    border-radius: 10px;
+    color: var(--text-primary);
+}
+
+.inv-filter-bar {
+    background: var(--bg-elevated);
+    border: 1px solid var(--border-subtle);
+    border-radius: 10px;
+    color: var(--text-primary);
+}
+
+.inv-tab-strip {
+    background: var(--bg-surface);
+    border: 1px solid var(--border-subtle);
+    border-radius: 10px;
+}
+
+.inv-tab-link {
+    color: var(--text-secondary) !important;
+}
+
+.inv-tab-link.active {
+    background: var(--accent-amber) !important;
+    color: #0f172a !important;
+    font-weight: 700;
 }
 
 /* Yard Badges */
@@ -70,10 +90,15 @@
     white-space: nowrap;
 }
 
-.yard-shep-north { background-color: #e0f2fe; color: #0369a1; border: 1px solid #bae6fd; }
-.yard-shep-south { background-color: #dcfce7; color: #15803d; border: 1px solid #bbf7d0; }
-.yard-fulton     { background-color: #f3e8ff; color: #7e22ce; border: 1px solid #e9d5ff; }
-.yard-leduc      { background-color: #ffedd5; color: #c2410c; border: 1px solid #fed7aa; }
+.yard-shep-north { background-color: rgba(14, 165, 233, 0.14); color: #0369a1; border: 1px solid rgba(14, 165, 233, 0.35); }
+.yard-shep-south { background-color: rgba(16, 185, 129, 0.14); color: #15803d; border: 1px solid rgba(16, 185, 129, 0.35); }
+.yard-fulton     { background-color: rgba(139, 92, 246, 0.14); color: #7e22ce; border: 1px solid rgba(139, 92, 246, 0.35); }
+.yard-leduc      { background-color: rgba(249, 115, 22, 0.14); color: #c2410c; border: 1px solid rgba(249, 115, 22, 0.35); }
+
+[data-theme="control-room"] .yard-shep-north { color: #38bdf8; }
+[data-theme="control-room"] .yard-shep-south { color: #34d399; }
+[data-theme="control-room"] .yard-fulton     { color: #c4b5fd; }
+[data-theme="control-room"] .yard-leduc      { color: #fdba74; }
 
 /* Floating Action Bar for Outgoing BOL creation */
 .floating-bol-bar {
@@ -81,11 +106,12 @@
     bottom: 1.5rem;
     left: 50%;
     transform: translateX(-50%) translateY(120%);
-    background: #1e293b;
-    color: #ffffff;
+    background: var(--bg-sidebar);
+    color: #f8fafc;
+    border: 1px solid var(--border-strong);
     padding: 0.75rem 1.5rem;
     border-radius: 50px;
-    box-shadow: 0 10px 25px rgba(0, 0, 0, 0.25);
+    box-shadow: 0 10px 25px rgba(0, 0, 0, 0.35);
     z-index: 1040;
     display: flex;
     align-items: center;
@@ -97,23 +123,90 @@
     transform: translateX(-50%) translateY(0);
 }
 
-/* Transaction Type Badges */
-.badge-rec { background-color: #dcfce7; color: #166534; border: 1px solid #bbf7d0; }
-.badge-staged { background-color: #fef9c3; color: #854d0e; border: 1px solid #fde047; }
-.badge-outbound { background-color: #cffafe; color: #155e75; border: 1px solid #a5f3fc; }
-.badge-kitted { background-color: #dbeafe; color: #1e40af; border: 1px solid #bfdbfe; }
-.badge-quarantine { background-color: #fef3c7; color: #92400e; border: 1px solid #fde68a; }
-.badge-surplus { background-color: #f3e8ff; color: #6b21a8; border: 1px solid #e9d5ff; }
-.badge-transfer-out { background-color: #fee2e2; color: #991b1b; border: 1px solid #fecaca; }
-.badge-transfer-in { background-color: #e0e7ff; color: #3730a3; border: 1px solid #c7d2fe; }
-.badge-shipped { background-color: #334155; color: #f8fafc; border: 1px solid #1e293b; }
+@media (max-width: 767.98px) {
+    .floating-bol-bar {
+        bottom: calc(var(--mob-nav-height, 62px) + 0.75rem);
+        width: calc(100vw - 1.5rem);
+        border-radius: 14px;
+        justify-content: space-between;
+        padding: 0.65rem 1rem;
+    }
+}
 
-/* ========================================================
-   Interactive Pipeline Graph (Pages/Index.cshtml)
-   ======================================================== */
+/* Transaction Type Badges */
+.badge-rec          { background-color: rgba(16, 185, 129, 0.15); color: #15803d; border: 1px solid rgba(16, 185, 129, 0.35); }
+.badge-staged       { background-color: rgba(245, 158, 11, 0.18); color: #92400e; border: 1px solid rgba(245, 158, 11, 0.45); }
+.badge-outbound     { background-color: rgba(6, 182, 212, 0.16); color: #0e7490; border: 1px solid rgba(6, 182, 212, 0.4); }
+.badge-kitted       { background-color: rgba(59, 130, 246, 0.15); color: #1d4ed8; border: 1px solid rgba(59, 130, 246, 0.35); }
+.badge-quarantine   { background-color: rgba(239, 68, 68, 0.15); color: #b91c1c; border: 1px solid rgba(239, 68, 68, 0.35); }
+.badge-surplus      { background-color: rgba(139, 92, 246, 0.15); color: #6d28d9; border: 1px solid rgba(139, 92, 246, 0.35); }
+.badge-transfer-out { background-color: rgba(239, 68, 68, 0.14); color: #991b1b; border: 1px solid rgba(239, 68, 68, 0.3); }
+.badge-transfer-in  { background-color: rgba(99, 102, 241, 0.15); color: #4338ca; border: 1px solid rgba(99, 102, 241, 0.35); }
+.badge-shipped      { background-color: var(--bg-elevated); color: var(--text-primary); border: 1px solid var(--border-strong); }
+
+[data-theme="control-room"] .badge-rec          { color: #34d399; }
+[data-theme="control-room"] .badge-staged       { color: #fbbf24; }
+[data-theme="control-room"] .badge-outbound     { color: #38bdf8; }
+[data-theme="control-room"] .badge-kitted       { color: #60a5fa; }
+[data-theme="control-room"] .badge-quarantine   { color: #f87171; }
+[data-theme="control-room"] .badge-surplus      { color: #c4b5fd; }
+[data-theme="control-room"] .badge-transfer-out { color: #fca5a5; }
+[data-theme="control-room"] .badge-transfer-in  { color: #a5b4fc; }
+
+/* ==========================================================================
+   My Court Quick Actions Strip & Interactive Pipeline Graph (Pages/Index.cshtml)
+   ========================================================================== */
+.my-court-strip {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+    gap: 10px;
+    margin-bottom: 14px;
+}
+
+.my-court-action {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    background: var(--bg-surface);
+    border: 1px solid var(--border-subtle);
+    border-left: 4px solid var(--accent-amber);
+    border-radius: 10px;
+    padding: 10px 14px;
+    text-decoration: none;
+    color: var(--text-primary);
+    transition: transform 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
+}
+
+.my-court-action:hover {
+    transform: translateY(-1px);
+    border-color: var(--accent-amber);
+    box-shadow: var(--hs-card-shadow);
+    color: var(--text-primary);
+}
+
+.my-court-action.court-receiving { border-left-color: var(--accent-emerald); }
+.my-court-action.court-error     { border-left-color: var(--accent-crimson); }
+.my-court-action.court-inventory { border-left-color: var(--accent-cyan); }
+.my-court-action.court-shipping  { border-left-color: var(--accent-amber); }
+
+.my-court-count {
+    font-family: "JetBrains Mono", monospace;
+    font-size: 1.25rem;
+    font-weight: 800;
+    line-height: 1;
+}
+
 .pipeline-canvas {
-    background: linear-gradient(180deg, #ffffff 0%, #f8fafc 100%);
-    border: 1px solid #e2e8f0 !important;
+    background: var(--bg-surface);
+    border: 1px solid var(--border-subtle) !important;
+    border-radius: 12px;
+}
+
+.pipeline-legend {
+    background: var(--bg-surface);
+    border: 1px solid var(--border-subtle) !important;
+    color: var(--text-primary);
 }
 
 .pipeline-core-row {
@@ -131,7 +224,7 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    color: #0d6efd;
+    color: var(--accent-cyan);
     font-size: 1.25rem;
     flex: 0 0 auto;
 }
@@ -155,32 +248,33 @@
     flex-direction: column;
     justify-content: space-between;
     outline: none;
+    color: var(--text-primary);
 }
 
 .node-in-scope {
-    background: #ffffff;
-    border: 2px solid #cbd5e1;
-    box-shadow: 0 2px 6px rgba(15, 23, 42, 0.05);
+    background: var(--bg-elevated);
+    border: 2px solid var(--border-strong);
+    box-shadow: var(--hs-card-shadow);
 }
 
 .node-out-scope {
-    background: #f8fafc;
-    border: 2px dashed #94a3b8;
+    background: var(--bg-app);
+    border: 2px dashed var(--border-strong);
 }
 
 .badge-in-scope {
-    background-color: #dbeafe;
-    color: #1d4ed8;
-    border: 1px solid #93c5fd;
+    background-color: rgba(2, 132, 199, 0.14);
+    color: var(--accent-cyan);
+    border: 1px solid rgba(2, 132, 199, 0.35);
     font-weight: 700;
     font-size: 0.65rem;
     letter-spacing: 0.04em;
 }
 
 .badge-out-scope {
-    background-color: #f1f5f9;
-    color: #475569;
-    border: 1px dashed #94a3b8;
+    background-color: var(--bg-elevated);
+    color: var(--text-muted);
+    border: 1px dashed var(--border-strong);
     font-weight: 700;
     font-size: 0.65rem;
     letter-spacing: 0.04em;
@@ -197,18 +291,20 @@
     display: flex;
     justify-content: space-between;
     align-items: center;
-    padding: 0.2rem 0.5rem;
-    background: #f8fafc;
+    padding: 0.22rem 0.55rem;
+    background: var(--bg-surface);
+    color: var(--text-primary);
     border-radius: 6px;
-    border: 1px solid #e2e8f0;
+    border: 1px solid var(--border-subtle);
 }
 
 .pipeline-loop-bar {
-    background: linear-gradient(90deg, #ecfeff 0%, #eff6ff 100%);
-    border: 2px dashed #06b6d4;
+    background: rgba(2, 132, 199, 0.08);
+    border: 2px dashed var(--accent-cyan);
     border-radius: 10px;
     padding: 0.65rem 1rem;
     cursor: pointer;
+    color: var(--text-primary);
     transition: transform 0.18s ease, box-shadow 0.18s ease, opacity 0.18s ease;
 }
 
@@ -217,14 +313,14 @@
 .pipeline-loop-bar:hover,
 .pipeline-loop-bar.is-active-node {
     transform: translateY(-2px);
-    border-color: #0d6efd !important;
-    box-shadow: 0 8px 20px rgba(13, 110, 253, 0.16);
+    border-color: var(--accent-amber) !important;
+    box-shadow: 0 8px 20px rgba(245, 158, 11, 0.18);
 }
 
 .pipeline-node.is-related-node,
 .pipeline-loop-bar.is-related-node {
-    border-color: #38bdf8;
-    box-shadow: 0 4px 12px rgba(56, 189, 248, 0.14);
+    border-color: var(--accent-cyan);
+    box-shadow: 0 4px 12px rgba(2, 132, 199, 0.14);
 }
 
 .pipeline-node.is-dimmed-node,
@@ -240,18 +336,31 @@
 }
 
 .swatch-in-scope {
-    background: #ffffff;
-    border: 2px solid #0d6efd;
+    background: var(--bg-elevated);
+    border: 2px solid var(--accent-cyan);
 }
 
 .swatch-out-scope {
-    background: #f8fafc;
-    border: 2px dashed #64748b;
+    background: var(--bg-app);
+    border: 2px dashed var(--border-strong);
 }
 
 .legend-line.line-loop {
     display: inline-block;
     width: 22px;
     height: 0;
-    border-top: 2px dashed #06b6d4;
+    border-top: 2px dashed var(--accent-cyan);
+}
+
+.inspector-box {
+    background: var(--bg-elevated);
+    border: 1px solid var(--border-subtle);
+    border-radius: 8px;
+    color: var(--text-primary);
+}
+
+.inspector-key-pill {
+    background: var(--bg-surface);
+    color: var(--text-primary);
+    border: 1px solid var(--border-subtle);
 }
