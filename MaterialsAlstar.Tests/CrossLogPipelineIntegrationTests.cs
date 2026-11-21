@@ -69,13 +69,14 @@ public class CrossLogPipelineIntegrationTests
         await using var db = new AppDbContext(options);
         var env = new StubWebHostEnvironment();
 
-        // Seed 1 expected order in Ordering Log
+        // Seed 1 expected vendor order headed to Shep North
         var expected = new ExpectedOrder
         {
             JobNumber = "251078C",
             PoNumber = "0435",
             VendorName = "Comco Pipe & Supply Company",
             LoadType = "Valves",
+            DestinationYard = "Shep North",
             ExpectedDate = new DateTime(2026, 10, 5),
             YardStatus = "In Transit",
             ReceivingStatus = "Not Received",
@@ -102,6 +103,7 @@ public class CrossLogPipelineIntegrationTests
 
         var recEntry = await db.ReceivingLogs.SingleAsync(r => r.ExpectedOrderId == expected.Id);
         Assert.Equal("251078C0435", recEntry.JpKey);
+        Assert.Equal("Shep North", recEntry.YardName);
         Assert.Equal("Landed - Pending Inspection", recEntry.Status);
 
         // 2. RECEIVING LOG -> Submit Inspection with 1 clean line & 1 flagged line -> Error Log
@@ -188,18 +190,7 @@ public class CrossLogPipelineIntegrationTests
         Assert.Equal("Released from Quarantine", quarMat.Status);
         Assert.Equal("Bay 1", quarMat.BinLocation);
 
-        // 5. INVENTORY LOG -> Rolled-Up Net Qty = 12, Multi-Select Create Outgoing BOL for 5 EA -> Deducts 5 EA (Net = 7)
-        // Seed a Kitted // Issued row so EnsureFullTransactionsLoadedAsync does not wipe our integration test rows
-        db.Materials.Add(new MaterialItem
-        {
-            JobNumber = "251078",
-            BomId = "DUMMY-SEEDED",
-            Description = "Marker row",
-            TransactionType = "Kitted // Issued",
-            QuantityReceived = 0
-        });
-        await db.SaveChangesAsync();
-
+        // 5. INVENTORY LOG -> Rolled-Up Net Qty = 12, Multi-Select Create Outgoing External Client BOL for 5 EA -> Staged in Walkway (Net Available = 7)
         var inventoryPage = new InventoryLogModel(db) { SelectedTab = "rollup" };
         AttachHttpContext(inventoryPage);
         await inventoryPage.OnGetAsync();
@@ -221,18 +212,21 @@ public class CrossLogPipelineIntegrationTests
             shipTo: "Cenovus",
             kitter: "Aaron Victoria",
             type: "Shiploose",
-            notes: "E2E integration shipment");
+            notes: "E2E external client shipment");
 
         var createdBol = await db.BillsOfLading.Include(b => b.LineItems).OrderByDescending(b => b.Id).FirstAsync();
         Assert.Equal("Ready for Driver", createdBol.Status);
-        Assert.True(createdBol.InventoryDeducted);
+        Assert.True(createdBol.InventoryStaged);
+        Assert.False(createdBol.InventoryDeducted); // Not deducted to Shipped until Driver signs
         Assert.Single(createdBol.LineItems);
         Assert.Equal(5m, createdBol.LineItems[0].Quantity);
 
         await inventoryPage.OnGetAsync();
-        Assert.Equal(7m, inventoryPage.RolledUpItems.Single(r => r.BomId == "VLV-INT-100").AvailableOnHand);
+        var afterStage = inventoryPage.RolledUpItems.Single(r => r.BomId == "VLV-INT-100");
+        Assert.Equal(7m, afterStage.AvailableOnHand);
+        Assert.Equal(5m, afterStage.StagedQty);
 
-        // 6. SHIPPING LOG -> Driver Digital Signature & Dispatch without double-deducting inventory
+        // 6. SHIPPING LOG -> Driver Digital Signature & Dispatch transitions Staged -> Shipped permanently without double-deducting
         var shippingPage = new ShippingModel(db);
         AttachHttpContext(shippingPage);
 
@@ -249,11 +243,340 @@ public class CrossLogPipelineIntegrationTests
         var dispatchedBol = await db.BillsOfLading.FindAsync(createdBol.Id);
         Assert.NotNull(dispatchedBol);
         Assert.Equal("Signed & Dispatched", dispatchedBol!.Status);
+        Assert.True(dispatchedBol.InventoryDeducted);
         Assert.NotNull(dispatchedBol.DriverSignedAt);
 
-        // Verify inventory was NOT double-deducted (still only 1 Shipped row of 5 EA -> 7 Net remaining)
+        // Verify Staged row converted cleanly to Shipped (0 Staged, 1 Shipped of 5 EA -> 7 Net remaining)
+        Assert.Equal(0, await db.Materials.CountAsync(m => m.LinkedBolId == createdBol.Id && m.TransactionType == "Staged"));
         Assert.Equal(1, await db.Materials.CountAsync(m => m.LinkedBolId == createdBol.Id && m.TransactionType == "Shipped"));
         await inventoryPage.OnGetAsync();
-        Assert.Equal(7m, inventoryPage.RolledUpItems.Single(r => r.BomId == "VLV-INT-100").AvailableOnHand);
+        var afterDispatch = inventoryPage.RolledUpItems.Single(r => r.BomId == "VLV-INT-100");
+        Assert.Equal(7m, afterDispatch.AvailableOnHand);
+        Assert.Equal(0m, afterDispatch.StagedQty);
+    }
+
+    [Fact]
+    public async Task EndToEnd_InterYard_ClosedLoop_ShepNorth_To_ShepSouth_With_Personas_And_Kitting()
+    {
+        var options = new DbContextOptionsBuilder<AppDbContext>()
+            .UseInMemoryDatabase($"MultiYardLoop_{Guid.NewGuid()}")
+            .Options;
+
+        await using var db = new AppDbContext(options);
+        var env = new StubWebHostEnvironment();
+
+        var devAdmin = new UserPersonaService("dev-admin");
+        var shepNorth = new UserPersonaService("shep-north");
+        var shepSouth = new UserPersonaService("shep-south");
+        var fulton = new UserPersonaService("fulton");
+        var leduc = new UserPersonaService("leduc");
+
+        // 1. SUPPLY CHAIN: Seed identical bin names ("1A11", "Pipeyard") across separate yards
+        var northStock = new MaterialItem
+        {
+            JobNumber = "251078C",
+            PoNumber = "251078C0435",
+            VendorName = "Comco Pipe & Supply",
+            Description = "2\" 150# RF Weld Neck Flange A350-LF2",
+            BomId = "FLG2-LOOP-350",
+            QuantityShipped = 20,
+            QuantityReceived = 20,
+            Unit = "EA",
+            HeatNumber = "HT-LOOP-88",
+            BinLocation = "1A11",
+            YardName = "Shep North",
+            TransactionType = "Rec",
+            Status = "Received",
+            Category = "Flange"
+        };
+        var fultonStock = new MaterialItem
+        {
+            JobNumber = "251078C",
+            PoNumber = "251078C0500",
+            VendorName = "Comco Pipe & Supply",
+            Description = "2\" 150# RF Weld Neck Flange A350-LF2",
+            BomId = "FLG2-LOOP-350",
+            QuantityShipped = 15,
+            QuantityReceived = 15,
+            Unit = "EA",
+            HeatNumber = "HT-FULTON-11",
+            BinLocation = "1A11",
+            YardName = "Fulton",
+            TransactionType = "Rec",
+            Status = "Received",
+            Category = "Flange"
+        };
+        var leducStock = new MaterialItem
+        {
+            JobNumber = "251078C",
+            PoNumber = "251078C0600",
+            VendorName = "CFP Industries",
+            Description = "2\" Std Pipe A333-Gr.6",
+            BomId = "PIPE2-LOOP-333",
+            QuantityShipped = 12,
+            QuantityReceived = 12,
+            Unit = "EA",
+            HeatNumber = "HT-LEDUC-77",
+            BinLocation = "Pipeyard",
+            YardName = "Leduc",
+            TransactionType = "Rec",
+            Status = "Received",
+            Category = "Pipe"
+        };
+        db.Materials.AddRange(northStock, fultonStock, leducStock);
+        await db.SaveChangesAsync();
+
+        // 2. KITTER / DRAFTING: Kit 4 pcs to Fabrication on Spool Control # 10101A / Priority 101 at Shep North
+        var northInvPage = new InventoryLogModel(db, shepNorth) { SelectedTab = "rollup" };
+        AttachHttpContext(northInvPage);
+
+        await northInvPage.OnPostLogKittingAsync(
+            sourceMaterialItemId: northStock.Id,
+            quantity: 4,
+            kittingType: "Fabrication",
+            controlNumber: "10101A",
+            priority: "101",
+            kitter: "Marcus Vance",
+            heatNumber: "HT-LOOP-88",
+            notes: "Fabrication kitting exit for Spool 10101A");
+
+        await northInvPage.OnGetAsync();
+        Assert.Single(northInvPage.RolledUpItems); // Only sees Shep North, NOT Fulton/Leduc
+        Assert.Equal(16m, northInvPage.RolledUpItems[0].AvailableOnHand);
+
+        // 3. SHIPPER (Shep North): Multi-select 6 pcs to create Inter-Yard BOL (Shep North -> Shep South)
+        // Must STAGE in Shep North Walkway and NOT signal Shep South Ordering Log yet!
+        var selectionJson = JsonSerializer.Serialize(new[]
+        {
+            new { ItemId = northStock.Id, Quantity = 6m, Location = "Pallet 1", Notes = "Transfer to Shep South" }
+        });
+        await northInvPage.OnPostCreateBolFromSelectionAsync(
+            selectedItemsJson: selectionJson,
+            jobNumber: "251078C",
+            shipTo: null,
+            kitter: "Marcus Vance",
+            type: "Shiploose",
+            notes: "Inter-yard shuttle Shep North -> Shep South",
+            itemIds: null,
+            quantities: null,
+            locations: null,
+            destinationYard: "Shep South",
+            stagingLocation: "Walkway");
+
+        var bol = await db.BillsOfLading.Include(b => b.LineItems).SingleAsync();
+        Assert.Equal("Shep North", bol.OriginYard);
+        Assert.Equal("Shep South", bol.DestinationYard);
+        Assert.True(bol.IsInterYardTransfer);
+        Assert.True(bol.InventoryStaged);
+        Assert.False(bol.InventoryDeducted);
+
+        var stagedRow = await db.Materials.SingleAsync(m => m.LinkedBolId == bol.Id && m.TransactionType == "Staged");
+        Assert.Equal("Shep North", stagedRow.YardName);
+        Assert.Equal("Walkway", stagedRow.BinLocation);
+        Assert.Equal("1A11", stagedRow.PreviousBinLocation);
+
+        await northInvPage.OnGetAsync();
+        Assert.Equal(10m, northInvPage.RolledUpItems[0].AvailableOnHand);
+        Assert.Equal(6m, northInvPage.RolledUpItems[0].StagedQty);
+
+        // Confirm Shep South Ordering Log has 0 incoming loads BEFORE driver signs!
+        var southOrderPage = new OrderingLogModel(db, env, shepSouth);
+        AttachHttpContext(southOrderPage);
+        await southOrderPage.OnGetAsync();
+        Assert.Empty(southOrderPage.Orders);
+
+        // 4. DRIVER: Signs BOL in Shipping Log -> Staged moves to Outbound AND signals Shep South Ordering Log!
+        var northShippingPage = new ShippingModel(db, shepNorth);
+        AttachHttpContext(northShippingPage);
+        await northShippingPage.OnPostSignAndDispatchAsync(
+            id: bol.Id,
+            bolNumber: bol.BolNumber,
+            driverName: "R. Henderson",
+            carrierName: "Alstar Shuttle",
+            truckNumber: "SH-12",
+            shipperSignedBy: "Marcus Vance",
+            signatureDataUrl: "data:image/png;base64,iVBORw0KGgo=",
+            receiverName: null);
+
+        var outboundRow = await db.Materials.SingleAsync(m => m.LinkedBolId == bol.Id && m.TransactionType == "Outbound");
+        Assert.False(outboundRow.IsOutboundCleared);
+        Assert.Equal("Shep North", outboundRow.OriginYard);
+        Assert.Equal("Shep South", outboundRow.DestinationYard);
+
+        // Verify Outbound Inventory tab visibility: Shep North & Shep South see it, Fulton does NOT
+        var southInvOutbound = new InventoryLogModel(db, shepSouth) { SelectedTab = "outbound" };
+        AttachHttpContext(southInvOutbound);
+        await southInvOutbound.OnGetAsync();
+        Assert.Single(southInvOutbound.OutboundItems);
+        Assert.Equal(1, southInvOutbound.ActiveOutboundCount);
+
+        var fultonInvOutbound = new InventoryLogModel(db, fulton) { SelectedTab = "outbound" };
+        AttachHttpContext(fultonInvOutbound);
+        await fultonInvOutbound.OnGetAsync();
+        Assert.Empty(fultonInvOutbound.OutboundItems);
+
+        // Verify Ordering Log persona isolation: Shep South sees the incoming transfer, Fulton & Leduc see 0!
+        await southOrderPage.OnGetAsync();
+        Assert.Single(southOrderPage.Orders);
+        var incomingOrder = southOrderPage.Orders[0];
+        Assert.Equal("Shep North", incomingOrder.OriginYard);
+        Assert.Equal("Shep South", incomingOrder.DestinationYard);
+        Assert.Equal(bol.Id, incomingOrder.SourceBolId);
+
+        var fultonOrderPage = new OrderingLogModel(db, env, fulton);
+        AttachHttpContext(fultonOrderPage);
+        await fultonOrderPage.OnGetAsync();
+        Assert.Empty(fultonOrderPage.Orders);
+
+        var leducOrderPage = new OrderingLogModel(db, env, leduc);
+        AttachHttpContext(leducOrderPage);
+        await leducOrderPage.OnGetAsync();
+        Assert.Empty(leducOrderPage.Orders);
+
+        // 5. UNLOADER (Shep South): Accepts inter-yard arrival -> stages in Shep South Walkway + pre-hydrates BOL inspection lines
+        await southOrderPage.OnPostAcceptShipmentAsync(
+            expectedOrderId: incomingOrder.Id,
+            packingSlipNumber: bol.BolNumber,
+            bolNumber: bol.BolNumber,
+            palletCount: 1,
+            crateCount: 0,
+            boxCount: 0,
+            selectedLoadType: "Shiploose",
+            stagingLocation: "Walkway",
+            shipmentPhoto: null,
+            checkInNotes: "Arrived at Shep South walkway");
+
+        var southRecEntry = await db.ReceivingLogs.SingleAsync(r => r.SourceBolId == bol.Id);
+        Assert.Equal("Shep South", southRecEntry.YardName);
+        Assert.Equal("Shep North", southRecEntry.OriginYard);
+        Assert.Equal("Walkway", southRecEntry.StagingLocation);
+
+        var preHydratedLine = await db.InspectionLines.SingleAsync(l => l.ReceivingLogEntryId == southRecEntry.Id);
+        Assert.Equal("FLG2-LOOP-350", preHydratedLine.BomId);
+        Assert.Equal("HT-LOOP-88", preHydratedLine.HeatNumber);
+        Assert.Equal(6m, preHydratedLine.QuantityOrdered);
+
+        // 6. RECEIVER (Shep South): Inspects — 5 good pcs into Shep South Pipeyard, 1 pc damaged in transit!
+        var southRecPage = new ReceivingLogModel(db, env, shepSouth);
+        AttachHttpContext(southRecPage);
+
+        await southRecPage.OnPostSubmitInspectionAsync(new ReceivingLogModel.InspectionSubmitRequest
+        {
+            EntryId = southRecEntry.Id,
+            ReceiverName = "Elena Rostova",
+            InspectionNotes = "5 flanges clean into Pipeyard; 1 damaged face in transit",
+            Lines =
+            {
+                new ReceivingLogModel.InspectionLineDto
+                {
+                    PoLineNumber = "1.00",
+                    BomId = "FLG2-LOOP-350",
+                    ItemDescription = "2\" 150# RF Weld Neck Flange A350-LF2",
+                    QuantityOrdered = 5,
+                    QuantityDue = 5,
+                    QuantityReceivedThisShipment = 5,
+                    UnitOfMeasure = "EA",
+                    IsDescriptionMatched = true,
+                    HeatNumber = "HT-LOOP-88",
+                    StorageLocation = "Pipeyard",
+                    HasError = false
+                },
+                new ReceivingLogModel.InspectionLineDto
+                {
+                    PoLineNumber = "2.00",
+                    BomId = "FLG2-LOOP-350",
+                    ItemDescription = "2\" 150# RF Weld Neck Flange A350-LF2",
+                    QuantityOrdered = 1,
+                    QuantityDue = 1,
+                    QuantityReceivedThisShipment = 1,
+                    UnitOfMeasure = "EA",
+                    IsDescriptionMatched = true,
+                    HeatNumber = "HT-LOOP-88",
+                    StorageLocation = "Quarantine",
+                    Notes = "Damaged flange face during inter-yard transit",
+                    HasError = true
+                }
+            }
+        });
+
+        // 7. BI-DIRECTIONAL ERROR LOG VERIFICATION: Both Shep North & Shep South see transit error; Fulton does NOT; Dev Admin DOES!
+        var errService = new ErrorLogService(db);
+
+        var northErrorPage = new ErrorLogModel(db, errService, shepNorth);
+        AttachHttpContext(northErrorPage);
+        await northErrorPage.OnGetAsync();
+        Assert.Single(northErrorPage.Errors);
+
+        var southErrorPage = new ErrorLogModel(db, errService, shepSouth);
+        AttachHttpContext(southErrorPage);
+        await southErrorPage.OnGetAsync();
+        Assert.Single(southErrorPage.Errors);
+
+        var fultonErrorPage = new ErrorLogModel(db, errService, fulton);
+        AttachHttpContext(fultonErrorPage);
+        await fultonErrorPage.OnGetAsync();
+        Assert.Empty(fultonErrorPage.Errors);
+
+        var devErrorPage = new ErrorLogModel(db, errService, devAdmin);
+        AttachHttpContext(devErrorPage);
+        await devErrorPage.OnGetAsync();
+        Assert.Single(devErrorPage.Errors);
+
+        var transitError = southErrorPage.Errors[0];
+        Assert.Equal("Shep South", transitError.YardName);
+        Assert.Equal("Shep North", transitError.OriginYard);
+
+        // 8. MATERIALS AUDITOR (Shep South): Approves receipt -> clears Outbound, stores 5 in Shep South Pipeyard, quarantines 1 in Shep South Quarantine
+        await southRecPage.OnPostApproveInspectionAsync(southRecEntry.Id, "Approved inter-yard receipt at Shep South");
+
+        // Outbound row is now CLEARED!
+        var refreshedOutbound = await db.Materials.SingleAsync(m => m.Id == outboundRow.Id);
+        Assert.True(refreshedOutbound.IsOutboundCleared);
+
+        await southInvOutbound.OnGetAsync();
+        Assert.Equal(0, southInvOutbound.ActiveOutboundCount);
+        Assert.Equal(1, southInvOutbound.ClearedOutboundCount);
+
+        // Shep South Inventory has 5 Available (Pipeyard) + 1 Quarantined (Quarantine)
+        var southInvRollup = new InventoryLogModel(db, shepSouth) { SelectedTab = "rollup" };
+        AttachHttpContext(southInvRollup);
+        await southInvRollup.OnGetAsync();
+        var southFlange = southInvRollup.RolledUpItems.Single(r => r.BomId == "FLG2-LOOP-350");
+        Assert.Equal("Shep South", southFlange.YardName);
+        Assert.Equal(5m, southFlange.AvailableOnHand);
+        Assert.Equal(1m, southFlange.QuarantinedQty);
+        Assert.Contains("Pipeyard", southFlange.ActiveLocations);
+
+        // 9. QA AUDITOR: Routes transit error horizontally (PM -> Vendor -> Client -> PM) & resolves Approved for Use -> releases 1 pc into Shep South Pipeyard
+        await southErrorPage.OnPostRouteErrorAsync(transitError.Id, "Project Manager", "Elena Rostova", "Transit nick inspection");
+        await southErrorPage.OnPostRouteErrorAsync(transitError.Id, "Vendor", "Project Manager", "Checking resurface tolerance");
+        await southErrorPage.OnPostRouteErrorAsync(transitError.Id, "Client", "Vendor", "CNRL QA review");
+        await southErrorPage.OnPostRouteErrorAsync(transitError.Id, "Project Manager", "Client", "CNRL signed deviation");
+        await southErrorPage.OnPostResolveErrorAsync(
+            errorId: transitError.Id,
+            resolutionAction: "Approved for Use",
+            resolutionNotes: "Released to Shep South Pipeyard after QA pass",
+            resolvedBy: "Aaron Victoria",
+            markQcChecked: true,
+            qcNotes: "Surface finish acceptable",
+            markScmSubmitted: false,
+            scmSubmittedAt: null,
+            scmNotes: null,
+            releaseBin: "Pipeyard");
+
+        // Final Conservation-of-Mass Audit via Dev Admin Global Overview:
+        // Shep North = 10 Available (20 - 4 Kitted - 6 Outbound)
+        // Shep South = 6 Available (5 Transfer In + 1 Released from Quarantine), 0 Quarantined
+        // Fulton     = 15 Available (completely isolated & untouched in its own "1A11" bin!)
+        // Leduc      = 12 Available (completely isolated & untouched in its own "Pipeyard" bin!)
+        var devInvRollup = new InventoryLogModel(db, devAdmin) { SelectedTab = "rollup" };
+        AttachHttpContext(devInvRollup);
+        await devInvRollup.OnGetAsync();
+
+        Assert.Equal(10m, devInvRollup.RolledUpItems.Single(r => r.YardName == "Shep North" && r.BomId == "FLG2-LOOP-350").AvailableOnHand);
+        Assert.Equal(6m, devInvRollup.RolledUpItems.Single(r => r.YardName == "Shep South" && r.BomId == "FLG2-LOOP-350").AvailableOnHand);
+        Assert.Equal(0m, devInvRollup.RolledUpItems.Single(r => r.YardName == "Shep South" && r.BomId == "FLG2-LOOP-350").QuarantinedQty);
+        Assert.Equal(15m, devInvRollup.RolledUpItems.Single(r => r.YardName == "Fulton" && r.BomId == "FLG2-LOOP-350").AvailableOnHand);
+        Assert.Equal(12m, devInvRollup.RolledUpItems.Single(r => r.YardName == "Leduc" && r.BomId == "PIPE2-LOOP-333").AvailableOnHand);
     }
 }
