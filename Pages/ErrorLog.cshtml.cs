@@ -3,16 +3,19 @@ using Microsoft.AspNetCore.Mvc.RazorPages;
 using Microsoft.EntityFrameworkCore;
 using MaterialsAlstar.Data;
 using MaterialsAlstar.Models;
+using MaterialsAlstar.Services;
 
 namespace MaterialsAlstar.Pages;
 
 public class ErrorLogModel : PageModel
 {
     private readonly AppDbContext _context;
+    private readonly IErrorLogService _errorLogService;
 
-    public ErrorLogModel(AppDbContext context)
+    public ErrorLogModel(AppDbContext context, IErrorLogService? errorLogService = null)
     {
         _context = context;
+        _errorLogService = errorLogService ?? new ErrorLogService(context);
     }
 
     [BindProperty(SupportsGet = true)]
@@ -20,6 +23,9 @@ public class ErrorLogModel : PageModel
 
     [BindProperty(SupportsGet = true)]
     public string StatusFilter { get; set; } = "all"; // "all", "open", "in_review", "resolved"
+
+    [BindProperty(SupportsGet = true)]
+    public string BallInCourtFilter { get; set; } = "all"; // "all", "Materials / QA Admin", "Project Manager", "Vendor", "Client", "Recognized", "Resolved"
 
     [BindProperty(SupportsGet = true)]
     public string QcFilter { get; set; } = "all"; // "all", "checked", "pending"
@@ -39,13 +45,26 @@ public class ErrorLogModel : PageModel
     public int AwaitingScmCount { get; set; }
     public int ResolvedErrorsCount { get; set; }
 
+    // Ball-In-Court Metrics
+    public int BicQaCount { get; set; }
+    public int BicPmCount { get; set; }
+    public int BicVendorCount { get; set; }
+    public int BicClientCount { get; set; }
+    public int BicRecognizedCount { get; set; }
+    public int QuarantinedCount { get; set; }
+
     // List of Errors
     public List<InspectionError> Errors { get; set; } = new();
     public List<string> ErrorTypeOptions { get; set; } = new();
 
+    public List<RoutingHistoryEntry> GetRoutingHistory(InspectionError error)
+    {
+        return _errorLogService.GetRoutingHistory(error);
+    }
+
     public async Task OnGetAsync()
     {
-        await ReconcileErrorsWithInspectionLinesAsync();
+        await _errorLogService.ReconcileErrorsWithInspectionLinesAsync();
 
         var allErrors = await _context.InspectionErrors
             .OrderByDescending(e => e.CreatedAt)
@@ -58,6 +77,14 @@ public class ErrorLogModel : PageModel
         PendingQcCount = allErrors.Count(e => !e.IsQcChecked);
         AwaitingScmCount = allErrors.Count(e => !e.IsSubmittedToScm);
         ResolvedErrorsCount = allErrors.Count(e => e.IsResolved);
+
+        // Ball In Court counts for active/open errors
+        BicQaCount = allErrors.Count(e => !e.IsResolved && (string.IsNullOrWhiteSpace(e.BallInCourt) || e.BallInCourt == "Materials / QA Admin"));
+        BicPmCount = allErrors.Count(e => !e.IsResolved && e.BallInCourt == "Project Manager");
+        BicVendorCount = allErrors.Count(e => !e.IsResolved && e.BallInCourt == "Vendor");
+        BicClientCount = allErrors.Count(e => !e.IsResolved && e.BallInCourt == "Client");
+        BicRecognizedCount = allErrors.Count(e => !e.IsResolved && e.BallInCourt == "Recognized");
+        QuarantinedCount = allErrors.Count(e => e.IsQuarantinedInInventory && !e.IsResolved);
 
         ErrorTypeOptions = allErrors
             .Select(e => e.ErrorType)
@@ -82,7 +109,46 @@ public class ErrorLogModel : PageModel
             query = query.Where(e => e.IsResolved);
         }
 
-        // 2. QC Filter
+        // 2. Ball In Court Filter
+        if (!string.IsNullOrWhiteSpace(BallInCourtFilter) && BallInCourtFilter != "all")
+        {
+            if (BallInCourtFilter.Equals("Materials / QA Admin", StringComparison.OrdinalIgnoreCase) ||
+                BallInCourtFilter.Equals("qa", StringComparison.OrdinalIgnoreCase))
+            {
+                query = query.Where(e => !e.IsResolved && (string.IsNullOrWhiteSpace(e.BallInCourt) || e.BallInCourt == "Materials / QA Admin"));
+            }
+            else if (BallInCourtFilter.Equals("Project Manager", StringComparison.OrdinalIgnoreCase) ||
+                     BallInCourtFilter.Equals("pm", StringComparison.OrdinalIgnoreCase))
+            {
+                query = query.Where(e => !e.IsResolved && e.BallInCourt == "Project Manager");
+            }
+            else if (BallInCourtFilter.Equals("Vendor", StringComparison.OrdinalIgnoreCase) ||
+                     BallInCourtFilter.Equals("vendor", StringComparison.OrdinalIgnoreCase))
+            {
+                query = query.Where(e => !e.IsResolved && e.BallInCourt == "Vendor");
+            }
+            else if (BallInCourtFilter.Equals("Client", StringComparison.OrdinalIgnoreCase) ||
+                     BallInCourtFilter.Equals("client", StringComparison.OrdinalIgnoreCase))
+            {
+                query = query.Where(e => !e.IsResolved && e.BallInCourt == "Client");
+            }
+            else if (BallInCourtFilter.Equals("Recognized", StringComparison.OrdinalIgnoreCase) ||
+                     BallInCourtFilter.Equals("recognized", StringComparison.OrdinalIgnoreCase))
+            {
+                query = query.Where(e => !e.IsResolved && e.BallInCourt == "Recognized");
+            }
+            else if (BallInCourtFilter.Equals("Resolved", StringComparison.OrdinalIgnoreCase) ||
+                     BallInCourtFilter.Equals("resolved", StringComparison.OrdinalIgnoreCase))
+            {
+                query = query.Where(e => e.IsResolved || e.BallInCourt == "Resolved");
+            }
+            else
+            {
+                query = query.Where(e => string.Equals(e.BallInCourt, BallInCourtFilter, StringComparison.OrdinalIgnoreCase));
+            }
+        }
+
+        // 3. QC Filter
         if (QcFilter == "checked")
         {
             query = query.Where(e => e.IsQcChecked);
@@ -92,7 +158,7 @@ public class ErrorLogModel : PageModel
             query = query.Where(e => !e.IsQcChecked);
         }
 
-        // 3. SCM Filter
+        // 4. SCM Filter
         if (ScmFilter == "submitted")
         {
             query = query.Where(e => e.IsSubmittedToScm);
@@ -102,13 +168,13 @@ public class ErrorLogModel : PageModel
             query = query.Where(e => !e.IsSubmittedToScm);
         }
 
-        // 4. Error Type Filter
+        // 5. Error Type Filter
         if (!string.IsNullOrWhiteSpace(ErrorTypeFilter) && ErrorTypeFilter != "all")
         {
             query = query.Where(e => e.ErrorType.Equals(ErrorTypeFilter, StringComparison.OrdinalIgnoreCase));
         }
 
-        // 5. Search Term Filter
+        // 6. Search Term Filter
         if (!string.IsNullOrWhiteSpace(SearchTerm))
         {
             var term = SearchTerm.Trim().ToLowerInvariant();
@@ -120,6 +186,9 @@ public class ErrorLogModel : PageModel
                 (e.JobNumber ?? "").ToLowerInvariant().Contains(term) ||
                 (e.InspectorName ?? "").ToLowerInvariant().Contains(term) ||
                 (e.BomId ?? "").ToLowerInvariant().Contains(term) ||
+                (e.ItemDescription ?? "").ToLowerInvariant().Contains(term) ||
+                (e.HeatNumber ?? "").ToLowerInvariant().Contains(term) ||
+                (e.BallInCourt ?? "").ToLowerInvariant().Contains(term) ||
                 e.ErrorDescription.ToLowerInvariant().Contains(term) ||
                 e.ErrorType.ToLowerInvariant().Contains(term) ||
                 (e.ResolutionAction ?? "").ToLowerInvariant().Contains(term) ||
@@ -128,6 +197,28 @@ public class ErrorLogModel : PageModel
         }
 
         Errors = query.ToList();
+    }
+
+    public async Task<IActionResult> OnPostRouteErrorAsync(
+        int errorId,
+        string toStage,
+        string actor,
+        string? routingNote)
+    {
+        var error = await _context.InspectionErrors.FindAsync(errorId);
+        if (error == null) return NotFound();
+
+        if (string.IsNullOrWhiteSpace(toStage))
+        {
+            if (TempData != null) TempData["WarningMessage"] = "Please select a valid stage to route the error to.";
+            return RedirectToPage(new { StatusFilter, BallInCourtFilter, QcFilter, ScmFilter, ErrorTypeFilter, SearchTerm });
+        }
+
+        await _errorLogService.RouteErrorAsync(error, toStage, actor, routingNote);
+
+        if (TempData != null) TempData["SuccessMessage"] = $"Error for shipment {error.JpKey} (Line {error.AffectedLineNumber ?? "1"}) routed to {error.BallInCourt} by {actor}!";
+
+        return RedirectToPage(new { StatusFilter, BallInCourtFilter, QcFilter, ScmFilter, ErrorTypeFilter, SearchTerm });
     }
 
     public async Task<IActionResult> OnPostResolveErrorAsync(
@@ -139,17 +230,28 @@ public class ErrorLogModel : PageModel
         string? qcNotes,
         bool markScmSubmitted,
         DateTime? scmSubmittedAt,
-        string? scmNotes)
+        string? scmNotes,
+        string? releaseBin = null)
     {
         var error = await _context.InspectionErrors.FindAsync(errorId);
         if (error == null) return NotFound();
 
+        var prevStage = string.IsNullOrWhiteSpace(error.BallInCourt) ? "Materials / QA Admin" : error.BallInCourt;
+
         error.IsResolved = true;
         error.Status = "Resolved";
+        error.BallInCourt = "Resolved";
         error.ResolvedAt = DateTime.Now;
         error.ResolvedBy = string.IsNullOrWhiteSpace(resolvedBy) ? "Aaron Victoria" : resolvedBy.Trim();
-        error.ResolutionAction = string.IsNullOrWhiteSpace(resolutionAction) ? "Resolved" : resolutionAction.Trim();
+        error.ResolutionAction = string.IsNullOrWhiteSpace(resolutionAction) ? "Approved for Use" : resolutionAction.Trim();
         error.ResolutionNotes = resolutionNotes?.Trim();
+
+        _errorLogService.AppendRoutingHistory(
+            error,
+            prevStage,
+            "Resolved",
+            error.ResolvedBy,
+            $"{error.ResolutionAction}: {error.ResolutionNotes}");
 
         if (markQcChecked)
         {
@@ -170,6 +272,9 @@ public class ErrorLogModel : PageModel
                 error.ScmNotes = scmNotes.Trim();
             }
         }
+
+        // Automatic Quarantine Release / Sync
+        await _errorLogService.SyncQuarantineInventoryAsync(error, releaseBin);
 
         // Sync with linked ReceivingLogEntry if present
         if (error.ReceivingLogEntryId > 0)
@@ -204,9 +309,9 @@ public class ErrorLogModel : PageModel
 
         await _context.SaveChangesAsync();
 
-        TempData["SuccessMessage"] = $"Error for shipment {error.JpKey} (PO {error.PoNumber}) successfully resolved by {error.ResolvedBy}!";
+        if (TempData != null) TempData["SuccessMessage"] = $"Error for shipment {error.JpKey} (PO {error.PoNumber}) successfully resolved ({error.ResolutionAction}) by {error.ResolvedBy}!";
 
-        return RedirectToPage(new { StatusFilter, QcFilter, ScmFilter, ErrorTypeFilter, SearchTerm });
+        return RedirectToPage(new { StatusFilter, BallInCourtFilter, QcFilter, ScmFilter, ErrorTypeFilter, SearchTerm });
     }
 
     public async Task<IActionResult> OnPostReopenErrorAsync(int errorId, string? reopenReason)
@@ -216,6 +321,7 @@ public class ErrorLogModel : PageModel
 
         error.IsResolved = false;
         error.Status = "Open";
+        error.BallInCourt = "Materials / QA Admin";
         error.ResolvedAt = null;
         error.ResolvedBy = null;
 
@@ -224,11 +330,21 @@ public class ErrorLogModel : PageModel
             ? $"[Reopened]: {note}"
             : $"{error.ResolutionNotes} | [Reopened]: {note}";
 
+        _errorLogService.AppendRoutingHistory(
+            error,
+            "Resolved",
+            "Materials / QA Admin",
+            "Aaron Victoria",
+            $"Reopened: {note}");
+
+        // Restore quarantine inventory if material discrepancy exists
+        await _errorLogService.SyncQuarantineInventoryAsync(error);
+
         await _context.SaveChangesAsync();
 
-        TempData["SuccessMessage"] = $"Inspection error for shipment {error.JpKey} has been reopened.";
+        if (TempData != null) TempData["SuccessMessage"] = $"Inspection error for shipment {error.JpKey} has been reopened and returned to Materials / QA Admin.";
 
-        return RedirectToPage(new { StatusFilter, QcFilter, ScmFilter, ErrorTypeFilter, SearchTerm });
+        return RedirectToPage(new { StatusFilter, BallInCourtFilter, QcFilter, ScmFilter, ErrorTypeFilter, SearchTerm });
     }
 
     public async Task<IActionResult> OnPostUpdateScmStatusAsync(int errorId, bool isSubmitted, DateTime? submittedAt, string? notes)
@@ -253,11 +369,14 @@ public class ErrorLogModel : PageModel
 
         await _context.SaveChangesAsync();
 
-        TempData["SuccessMessage"] = isSubmitted
-            ? $"SCM submission logged for {error.JpKey} on {error.ScmSubmittedAt:MMM d, yyyy h:mm tt}."
-            : $"SCM submission status reset for {error.JpKey}.";
+        if (TempData != null)
+        {
+            TempData["SuccessMessage"] = isSubmitted
+                ? $"SCM submission logged for {error.JpKey} on {error.ScmSubmittedAt:MMM d, yyyy h:mm tt}."
+                : $"SCM submission status reset for {error.JpKey}.";
+        }
 
-        return RedirectToPage(new { StatusFilter, QcFilter, ScmFilter, ErrorTypeFilter, SearchTerm });
+        return RedirectToPage(new { StatusFilter, BallInCourtFilter, QcFilter, ScmFilter, ErrorTypeFilter, SearchTerm });
     }
 
     public async Task<IActionResult> OnPostCreateManualErrorAsync(
@@ -272,6 +391,9 @@ public class ErrorLogModel : PageModel
         string severity,
         string? affectedLineNumber,
         string? bomId,
+        string? itemDescription,
+        string? heatNumber,
+        string? ballInCourt,
         decimal? quantityOrdered,
         decimal? quantityDue,
         decimal? quantityReceived,
@@ -280,12 +402,14 @@ public class ErrorLogModel : PageModel
     {
         if (string.IsNullOrWhiteSpace(jpKey) || string.IsNullOrWhiteSpace(poNumber) || string.IsNullOrWhiteSpace(vendorName))
         {
-            TempData["WarningMessage"] = "Please fill in all required shipment fields (JP Key, PO#, Vendor).";
+            if (TempData != null) TempData["WarningMessage"] = "Please fill in all required shipment fields (JP Key, PO#, Vendor).";
             return RedirectToPage();
         }
 
         var entry = await _context.ReceivingLogs
             .FirstOrDefaultAsync(r => r.JpKey == jpKey.Trim() || r.PoNumber == poNumber.Trim());
+
+        var assignedBic = !string.IsNullOrWhiteSpace(ballInCourt) ? ballInCourt.Trim() : "Materials / QA Admin";
 
         var newErr = new InspectionError
         {
@@ -307,6 +431,9 @@ public class ErrorLogModel : PageModel
             Severity = string.IsNullOrWhiteSpace(severity) ? "Medium" : severity.Trim(),
             AffectedLineNumber = affectedLineNumber?.Trim(),
             BomId = bomId?.Trim(),
+            ItemDescription = itemDescription?.Trim(),
+            HeatNumber = heatNumber?.Trim(),
+            BallInCourt = assignedBic,
             QuantityOrdered = quantityOrdered,
             QuantityDue = quantityDue,
             QuantityReceived = quantityReceived,
@@ -315,97 +442,21 @@ public class ErrorLogModel : PageModel
             CreatedAt = DateTime.Now
         };
 
+        _errorLogService.AppendRoutingHistory(
+            newErr,
+            "Recognized",
+            newErr.BallInCourt,
+            newErr.InspectorName ?? "Receiver",
+            newErr.ErrorDescription);
+
         _context.InspectionErrors.Add(newErr);
         await _context.SaveChangesAsync();
 
-        TempData["SuccessMessage"] = $"New inspection error logged for {newErr.JpKey} ({newErr.ErrorType}).";
+        // Automatic Quarantine Inventory creation
+        await _errorLogService.SyncQuarantineInventoryAsync(newErr);
+
+        if (TempData != null) TempData["SuccessMessage"] = $"New inspection error logged for {newErr.JpKey} ({newErr.ErrorType}) assigned to {newErr.BallInCourt}.";
 
         return RedirectToPage(new { StatusFilter = "open" });
     }
-
-    private async Task ReconcileErrorsWithInspectionLinesAsync()
-    {
-        var allLines = await _context.InspectionLines.ToListAsync();
-        var allErrors = await _context.InspectionErrors.ToListAsync();
-        var recLogs = await _context.ReceivingLogs.ToDictionaryAsync(r => r.Id);
-
-        bool changed = false;
-
-        // 1. Remove any error tied to a ReceivingLogEntry where no corresponding InspectionLineItem has HasError == true
-        foreach (var err in allErrors.Where(e => e.ReceivingLogEntryId > 0).ToList())
-        {
-            var matchingErrorLine = allLines.FirstOrDefault(l =>
-                l.ReceivingLogEntryId == err.ReceivingLogEntryId &&
-                l.HasError &&
-                (string.IsNullOrWhiteSpace(err.AffectedLineNumber) ||
-                 string.Equals(l.PoLineNumber?.Trim(), err.AffectedLineNumber.Trim(), StringComparison.OrdinalIgnoreCase)));
-
-            if (matchingErrorLine == null)
-            {
-                _context.InspectionErrors.Remove(err);
-                changed = true;
-            }
-        }
-
-        // 2. Ensure every InspectionLineItem with HasError == true has an entry in InspectionErrors
-        foreach (var l in allLines.Where(x => x.HasError))
-        {
-            string lineNum = !string.IsNullOrWhiteSpace(l.PoLineNumber) ? l.PoLineNumber.Trim() : "1.00";
-            var existingErr = allErrors.FirstOrDefault(e =>
-                e.ReceivingLogEntryId == l.ReceivingLogEntryId &&
-                string.Equals(e.AffectedLineNumber?.Trim(), lineNum, StringComparison.OrdinalIgnoreCase));
-
-            if (existingErr == null && recLogs.TryGetValue(l.ReceivingLogEntryId, out var entry))
-            {
-                bool hasQtyShortage = l.QuantityReceivedThisShipment < l.QuantityDue && l.QuantityDue > 0;
-                bool hasQtyOverage = l.QuantityReceivedThisShipment > l.QuantityDue;
-                bool hasDescMismatch = !l.IsDescriptionMatched && l.QuantityReceivedThisShipment > 0;
-
-                string errType = hasDescMismatch ? "Description Mismatch" :
-                                 hasQtyShortage ? "Quantity Shortage" :
-                                 hasQtyOverage ? "Quantity Overage" : "Inspection Error";
-
-                string desc = hasQtyShortage
-                    ? $"Quantity shortage on Line {lineNum} ({l.ItemDescription}): expected {l.QuantityDue} {l.UnitOfMeasure}, received {l.QuantityReceivedThisShipment} {l.UnitOfMeasure} ({l.QuantityDue - l.QuantityReceivedThisShipment} short)."
-                    : (!string.IsNullOrWhiteSpace(l.Notes)
-                        ? $"Error on Line {lineNum} ({l.ItemDescription}): {l.Notes}"
-                        : $"Error flagged on Line {lineNum} ({l.ItemDescription}) during receiving inspection.");
-
-                _context.InspectionErrors.Add(new InspectionError
-                {
-                    ReceivingLogEntryId = entry.Id,
-                    JpKey = entry.JpKey,
-                    JobNumber = entry.JobNumber ?? "251078",
-                    PoNumber = entry.PoNumber,
-                    VendorName = entry.VendorName,
-                    PackingSlipNumber = entry.PackingSlipNumber,
-                    InspectorName = entry.ReceiverName ?? "Receiver",
-                    ArrivalDate = entry.ArrivalDateTime,
-                    DateInspected = entry.ReceiveEndTime ?? entry.ReceiveStartTime ?? DateTime.Now,
-                    IsQcChecked = entry.QcMtrCheck == "Complete",
-                    QcNotes = entry.QcMtrComments,
-                    IsSubmittedToScm = entry.IsSubmittedToScm,
-                    ScmSubmittedAt = entry.ScmSubmittedAt,
-                    ErrorType = errType,
-                    ErrorDescription = desc,
-                    Severity = hasQtyShortage || hasDescMismatch ? "High" : "Medium",
-                    AffectedLineNumber = lineNum,
-                    BomId = l.BomId,
-                    QuantityOrdered = l.QuantityOrdered,
-                    QuantityDue = l.QuantityDue,
-                    QuantityReceived = l.QuantityReceivedThisShipment,
-                    Status = "Open",
-                    IsResolved = false,
-                    CreatedAt = DateTime.Now
-                });
-                changed = true;
-            }
-        }
-
-        if (changed)
-        {
-            await _context.SaveChangesAsync();
-        }
-    }
 }
-

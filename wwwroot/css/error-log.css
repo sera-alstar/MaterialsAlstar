@@ -1,0 +1,145 @@
+/* Scoped styles for Receiving Inspection Error Log */
+
+.bic-stage-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    padding: 0.25rem 0.6rem;
+    font-size: 0.75rem;
+    font-weight: 700;
+    border-radius: 9999px;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    border: 1px solid transparent;
+}
+
+.bic-qa {
+    background-color: #e0e7ff;
+    color: #3730a3;
+    border-color: #c7d2fe;
+}
+
+.bic-pm {
+    background-color: #fef3c7;
+    color: #92400e;
+    border-color: #fde68a;
+}
+
+.bic-vendor {
+    background-color: #f3e8ff;
+    color: #6b21a8;
+    border-color: #e9d5ff;
+}
+
+.bic-client {
+    background-color: #e0f2fe;
+    color: #0369a1;
+    border-color: #bae6fd;
+}
+
+.bic-recognized {
+    background-color: #f1f5f9;
+    color: #475569;
+    border-color: #cbd5e1;
+}
+
+.bic-resolved {
+    background-color: #dcfce7;
+    color: #166534;
+    border-color: #bbf7d0;
+}
+
+.quarantine-tag-active {
+    background-color: #fee2e2;
+    color: #991b1b;
+    border: 1px solid #fecaca;
+    font-size: 0.7rem;
+    font-weight: 700;
+    padding: 0.15rem 0.45rem;
+    border-radius: 4px;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+}
+
+.quarantine-tag-released {
+    background-color: #ecfdf5;
+    color: #065f46;
+    border: 1px solid #a7f3d0;
+    font-size: 0.7rem;
+    font-weight: 700;
+    padding: 0.15rem 0.45rem;
+    border-radius: 4px;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+}
+
+/* Horizontal Routing Track / Timeline */
+.horizontal-timeline-track {
+    display: flex;
+    align-items: center;
+    gap: 0.25rem;
+    overflow-x: auto;
+    padding: 0.2rem 0;
+    font-size: 0.72rem;
+}
+
+.timeline-arrow {
+    color: #94a3b8;
+    font-size: 0.75rem;
+}
+
+.timeline-dot {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.2rem;
+    padding: 0.1rem 0.4rem;
+    border-radius: 4px;
+    background-color: #f8fafc;
+    border: 1px solid #e2e8f0;
+    color: #334155;
+    white-space: nowrap;
+}
+
+/* Detailed Vertical Timeline in Modal */
+.audit-timeline {
+    position: relative;
+    padding-left: 1.5rem;
+}
+
+.audit-timeline::before {
+    content: '';
+    position: absolute;
+    left: 0.5rem;
+    top: 0.25rem;
+    bottom: 0.25rem;
+    width: 2px;
+    background-color: #cbd5e1;
+}
+
+.audit-step {
+    position: relative;
+    margin-bottom: 1rem;
+}
+
+.audit-step:last-child {
+    margin-bottom: 0;
+}
+
+.audit-marker {
+    position: absolute;
+    left: -1.5rem;
+    top: 0.2rem;
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    background-color: #3b82f6;
+    border: 2px solid #ffffff;
+    box-shadow: 0 0 0 2px #93c5fd;
+}
+
+.audit-marker.resolved {
+    background-color: #10b981;
+    box-shadow: 0 0 0 2px #a7f3d0;
+}
