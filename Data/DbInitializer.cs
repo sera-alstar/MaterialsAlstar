@@ -391,6 +391,55 @@ public static class DbInitializer
                 });
             }
 
+            // Multi-client & multi-job inventory showcase records (CNRL Job 251082C & Cenovus Job 261073C)
+            context.Materials.AddRange(new[]
+            {
+                new MaterialItem
+                {
+                    JobNumber = "251082C",
+                    PoNumber = "251082C0105",
+                    ReceiverId = "REC-CNRL2-01",
+                    VendorName = "Trans Am Piping Products Ltd",
+                    Description = "4\" 300# RF Weld Neck Flange Sch 40 A105N",
+                    BomId = "FLG4-3RFWN40105",
+                    QuantityShipped = 18,
+                    QuantityReceived = 18,
+                    Unit = "EA",
+                    HeatNumber = "HT-82C-401\nHT-82C-402",
+                    BinLocation = "2B14",
+                    YardName = "Shep North",
+                    ReceivedBy = "Marcus Vance",
+                    ReceivedDate = DateTime.Now.AddDays(-3),
+                    Status = "Received",
+                    TransactionType = "Rec",
+                    FormNumber = "PS-82C-105",
+                    Category = "Flange",
+                    Notes = "CNRL second job (251082C) stock at Shep North."
+                },
+                new MaterialItem
+                {
+                    JobNumber = "261073C",
+                    PoNumber = "261073C0088",
+                    ReceiverId = "REC-CEN-01",
+                    VendorName = "Master Flo Valve",
+                    Description = "3\" 600# Ball Valve Flanged RF A216-WCB",
+                    BomId = "VLV3-600BALL-WCB",
+                    QuantityShipped = 8,
+                    QuantityReceived = 8,
+                    Unit = "EA",
+                    HeatNumber = "HT-CEN-7701",
+                    BinLocation = "1A11",
+                    YardName = "Shep South",
+                    ReceivedBy = "Elena Rostova",
+                    ReceivedDate = DateTime.Now.AddDays(-2),
+                    Status = "Received",
+                    TransactionType = "Rec",
+                    FormNumber = "PS-CEN-088",
+                    Category = "Valve",
+                    Notes = "Cenovus Job 261073C valve stock at Shep South."
+                }
+            });
+
             context.SaveChanges();
         }
 
@@ -470,6 +519,41 @@ public static class DbInitializer
                     Notes = $"Inter-yard transfer dispatched from Shep North ({interYardOutboundBol.BolNumber}) awaiting arrival at Shep South."
                 });
             }
+
+            // Multi-client & multi-job expected deliveries (CNRL 251082C & Cenovus 261073C)
+            context.ExpectedOrders.AddRange(new[]
+            {
+                new ExpectedOrder
+                {
+                    JobNumber = "251082C",
+                    PoNumber = "0110",
+                    VendorName = "Trans Am Piping Products Ltd",
+                    PackingSlipNumber = "PS-82C-110",
+                    LoadType = "Flanges & Fittings",
+                    ExpectedDate = refDate,
+                    YardStatus = "In Transit",
+                    ReceivingStatus = "Not Received",
+                    ClientName = "CNRL",
+                    ProjectManager = "Ryan Kallis",
+                    DestinationYard = "Shep North",
+                    Notes = "CNRL Job 251082C flange delivery to Shep North."
+                },
+                new ExpectedOrder
+                {
+                    JobNumber = "261073C",
+                    PoNumber = "0092",
+                    VendorName = "Spartan Controls",
+                    PackingSlipNumber = "PS-CEN-092",
+                    LoadType = "Instrumentation",
+                    ExpectedDate = refDate,
+                    YardStatus = "In Transit",
+                    ReceivingStatus = "Not Received",
+                    ClientName = "Cenovus",
+                    ProjectManager = "S. Patel",
+                    DestinationYard = "Shep South",
+                    Notes = "Cenovus Job 261073C instrumentation delivery to Shep South."
+                }
+            });
 
             context.SaveChanges();
         }

@@ -184,4 +184,22 @@ public class SharedContractSmokeTests
 
         Assert.Equal(UrlSafetyHelper.ComputeStableBucket("251078C0435", 4), UrlSafetyHelper.ComputeStableBucket("251078C0435", 4));
     }
+
+    [Fact]
+    public void UserPersonaService_ClientAndJobCascadingScope_FiltersProperly()
+    {
+        // Client-level view ("CNRL", all jobs): matches both 251078C and 251082C, excludes Cenovus 261073C
+        var cnrlAll = new UserPersonaService("dev-admin", true, activeClient: "CNRL", activeJob: null);
+        Assert.True(cnrlAll.MatchesClientJobScope("CNRL", "251078C"));
+        Assert.True(cnrlAll.MatchesClientJobScope(null, "251078"));
+        Assert.True(cnrlAll.MatchesClientJobScope(null, "251082C"));
+        Assert.False(cnrlAll.MatchesClientJobScope("Cenovus", "261073C"));
+
+        // Job-level view ("CNRL", "251078C"): matches 251078/251078C only, excludes 251082C and 261073C
+        var cnrlJob = new UserPersonaService("dev-admin", true, activeClient: "CNRL", activeJob: "251078C");
+        Assert.True(cnrlJob.MatchesClientJobScope("CNRL", "251078C"));
+        Assert.True(cnrlJob.MatchesClientJobScope("CNRL", "251078"));
+        Assert.False(cnrlJob.MatchesClientJobScope("CNRL", "251082C"));
+        Assert.False(cnrlJob.MatchesClientJobScope("Cenovus", "261073C"));
+    }
 }

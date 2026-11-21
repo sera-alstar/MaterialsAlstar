@@ -23,11 +23,30 @@ public interface IUserPersonaService
     bool IsPersonaSwitcherEnabled { get; }
     bool CanAccessYard(string? yardName);
     bool CanAccessError(string? yardName, string? originYard);
+
+    // Global Client -> Job Cascading Scope
+    string? ActiveClient { get; }
+    string? ActiveJob { get; }
+    IReadOnlyList<string> AvailableClients { get; }
+    IReadOnlyList<string> AvailableJobsForActiveClient { get; }
+    IReadOnlyList<string> GetJobsForClient(string? clientName);
+    bool MatchesClientJobScope(string? clientName, string? jobNumber);
 }
 
 public class UserPersonaService : IUserPersonaService
 {
     public const string PersonaCookieName = "MaterialsAlstar_Persona";
+    public const string ClientCookieName = "MaterialsAlstar_Client";
+    public const string JobCookieName = "MaterialsAlstar_Job";
+
+    public static readonly IReadOnlyDictionary<string, IReadOnlyList<string>> ClientJobs =
+        new Dictionary<string, IReadOnlyList<string>>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["CNRL"] = new[] { "251078C", "251082C" },
+            ["Cenovus"] = new[] { "261073C" }
+        };
+
+    public static readonly IReadOnlyList<string> AllClients = new[] { "CNRL", "Cenovus" };
 
     public static readonly IReadOnlyList<string> AllYards = new[]
     {
@@ -89,6 +108,8 @@ public class UserPersonaService : IUserPersonaService
     private readonly IHttpContextAccessor? _httpContextAccessor;
     private readonly string _fallbackPersonaId;
     private readonly bool _isSwitcherEnabled;
+    private readonly string? _fallbackClient;
+    private readonly string? _fallbackJob;
 
     // DI constructor used by ASP.NET Core runtime
     [ActivatorUtilitiesConstructor]
@@ -101,16 +122,144 @@ public class UserPersonaService : IUserPersonaService
     }
 
     // Testing & default constructor for unit tests without HttpContext
-    public UserPersonaService(string activePersonaId = "dev-admin", bool isSwitcherEnabled = true)
+    public UserPersonaService(
+        string activePersonaId = "dev-admin",
+        bool isSwitcherEnabled = true,
+        string? activeClient = null,
+        string? activeJob = null)
     {
         _httpContextAccessor = null;
         _fallbackPersonaId = ResolvePersona(activePersonaId).Id;
         _isSwitcherEnabled = isSwitcherEnabled;
+        _fallbackClient = NormalizeClient(activeClient);
+        _fallbackJob = NormalizeJobForClient(_fallbackClient, activeJob);
     }
 
     public IReadOnlyList<UserPersona> AvailablePersonas => Personas;
     public IReadOnlyList<string> Yards => AllYards;
     public bool IsPersonaSwitcherEnabled => _isSwitcherEnabled;
+    public IReadOnlyList<string> AvailableClients => AllClients;
+
+    public string? ActiveClient
+    {
+        get
+        {
+            var httpContext = _httpContextAccessor?.HttpContext;
+            if (httpContext != null &&
+                httpContext.Request.Cookies.TryGetValue(ClientCookieName, out var c) &&
+                !string.IsNullOrWhiteSpace(c))
+            {
+                return NormalizeClient(c);
+            }
+            return _fallbackClient;
+        }
+    }
+
+    public string? ActiveJob
+    {
+        get
+        {
+            var httpContext = _httpContextAccessor?.HttpContext;
+            if (httpContext != null &&
+                httpContext.Request.Cookies.TryGetValue(JobCookieName, out var j) &&
+                !string.IsNullOrWhiteSpace(j))
+            {
+                return NormalizeJobForClient(ActiveClient, j);
+            }
+            return _fallbackJob;
+        }
+    }
+
+    public IReadOnlyList<string> AvailableJobsForActiveClient => GetJobsForClient(ActiveClient);
+
+    public IReadOnlyList<string> GetJobsForClient(string? clientName)
+    {
+        var normClient = NormalizeClient(clientName);
+        if (normClient != null && ClientJobs.TryGetValue(normClient, out var jobs))
+        {
+            return jobs;
+        }
+        return ClientJobs.Values.SelectMany(v => v).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(j => j).ToList();
+    }
+
+    public bool MatchesClientJobScope(string? clientName, string? jobNumber)
+    {
+        var activeClient = ActiveClient;
+        var activeJob = ActiveJob;
+        if (string.IsNullOrWhiteSpace(activeClient) && string.IsNullOrWhiteSpace(activeJob))
+        {
+            return true;
+        }
+
+        string jobBase = NormalizeJobBase(jobNumber);
+
+        if (!string.IsNullOrWhiteSpace(activeJob))
+        {
+            string activeJobBase = NormalizeJobBase(activeJob);
+            return !string.IsNullOrEmpty(jobBase) &&
+                   string.Equals(jobBase, activeJobBase, StringComparison.OrdinalIgnoreCase);
+        }
+
+        // Client-level view: include all jobs belonging to activeClient
+        if (!string.IsNullOrWhiteSpace(clientName) &&
+            string.Equals(clientName.Trim(), activeClient, StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        if (!string.IsNullOrEmpty(jobBase) && activeClient != null && ClientJobs.TryGetValue(activeClient, out var clientJobs))
+        {
+            return clientJobs.Any(j => string.Equals(NormalizeJobBase(j), jobBase, StringComparison.OrdinalIgnoreCase));
+        }
+
+        return false;
+    }
+
+    public static string? InferClientForJob(string? jobNumber)
+    {
+        string jobBase = NormalizeJobBase(jobNumber);
+        if (string.IsNullOrEmpty(jobBase)) return null;
+        foreach (var kvp in ClientJobs)
+        {
+            if (kvp.Value.Any(j => string.Equals(NormalizeJobBase(j), jobBase, StringComparison.OrdinalIgnoreCase)))
+            {
+                return kvp.Key;
+            }
+        }
+        return null;
+    }
+
+    public static string NormalizeJobBase(string? jobNumber)
+    {
+        if (string.IsNullOrWhiteSpace(jobNumber)) return string.Empty;
+        return jobNumber.Trim().TrimEnd('C', 'c').ToUpperInvariant();
+    }
+
+    public static string? NormalizeClient(string? clientName)
+    {
+        if (string.IsNullOrWhiteSpace(clientName) || string.Equals(clientName.Trim(), "all", StringComparison.OrdinalIgnoreCase))
+        {
+            return null;
+        }
+        return AllClients.FirstOrDefault(c => string.Equals(c, clientName.Trim(), StringComparison.OrdinalIgnoreCase));
+    }
+
+    public static string? NormalizeJobForClient(string? clientName, string? jobNumber)
+    {
+        if (string.IsNullOrWhiteSpace(jobNumber) || string.Equals(jobNumber.Trim(), "all", StringComparison.OrdinalIgnoreCase))
+        {
+            return null;
+        }
+        var normClient = NormalizeClient(clientName);
+        var validJobs = normClient != null && ClientJobs.TryGetValue(normClient, out var cj)
+            ? cj
+            : ClientJobs.Values.SelectMany(v => v).ToList();
+
+        var targetBase = NormalizeJobBase(jobNumber);
+        return validJobs.FirstOrDefault(j =>
+            string.Equals(j, jobNumber.Trim(), StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(NormalizeJobBase(j), targetBase, StringComparison.OrdinalIgnoreCase));
+    }
 
     public UserPersona CurrentPersona
     {

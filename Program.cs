@@ -77,6 +77,45 @@ app.MapPost("/persona/switch", (
     return Results.LocalRedirect(target);
 });
 
+app.MapPost("/scope/switch", (
+    HttpContext http,
+    [Microsoft.AspNetCore.Mvc.FromForm] string? client,
+    [Microsoft.AspNetCore.Mvc.FromForm] string? job,
+    [Microsoft.AspNetCore.Mvc.FromForm] string? returnUrl) =>
+{
+    var cookieOpts = new CookieOptions
+    {
+        HttpOnly = true,
+        Secure = http.Request.IsHttps,
+        SameSite = SameSiteMode.Lax,
+        Expires = DateTimeOffset.UtcNow.AddDays(30)
+    };
+
+    var normClient = MaterialsAlstar.Services.UserPersonaService.NormalizeClient(client);
+    var normJob = MaterialsAlstar.Services.UserPersonaService.NormalizeJobForClient(normClient, job);
+
+    // If a specific job was chosen while client was "all", auto-infer its parent client for clear UI state
+    if (normClient == null && normJob != null)
+    {
+        normClient = MaterialsAlstar.Services.UserPersonaService.InferClientForJob(normJob);
+    }
+
+    if (normClient != null)
+        http.Response.Cookies.Append(MaterialsAlstar.Services.UserPersonaService.ClientCookieName, normClient, cookieOpts);
+    else
+        http.Response.Cookies.Delete(MaterialsAlstar.Services.UserPersonaService.ClientCookieName);
+
+    if (normJob != null)
+        http.Response.Cookies.Append(MaterialsAlstar.Services.UserPersonaService.JobCookieName, normJob, cookieOpts);
+    else
+        http.Response.Cookies.Delete(MaterialsAlstar.Services.UserPersonaService.JobCookieName);
+
+    var target = MaterialsAlstar.Services.UrlSafetyHelper.IsSafeLocalReturnUrl(returnUrl)
+        ? returnUrl!.Trim()
+        : "/";
+    return Results.LocalRedirect(target);
+});
+
 app.MapStaticAssets();
 app.MapRazorPages()
    .WithStaticAssets();
