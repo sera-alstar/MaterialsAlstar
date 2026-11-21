@@ -535,7 +535,8 @@ public class CrossLogPipelineIntegrationTests
 
         await southInvOutbound.OnGetAsync();
         Assert.Equal(0, southInvOutbound.ActiveOutboundCount);
-        Assert.Equal(1, southInvOutbound.ClearedOutboundCount);
+        Assert.Equal(2, southInvOutbound.ClearedOutboundCount); // 5 EA clean + 1 EA damaged proportionally cleared
+        Assert.Equal(6m, southInvOutbound.OutboundItems.Where(o => o.IsOutboundCleared).Sum(o => o.QuantityReceived));
 
         // Shep South Inventory has 5 Available (Pipeyard) + 1 Quarantined (Quarantine)
         var southInvRollup = new InventoryLogModel(db, shepSouth) { SelectedTab = "rollup" };
@@ -578,5 +579,162 @@ public class CrossLogPipelineIntegrationTests
         Assert.Equal(0m, devInvRollup.RolledUpItems.Single(r => r.YardName == "Shep South" && r.BomId == "FLG2-LOOP-350").QuarantinedQty);
         Assert.Equal(15m, devInvRollup.RolledUpItems.Single(r => r.YardName == "Fulton" && r.BomId == "FLG2-LOOP-350").AvailableOnHand);
         Assert.Equal(12m, devInvRollup.RolledUpItems.Single(r => r.YardName == "Leduc" && r.BomId == "PIPE2-LOOP-333").AvailableOnHand);
+    }
+
+    [Fact]
+    public async Task EndToEnd_PartialInterYardReceipt_SplitsOutboundAndHydratesRemainingDelta()
+    {
+        var options = new DbContextOptionsBuilder<AppDbContext>()
+            .UseInMemoryDatabase($"PartialLoop_{Guid.NewGuid()}")
+            .Options;
+
+        await using var db = new AppDbContext(options);
+        var env = new StubWebHostEnvironment();
+        var shepNorth = new UserPersonaService("shep-north");
+        var shepSouth = new UserPersonaService("shep-south");
+
+        // Seed 20 EA in Shep North
+        var northStock = new MaterialItem
+        {
+            JobNumber = "251078C",
+            PoNumber = "251078C0435",
+            VendorName = "Comco Pipe & Supply",
+            Description = "2\" 150# RF Weld Neck Flange A350-LF2",
+            BomId = "FLG2-PARTIAL-350",
+            QuantityShipped = 20,
+            QuantityReceived = 20,
+            Unit = "EA",
+            HeatNumber = "HT-PART-01",
+            BinLocation = "1A11",
+            YardName = "Shep North",
+            TransactionType = "Rec",
+            Status = "Received",
+            Category = "Flange"
+        };
+        db.Materials.Add(northStock);
+        await db.SaveChangesAsync();
+
+        // 1. Shep North stages 6 EA onto Inter-Yard BOL -> Shep South, then Driver signs
+        var northInv = new InventoryLogModel(db, shepNorth);
+        AttachHttpContext(northInv);
+        await northInv.OnPostCreateBolFromSelectionAsync(
+            selectedItemsJson: JsonSerializer.Serialize(new[] { new { ItemId = northStock.Id, Quantity = 6m, Location = "Pallet 1" } }),
+            jobNumber: "251078C",
+            shipTo: null,
+            kitter: "Marcus Vance",
+            type: "Shiploose",
+            notes: "Partial receipt test shuttle",
+            itemIds: null,
+            quantities: null,
+            locations: null,
+            destinationYard: "Shep South",
+            stagingLocation: "Walkway");
+
+        var bol = await db.BillsOfLading.Include(b => b.LineItems).SingleAsync();
+        var northShip = new ShippingModel(db, shepNorth);
+        AttachHttpContext(northShip);
+        await northShip.OnPostSignAndDispatchAsync(
+            bol.Id, bol.BolNumber, "R. Henderson", "Alstar Shuttle", "SH-12", "Marcus Vance",
+            "data:image/png;base64,iVBORw0KGgo=", null);
+
+        // 2. Shep South accepts 1st arrival -> inspects 4 of 6 EA (pure shortage of 2) -> approves
+        var southOrder = new OrderingLogModel(db, env, shepSouth);
+        AttachHttpContext(southOrder);
+        await southOrder.OnGetAsync();
+        var incomingOrder = Assert.Single(southOrder.Orders);
+
+        await southOrder.OnPostAcceptShipmentAsync(
+            incomingOrder.Id, bol.BolNumber, bol.BolNumber, 1, 0, 0, "Shiploose", "Walkway", null, "1st arrival");
+
+        var rec1 = await db.ReceivingLogs.SingleAsync(r => r.SourceBolId == bol.Id);
+        var line1 = await db.InspectionLines.SingleAsync(l => l.ReceivingLogEntryId == rec1.Id);
+        Assert.Equal(6m, line1.QuantityDue);
+
+        var southRec = new ReceivingLogModel(db, env, shepSouth);
+        AttachHttpContext(southRec);
+        await southRec.OnPostSubmitInspectionAsync(new ReceivingLogModel.InspectionSubmitRequest
+        {
+            EntryId = rec1.Id,
+            ReceiverName = "Elena Rostova",
+            InspectionNotes = "Received 4 of 6; 2 still coming on next shuttle",
+            Lines =
+            {
+                new ReceivingLogModel.InspectionLineDto
+                {
+                    PoLineNumber = line1.PoLineNumber,
+                    BomId = line1.BomId,
+                    ItemDescription = line1.ItemDescription,
+                    QuantityOrdered = 6,
+                    QuantityDue = 6,
+                    QuantityReceivedThisShipment = 4,
+                    UnitOfMeasure = "EA",
+                    IsDescriptionMatched = true,
+                    HeatNumber = "HT-PART-01",
+                    StorageLocation = "Pipeyard",
+                    Notes = "Short 2 EA",
+                    HasError = true,
+                    SourceBolLineItemId = line1.SourceBolLineItemId
+                }
+            }
+        });
+        await southRec.OnPostApproveInspectionAsync(rec1.Id, "Approved 4 good EA");
+
+        // Verify exact proportional split: 4 Transfer In at Shep South, 0 Quarantined, 2 STILL active Outbound!
+        var activeOutboundAfter1 = await db.Materials
+            .Where(m => m.LinkedBolId == bol.Id && m.TransactionType == "Outbound" && !m.IsOutboundCleared)
+            .ToListAsync();
+        Assert.Single(activeOutboundAfter1);
+        Assert.Equal(2m, activeOutboundAfter1[0].QuantityReceived);
+
+        var southInv = new InventoryLogModel(db, shepSouth) { SelectedTab = "rollup" };
+        AttachHttpContext(southInv);
+        await southInv.OnGetAsync();
+        var southItem1 = southInv.RolledUpItems.Single(r => r.BomId == "FLG2-PARTIAL-350");
+        Assert.Equal(4m, southItem1.AvailableOnHand);
+        Assert.Equal(0m, southItem1.QuarantinedQty);
+
+        // 3. Shep South re-accepts remaining 2 EA in Ordering Log -> must hydrate ONLY remaining 2 EA delta!
+        await southOrder.OnPostAcceptShipmentAsync(
+            incomingOrder.Id, bol.BolNumber + "-2", bol.BolNumber, 1, 0, 0, "Shiploose", "Walkway", null, "2nd arrival delta");
+
+        var rec2 = await db.ReceivingLogs.OrderByDescending(r => r.Id).FirstAsync(r => r.SourceBolId == bol.Id);
+        var line2 = await db.InspectionLines.SingleAsync(l => l.ReceivingLogEntryId == rec2.Id);
+        Assert.Equal(4m, line2.QuantityPreviouslyReceived);
+        Assert.Equal(2m, line2.QuantityDue);
+        Assert.Equal(2m, line2.QuantityReceivedThisShipment);
+
+        await southRec.OnPostSubmitInspectionAsync(new ReceivingLogModel.InspectionSubmitRequest
+        {
+            EntryId = rec2.Id,
+            ReceiverName = "Elena Rostova",
+            InspectionNotes = "Remaining 2 EA arrived clean",
+            Lines =
+            {
+                new ReceivingLogModel.InspectionLineDto
+                {
+                    PoLineNumber = line2.PoLineNumber,
+                    BomId = line2.BomId,
+                    ItemDescription = line2.ItemDescription,
+                    QuantityOrdered = 6,
+                    QuantityPreviouslyReceived = 4,
+                    QuantityDue = 2,
+                    QuantityReceivedThisShipment = 2,
+                    UnitOfMeasure = "EA",
+                    IsDescriptionMatched = true,
+                    HeatNumber = "HT-PART-01",
+                    StorageLocation = "Pipeyard",
+                    HasError = false,
+                    SourceBolLineItemId = line2.SourceBolLineItemId
+                }
+            }
+        });
+        await southRec.OnPostApproveInspectionAsync(rec2.Id, "Final 2 EA approved");
+
+        // All 6 EA now cleared from Outbound; Shep South = 6 EA, Shep North = 14 EA (14 + 6 = 20 EA!)
+        Assert.Empty(await db.Materials.Where(m => m.LinkedBolId == bol.Id && m.TransactionType == "Outbound" && !m.IsOutboundCleared).ToListAsync());
+        await southInv.OnGetAsync();
+        Assert.Equal(6m, southInv.RolledUpItems.Single(r => r.BomId == "FLG2-PARTIAL-350").AvailableOnHand);
+        await northInv.OnGetAsync();
+        Assert.Equal(14m, northInv.RolledUpItems.Single(r => r.BomId == "FLG2-PARTIAL-350").AvailableOnHand);
     }
 }
