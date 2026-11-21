@@ -1042,3 +1042,12 @@ th.sortable-header {
         max-width: 145px;
     }
 }
+
+
+/* Fluid header height so wrapped/collapsible nav never clips on smaller screens */
+.hs-nav-header {
+    height: auto !important;
+    min-height: 52px;
+    padding: 6px 0;
+    flex-direction: column;
+}

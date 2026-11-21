@@ -26,9 +26,12 @@
 <body class="hubspot-body">
     <!-- HubSpot Global Top Navigation -->
     <header class="hs-nav-header">
-        <div class="container-fluid px-3 d-flex align-items-center justify-content-between">
-            <!-- Left: Logo, Global Client/Job Scope Selector, & Main Navigation -->
+        <div class="container-fluid px-3 d-flex align-items-center justify-content-between flex-wrap gap-2">
+            <!-- Left: Mobile Menu Button, Logo, Global Client/Job Scope Selector, & Main Navigation -->
             <div class="d-flex align-items-center gap-2 flex-wrap">
+                <button class="hs-icon-btn d-md-none border border-secondary-subtle" type="button" data-bs-toggle="collapse" data-bs-target="#hsMobileNavCollapse" aria-controls="hsMobileNavCollapse" aria-expanded="false" aria-label="Toggle navigation menu" title="Menu">
+                    <i class="bi bi-list fs-5"></i>
+                </button>
                 <a class="hs-brand d-flex align-items-center gap-2 text-decoration-none" asp-page="/Index">
                     <span class="hs-brand-icon">
                         <i class="bi bi-box-seam-fill"></i>
@@ -39,14 +42,14 @@
                 <form method="post" action="/scope/switch" id="globalScopeForm" class="d-flex align-items-center gap-1 ms-1">
                     @Html.AntiForgeryToken()
                     <input type="hidden" name="returnUrl" value="@currentReturnUrl" />
-                    <select name="client" id="globalClientSelect" class="form-select form-select-sm hs-scope-select" style="width: auto; min-width: 112px;" title="Filter by Client" aria-label="Select Client" onchange="document.getElementById('globalJobSelect').value='all'; this.form.submit();">
+                    <select name="client" id="globalClientSelect" class="form-select form-select-sm hs-scope-select" style="width: auto; min-width: 102px;" title="Filter by Client" aria-label="Select Client" onchange="document.getElementById('globalJobSelect').value='all'; this.form.submit();">
                         <option value="all" selected="@(string.IsNullOrEmpty(PersonaService.ActiveClient))">All Clients</option>
                         @foreach (var c in PersonaService.AvailableClients)
                         {
                             <option value="@c" selected="@(string.Equals(PersonaService.ActiveClient, c, StringComparison.OrdinalIgnoreCase))">@c</option>
                         }
                     </select>
-                    <select name="job" id="globalJobSelect" class="form-select form-select-sm hs-scope-select" style="width: auto; min-width: 116px;" title="Filter by Job" aria-label="Select Job" onchange="this.form.submit();">
+                    <select name="job" id="globalJobSelect" class="form-select form-select-sm hs-scope-select" style="width: auto; min-width: 106px;" title="Filter by Job" aria-label="Select Job" onchange="this.form.submit();">
                         <option value="all" selected="@(string.IsNullOrEmpty(PersonaService.ActiveJob))">@(string.IsNullOrEmpty(PersonaService.ActiveClient) ? "All Jobs" : $"All {PersonaService.ActiveClient} Jobs")</option>
                         @foreach (var j in PersonaService.AvailableJobsForActiveClient)
                         {
@@ -54,15 +57,15 @@
                         }
                     </select>
                 </form>
-                <nav class="hs-nav-links d-none d-xl-flex align-items-center ms-2">
+                <nav class="hs-nav-links d-none d-md-flex flex-wrap align-items-center ms-1">
                     <a asp-page="/Index" class="hs-nav-item @(ViewContext.RouteData.Values["page"]?.ToString() == "/Index" ? "active" : "")">
                         <i class="bi bi-diagram-3 me-1"></i> Pipeline Home
                     </a>
                     <a asp-page="/OrderingLog" class="hs-nav-item @(ViewContext.RouteData.Values["page"]?.ToString() == "/OrderingLog" ? "active" : "")">
-                        <i class="bi bi-clock-history me-1"></i> Ordering Log (Expected)
+                        <i class="bi bi-clock-history me-1"></i> Ordering Log
                     </a>
                     <a asp-page="/ReceivingLog" class="hs-nav-item @(ViewContext.RouteData.Values["page"]?.ToString() == "/ReceivingLog" ? "active" : "")">
-                        <i class="bi bi-geo-alt me-1"></i> Receiving Log (Yard)
+                        <i class="bi bi-geo-alt me-1"></i> Receiving Log
                     </a>
                     <a asp-page="/ErrorLog" class="hs-nav-item @(ViewContext.RouteData.Values["page"]?.ToString() == "/ErrorLog" ? "active" : "")">
                         <i class="bi bi-exclamation-triangle me-1"></i> Error Log
@@ -159,6 +162,17 @@
                 </div>
             </div>
         </div>
+        <!-- Collapsible Mobile Navigation (<768px) -->
+        <nav id="hsMobileNavCollapse" class="collapse d-md-none w-100 border-top border-secondary-subtle px-3 py-2">
+            <div class="d-flex flex-wrap gap-1">
+                <a asp-page="/Index" class="hs-nav-item @(ViewContext.RouteData.Values["page"]?.ToString() == "/Index" ? "active" : "")"><i class="bi bi-diagram-3 me-1"></i> Pipeline Home</a>
+                <a asp-page="/OrderingLog" class="hs-nav-item @(ViewContext.RouteData.Values["page"]?.ToString() == "/OrderingLog" ? "active" : "")"><i class="bi bi-clock-history me-1"></i> Ordering Log</a>
+                <a asp-page="/ReceivingLog" class="hs-nav-item @(ViewContext.RouteData.Values["page"]?.ToString() == "/ReceivingLog" ? "active" : "")"><i class="bi bi-geo-alt me-1"></i> Receiving Log</a>
+                <a asp-page="/ErrorLog" class="hs-nav-item @(ViewContext.RouteData.Values["page"]?.ToString() == "/ErrorLog" ? "active" : "")"><i class="bi bi-exclamation-triangle me-1"></i> Error Log</a>
+                <a asp-page="/InventoryLog" class="hs-nav-item @(ViewContext.RouteData.Values["page"]?.ToString() == "/InventoryLog" ? "active" : "")"><i class="bi bi-boxes me-1"></i> Inventory Log</a>
+                <a asp-page="/Shipping" class="hs-nav-item @(ViewContext.RouteData.Values["page"]?.ToString() == "/Shipping" ? "active" : "")"><i class="bi bi-truck me-1"></i> Shipping (BOL)</a>
+            </div>
+        </nav>
     </header>
 
     <!-- Main Container -->
