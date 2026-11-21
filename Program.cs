@@ -116,6 +116,185 @@ app.MapPost("/scope/switch", (
     return Results.LocalRedirect(target);
 });
 
+// Redesign_v2: Global Ctrl+K Command Palette Search API (scoped to active Persona + Client/Job)
+app.MapGet("/api/search", async (
+    string? q,
+    AppDbContext db,
+    MaterialsAlstar.Services.IUserPersonaService persona) =>
+{
+    var term = (q ?? string.Empty).Trim();
+    if (term.Length < 2)
+    {
+        return Results.Ok(new { query = term, results = Array.Empty<object>() });
+    }
+
+    var results = new List<object>();
+
+    var orders = (await db.ExpectedOrders.AsNoTracking().ToListAsync())
+        .Where(o => persona.CanAccessYard(o.DestinationYard)
+            && persona.MatchesClientJobScope(o.ClientName, o.JobNumber)
+            && (Matches(o.JpKey, term) || Matches(o.PoNumber, term) || Matches(o.VendorName, term) || Matches(o.PackingSlipNumber, term) || Matches(o.JobNumber, term)))
+        .Take(5);
+    foreach (var o in orders)
+    {
+        results.Add(new
+        {
+            category = "Ordering Log",
+            icon = "bi-clock-history",
+            title = $"{o.JpKey} • {o.VendorName}",
+            subtitle = $"PO {o.PoNumber} • {o.DestinationYard} • {o.YardStatus}",
+            url = $"/OrderingLog?SearchTerm={Uri.EscapeDataString(o.JpKey)}",
+            badge = o.YardStatus,
+            heat = (string?)null
+        });
+    }
+
+    var receipts = (await db.ReceivingLogs.AsNoTracking().ToListAsync())
+        .Where(r => persona.CanAccessYard(r.YardName)
+            && persona.MatchesClientJobScope(r.ClientName, r.JobNumber)
+            && (Matches(r.JpKey, term) || Matches(r.PoNumber, term) || Matches(r.VendorName, term) || Matches(r.PackingSlipNumber, term) || Matches(r.BolNumber, term)))
+        .Take(5);
+    foreach (var r in receipts)
+    {
+        results.Add(new
+        {
+            category = "Receiving Log",
+            icon = "bi-geo-alt",
+            title = $"{r.JpKey} • {r.VendorName}",
+            subtitle = $"PS {r.PackingSlipNumber} • {r.YardName} • {r.StagingLocation}",
+            url = $"/ReceivingLog?SearchTerm={Uri.EscapeDataString(r.JpKey)}",
+            badge = r.Status,
+            heat = (string?)null
+        });
+    }
+
+    var errors = (await db.InspectionErrors.AsNoTracking().ToListAsync())
+        .Where(e => persona.CanAccessError(e.YardName, e.OriginYard)
+            && persona.MatchesClientJobScope(null, e.JobNumber)
+            && (Matches(e.JpKey, term) || Matches(e.VendorName, term) || Matches(e.BomId, term) || Matches(e.HeatNumber, term) || Matches(e.ErrorDescription, term)))
+        .Take(5);
+    foreach (var e in errors)
+    {
+        results.Add(new
+        {
+            category = "Error Log",
+            icon = "bi-exclamation-triangle",
+            title = $"{e.JpKey} • {e.ErrorType}",
+            subtitle = $"{e.BomId} • Heat {e.HeatNumber} • {e.YardName}",
+            url = $"/ErrorLog?SearchTerm={Uri.EscapeDataString(e.JpKey)}",
+            badge = e.Status,
+            heat = string.IsNullOrWhiteSpace(e.HeatNumber) ? null : e.HeatNumber
+        });
+    }
+
+    var materials = (await db.Materials.AsNoTracking().ToListAsync())
+        .Where(m => persona.CanAccessYard(m.YardName)
+            && persona.MatchesClientJobScope(null, m.JobNumber)
+            && (Matches(m.BomId, term) || Matches(m.Description, term) || Matches(m.HeatNumber, term) || Matches(m.BinLocation, term) || Matches(m.PoNumber, term) || Matches(m.ControlNumber, term)))
+        .Take(6);
+    foreach (var m in materials)
+    {
+        results.Add(new
+        {
+            category = "Inventory Log",
+            icon = "bi-boxes",
+            title = $"{m.BomId} • {m.Description}",
+            subtitle = $"Bin {m.BinLocation} • Heat {m.HeatNumber} • {m.YardName} ({m.QuantityReceived:0.##} {m.Unit})",
+            url = $"/InventoryLog?SearchTerm={Uri.EscapeDataString(m.BomId)}",
+            badge = m.Status,
+            heat = string.IsNullOrWhiteSpace(m.HeatNumber) ? null : m.HeatNumber
+        });
+    }
+
+    var bols = (await db.BillsOfLading.AsNoTracking().ToListAsync())
+        .Where(b => (persona.CanAccessYard(b.OriginYard) || (!string.IsNullOrEmpty(b.DestinationYard) && persona.CanAccessYard(b.DestinationYard)))
+            && persona.MatchesClientJobScope(null, b.JobNumber)
+            && (Matches(b.BolNumber, term) || Matches(b.ShipTo, term) || Matches(b.JobNumber, term) || Matches(b.Priorities, term) || Matches(b.CarrierName, term)))
+        .Take(5);
+    foreach (var b in bols)
+    {
+        results.Add(new
+        {
+            category = "Shipping (BOL)",
+            icon = "bi-truck",
+            title = $"{b.BolNumber} → {b.ShipTo}",
+            subtitle = $"Job {b.JobNumber} • {b.OriginYard} • {b.Status}",
+            url = $"/Shipping?SearchTerm={Uri.EscapeDataString(b.BolNumber)}",
+            badge = b.Status,
+            heat = (string?)null
+        });
+    }
+
+    return Results.Ok(new { query = term, results });
+
+    static bool Matches(string? value, string needle)
+        => !string.IsNullOrEmpty(value) && value.Contains(needle, StringComparison.OrdinalIgnoreCase);
+});
+
+// Redesign_v2: Heat # / BOM ID Chain-of-Custody Traceability API
+app.MapGet("/api/traceability", async (
+    string? heat,
+    string? bomId,
+    AppDbContext db,
+    MaterialsAlstar.Services.IUserPersonaService persona) =>
+{
+    var heatTerm = (heat ?? string.Empty).Trim();
+    var bomTerm = (bomId ?? string.Empty).Trim();
+    if (string.IsNullOrEmpty(heatTerm) && string.IsNullOrEmpty(bomTerm))
+    {
+        return Results.BadRequest(new { error = "Provide heat or bomId." });
+    }
+
+    var matchedMaterials = (await db.Materials.AsNoTracking().ToListAsync())
+        .Where(m => persona.CanAccessYard(m.YardName)
+            && persona.MatchesClientJobScope(null, m.JobNumber)
+            && ((!string.IsNullOrEmpty(heatTerm) && string.Equals(m.HeatNumber, heatTerm, StringComparison.OrdinalIgnoreCase))
+                || (!string.IsNullOrEmpty(bomTerm) && string.Equals(m.BomId, bomTerm, StringComparison.OrdinalIgnoreCase))))
+        .ToList();
+
+    var jpKeys = matchedMaterials
+        .Select(m => $"{m.JobNumber}{m.PoNumber}")
+        .Where(k => !string.IsNullOrWhiteSpace(k))
+        .Distinct(StringComparer.OrdinalIgnoreCase)
+        .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+    var matchedErrors = (await db.InspectionErrors.AsNoTracking().ToListAsync())
+        .Where(e => persona.CanAccessError(e.YardName, e.OriginYard)
+            && ((!string.IsNullOrEmpty(heatTerm) && string.Equals(e.HeatNumber, heatTerm, StringComparison.OrdinalIgnoreCase))
+                || (!string.IsNullOrEmpty(bomTerm) && string.Equals(e.BomId, bomTerm, StringComparison.OrdinalIgnoreCase))))
+        .Select(e => new { e.Id, e.JpKey, e.ErrorType, e.Status, e.BallInCourt, e.YardName, e.OriginYard, e.ErrorDescription })
+        .ToList();
+
+    var matchedReceipts = (await db.ReceivingLogs.AsNoTracking().ToListAsync())
+        .Where(r => persona.CanAccessYard(r.YardName) && jpKeys.Contains(r.JpKey))
+        .Select(r => new { r.Id, r.JpKey, Vendor = r.VendorName, r.PackingSlipNumber, r.YardName, r.Status, r.MaterialsMtrCheck, r.QcMtrCheck, r.MrrNumber })
+        .Take(6)
+        .ToList();
+
+    var matchedBols = (await db.BillsOfLading.Include(b => b.LineItems).AsNoTracking().ToListAsync())
+        .Where(b => b.LineItems.Any(li =>
+            (!string.IsNullOrEmpty(heatTerm) && string.Equals(li.HeatNumber, heatTerm, StringComparison.OrdinalIgnoreCase))
+            || (!string.IsNullOrEmpty(bomTerm) && string.Equals(li.BomId, bomTerm, StringComparison.OrdinalIgnoreCase))))
+        .Select(b => new { b.Id, b.BolNumber, b.OriginYard, b.ShipTo, b.Status, b.DriverName, SignedAt = b.DriverSignedAt })
+        .Take(6)
+        .ToList();
+
+    return Results.Ok(new
+    {
+        heat = heatTerm,
+        bomId = bomTerm,
+        materials = matchedMaterials.Select(m => new
+        {
+            m.Id, m.JobNumber, m.PoNumber, m.BomId, m.Description, m.HeatNumber,
+            m.YardName, m.BinLocation, AvailableOnHand = m.QuantityReceived, m.Unit,
+            m.Status, m.TransactionType, KittingCategory = m.KittingType, m.ControlNumber, ProjectPriority = m.Priority
+        }),
+        receipts = matchedReceipts,
+        errors = matchedErrors,
+        bols = matchedBols
+    });
+});
+
 app.MapStaticAssets();
 app.MapRazorPages()
    .WithStaticAssets();
