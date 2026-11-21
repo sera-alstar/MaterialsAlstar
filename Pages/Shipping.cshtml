@@ -4,6 +4,8 @@
     ViewData["Title"] = "Shipping - Bills of Lading";
 }
 
+<link rel="stylesheet" href="~/css/shipping-log.css" asp-append-version="true" />
+
 <!-- Notification Banners -->
 @if (TempData["SuccessMessage"] != null)
 {
@@ -44,7 +46,7 @@
     <div class="hs-title-row">
         <div class="d-flex align-items-center gap-3 flex-wrap">
             <h1 class="hs-page-title mb-0">
-                <i class="bi bi-truck text-primary me-2"></i>Shipping &mdash; Bills of Lading
+                <i class="bi bi-truck text-primary me-2"></i>Shipping &mdash; Outgoing Shipments &amp; BOLs
                 <span class="hs-count-badge" id="bolCountBadge">@Model.BillsOfLading.Count BOLs</span>
             </h1>
             <span class="badge bg-primary-subtle text-primary border border-primary-subtle px-2 py-1 small font-monospace">
@@ -63,16 +65,52 @@
     </div>
 </div>
 
+<!-- Status Filter Pills Navigation -->
+<div class="px-3 pt-3">
+    <div class="d-flex align-items-center justify-content-between flex-wrap gap-2 pb-2 border-bottom">
+        <ul class="nav nav-pills nav-pills-bol gap-2">
+            <li class="nav-item">
+                <a asp-page="/Shipping" asp-route-StatusFilter="all" asp-route-TypeFilter="@Model.TypeFilter" asp-route-JobFilter="@Model.JobFilter" asp-route-SearchTerm="@Model.SearchTerm"
+                   class="nav-link @(Model.StatusFilter == "all" ? "active" : "")">
+                    All Shipments <span class="badge rounded-pill bg-light text-dark ms-1">@Model.TotalBolsCount</span>
+                </a>
+            </li>
+            <li class="nav-item">
+                <a asp-page="/Shipping" asp-route-StatusFilter="Draft" asp-route-TypeFilter="@Model.TypeFilter" asp-route-JobFilter="@Model.JobFilter" asp-route-SearchTerm="@Model.SearchTerm"
+                   class="nav-link @(Model.StatusFilter == "Draft" ? "active" : "")">
+                    <i class="bi bi-pencil me-1"></i>Draft <span class="badge rounded-pill bg-warning-subtle text-dark ms-1">@Model.DraftCount</span>
+                </a>
+            </li>
+            <li class="nav-item">
+                <a asp-page="/Shipping" asp-route-StatusFilter="Ready for Driver" asp-route-TypeFilter="@Model.TypeFilter" asp-route-JobFilter="@Model.JobFilter" asp-route-SearchTerm="@Model.SearchTerm"
+                   class="nav-link @(Model.StatusFilter == "Ready for Driver" ? "active" : "")">
+                    <i class="bi bi-clock-history me-1"></i>Ready for Driver <span class="badge rounded-pill bg-primary-subtle text-primary ms-1">@Model.ReadyForDriverCount</span>
+                </a>
+            </li>
+            <li class="nav-item">
+                <a asp-page="/Shipping" asp-route-StatusFilter="Signed & Dispatched" asp-route-TypeFilter="@Model.TypeFilter" asp-route-JobFilter="@Model.JobFilter" asp-route-SearchTerm="@Model.SearchTerm"
+                   class="nav-link @(Model.StatusFilter == "Signed & Dispatched" ? "active" : "")">
+                    <i class="bi bi-check-circle me-1"></i>Signed &amp; Dispatched <span class="badge rounded-pill bg-success-subtle text-success ms-1">@Model.DispatchedCount</span>
+                </a>
+            </li>
+        </ul>
+
+        <div class="text-muted small">
+            <span>Inventory Deduction: <strong class="text-dark">Automatic upon Dispatch</strong></span>
+        </div>
+    </div>
+</div>
+
 <!-- KPI Summary Cards -->
 <div class="px-3 pt-3">
     <div class="row g-3">
         <!-- Total Bills of Lading -->
         <div class="col-12 col-sm-6 col-lg-3">
-            <a asp-page="/Shipping" asp-route-TypeFilter="all" class="text-decoration-none d-block h-100">
-                <div class="card border-0 shadow-sm rounded-3 p-3 bg-white h-100 border-start border-4 border-primary">
+            <a asp-page="/Shipping" asp-route-StatusFilter="all" class="text-decoration-none d-block h-100">
+                <div class="card border-0 shadow-sm rounded-3 p-3 bg-white h-100 border-start border-4 border-dark">
                     <div class="d-flex align-items-center justify-content-between mb-1">
                         <span class="text-muted small fw-semibold text-uppercase">Total Bills of Lading</span>
-                        <i class="bi bi-file-earmark-text-fill text-primary fs-5"></i>
+                        <i class="bi bi-file-earmark-text-fill text-dark fs-5"></i>
                     </div>
                     <div class="d-flex align-items-baseline gap-2">
                         <span class="fs-2 fw-bold text-dark">@Model.TotalBolsCount</span>
@@ -85,39 +123,39 @@
             </a>
         </div>
 
-        <!-- Shiploose BOLs -->
+        <!-- Ready for Driver -->
         <div class="col-12 col-sm-6 col-lg-3">
-            <a asp-page="/Shipping" asp-route-TypeFilter="Shiploose" class="text-decoration-none d-block h-100">
-                <div class="card border-0 shadow-sm rounded-3 p-3 bg-white h-100 border-start border-4 border-info">
+            <a asp-page="/Shipping" asp-route-StatusFilter="Ready for Driver" class="text-decoration-none d-block h-100">
+                <div class="card border-0 shadow-sm rounded-3 p-3 bg-white h-100 border-start border-4 border-primary">
                     <div class="d-flex align-items-center justify-content-between mb-1">
-                        <span class="text-muted small fw-semibold text-uppercase">Shiploose BOLs</span>
-                        <i class="bi bi-box-seam-fill text-info fs-5"></i>
+                        <span class="text-muted small fw-semibold text-uppercase">Ready for Driver</span>
+                        <i class="bi bi-truck text-primary fs-5"></i>
                     </div>
                     <div class="d-flex align-items-baseline gap-2">
-                        <span class="fs-2 fw-bold text-info">@Model.ShiplooseCount</span>
-                        <span class="text-muted small">shipments</span>
+                        <span class="fs-2 fw-bold text-primary">@Model.ReadyForDriverCount</span>
+                        <span class="text-muted small">staged for pickup</span>
                     </div>
                     <div class="text-muted small mt-1">
-                        Loose kitted materials &amp; hardware
+                        Pending driver signature
                     </div>
                 </div>
             </a>
         </div>
 
-        <!-- Assembly BOLs -->
+        <!-- Signed & Dispatched -->
         <div class="col-12 col-sm-6 col-lg-3">
-            <a asp-page="/Shipping" asp-route-TypeFilter="Assembly" class="text-decoration-none d-block h-100">
+            <a asp-page="/Shipping" asp-route-StatusFilter="Signed & Dispatched" class="text-decoration-none d-block h-100">
                 <div class="card border-0 shadow-sm rounded-3 p-3 bg-white h-100 border-start border-4 border-success">
                     <div class="d-flex align-items-center justify-content-between mb-1">
-                        <span class="text-muted small fw-semibold text-uppercase">Assembly BOLs</span>
-                        <i class="bi bi-diagram-3-fill text-success fs-5"></i>
+                        <span class="text-muted small fw-semibold text-uppercase">Signed &amp; Dispatched</span>
+                        <i class="bi bi-check-all text-success fs-5"></i>
                     </div>
                     <div class="d-flex align-items-baseline gap-2">
-                        <span class="fs-2 fw-bold text-success">@Model.AssemblyCount</span>
-                        <span class="text-muted small">shipments</span>
+                        <span class="fs-2 fw-bold text-success">@Model.DispatchedCount</span>
+                        <span class="text-muted small">dispatched</span>
                     </div>
                     <div class="text-muted small mt-1">
-                        Fabricated spools &amp; module assemblies
+                        Inventory deducted from shop
                     </div>
                 </div>
             </a>
@@ -135,7 +173,7 @@
                     <span class="text-muted small">pallets, <strong>@Model.TotalCratesCount</strong> crates</span>
                 </div>
                 <div class="text-muted small mt-1">
-                    Combined kitted shipping units
+                    @Model.ShiplooseCount Shiploose, @Model.AssemblyCount Assembly
                 </div>
             </div>
         </div>
@@ -145,6 +183,8 @@
 <!-- Toolbar: Filter and Search -->
 <div class="hs-toolbar mt-3">
     <form method="get" class="d-flex flex-wrap align-items-center justify-content-between gap-3 w-100" id="bolFilterForm">
+        <input type="hidden" name="StatusFilter" value="@Model.StatusFilter" />
+
         <!-- Left: Search Box -->
         <div class="d-flex align-items-center gap-2 flex-grow-1" style="max-width: 440px;">
             <div class="position-relative flex-grow-1">
@@ -153,7 +193,7 @@
                        name="SearchTerm"
                        id="bolSearchInput"
                        class="form-control form-control-sm ps-5 pe-4 rounded-pill"
-                       placeholder="Search BOL #, Job #, Batch ID, Priorities, Kitter, Notes..."
+                       placeholder="Search BOL #, Job #, Priorities, Kitter, Carrier..."
                        value="@Model.SearchTerm" />
                 @if (!string.IsNullOrEmpty(Model.SearchTerm))
                 {
@@ -189,7 +229,7 @@
                 </select>
             </div>
 
-            @if (!string.IsNullOrEmpty(Model.SearchTerm) || Model.TypeFilter != "all" || Model.JobFilter != "all")
+            @if (!string.IsNullOrEmpty(Model.SearchTerm) || Model.TypeFilter != "all" || Model.JobFilter != "all" || Model.StatusFilter != "all")
             {
                 <a asp-page="/Shipping" class="btn btn-sm btn-link text-decoration-none text-muted ps-1">
                     <i class="bi bi-arrow-counterclockwise"></i> Reset
@@ -207,7 +247,7 @@
             <i class="bi bi-truck text-secondary display-4 mb-3 d-block"></i>
             <h5 class="fw-bold text-dark">No Bills of Lading found</h5>
             <p class="mb-3">
-                @if (!string.IsNullOrEmpty(Model.SearchTerm) || Model.TypeFilter != "all" || Model.JobFilter != "all")
+                @if (!string.IsNullOrEmpty(Model.SearchTerm) || Model.TypeFilter != "all" || Model.JobFilter != "all" || Model.StatusFilter != "all")
                 {
                     <span>No BOL records match your current search or filter criteria.</span>
                 }
@@ -227,19 +267,20 @@
             <table class="table hs-table table-hover align-middle mb-0" id="bolTable">
                 <thead class="table-light">
                     <tr>
+                        <th style="min-width: 130px;">Status</th>
                         <th style="min-width: 140px;">BOL Number</th>
-                        <th style="min-width: 115px;">Job #</th>
-                        <th style="min-width: 160px;">Ship From</th>
-                        <th style="min-width: 140px;">Ship To</th>
-                        <th style="min-width: 90px; text-align: center;">Batch ID</th>
-                        <th style="min-width: 150px;">Priorities</th>
-                        <th style="min-width: 115px; text-align: center;">Type</th>
-                        <th style="min-width: 120px;">Kitter</th>
-                        <th style="min-width: 95px; text-align: center;">Pallets</th>
-                        <th style="min-width: 95px; text-align: center;">Crates</th>
-                        <th style="min-width: 130px;">Date Created</th>
-                        <th style="min-width: 180px;">Notes</th>
-                        <th style="min-width: 115px; text-align: center;">Actions</th>
+                        <th style="min-width: 110px;">Job #</th>
+                        <th style="min-width: 140px;">Destination</th>
+                        <th style="min-width: 80px; text-align: center;">Batch</th>
+                        <th style="min-width: 140px;">Priorities</th>
+                        <th style="min-width: 110px; text-align: center;">Type</th>
+                        <th style="min-width: 110px;">Kitter</th>
+                        <th style="min-width: 85px; text-align: center;">Pallets</th>
+                        <th style="min-width: 85px; text-align: center;">Crates</th>
+                        <th style="min-width: 90px; text-align: center;">Items</th>
+                        <th style="min-width: 120px;">Carrier / Driver</th>
+                        <th style="min-width: 120px;">Date Created</th>
+                        <th style="min-width: 160px; text-align: center;">Actions</th>
                     </tr>
                 </thead>
                 <tbody>
@@ -251,18 +292,48 @@
                             .Where(p => !string.IsNullOrEmpty(p))
                             .ToList();
 
+                        bool isDispatched = string.Equals(bol.Status, "Signed & Dispatched", StringComparison.OrdinalIgnoreCase);
+                        bool isDraft = string.Equals(bol.Status, "Draft", StringComparison.OrdinalIgnoreCase);
+
                         <tr>
-                            <!-- 1. BOL Number -->
+                            <!-- 1. Status -->
+                            <td>
+                                @if (isDispatched)
+                                {
+                                    <span class="badge status-badge-dispatched px-2 py-1 fw-semibold d-inline-flex align-items-center gap-1">
+                                        <i class="bi bi-check-circle-fill"></i> Dispatched
+                                    </span>
+                                    @if (!string.IsNullOrEmpty(bol.DriverSignatureDataUrl))
+                                    {
+                                        <div class="mt-1" style="font-size: 10px; color: #15803d;">
+                                            <i class="bi bi-pen me-1"></i>Signed @(bol.DriverSignedAt?.ToString("MMM d h:mm tt") ?? "")
+                                        </div>
+                                    }
+                                }
+                                else if (isDraft)
+                                {
+                                    <span class="badge status-badge-draft px-2 py-1 fw-semibold">
+                                        <i class="bi bi-pencil me-1"></i>Draft
+                                    </span>
+                                }
+                                else
+                                {
+                                    <span class="badge status-badge-ready px-2 py-1 fw-semibold">
+                                        <i class="bi bi-clock-history me-1"></i>Ready for Driver
+                                    </span>
+                                }
+                            </td>
+
+                            <!-- 2. BOL Number -->
                             <td>
                                 <span class="badge bg-dark font-monospace fw-bold fs-6 px-2 py-1">@bol.BolNumber</span>
                             </td>
 
-                            <!-- 2. Job # (Linked to other jobs in the application) -->
+                            <!-- 3. Job # -->
                             <td>
                                 <div class="dropdown">
                                     <button class="btn btn-sm btn-outline-primary font-monospace fw-bold py-0 px-2 dropdown-toggle"
-                                            type="button" data-bs-toggle="dropdown" aria-expanded="false"
-                                            title="View Job @bol.JobNumber across MaterialsAlstar">
+                                            type="button" data-bs-toggle="dropdown" aria-expanded="false">
                                         <i class="bi bi-link-45deg"></i>@bol.JobNumber
                                     </button>
                                     <ul class="dropdown-menu shadow-sm small">
@@ -282,22 +353,11 @@
                                                 <i class="bi bi-clock-history me-2 text-info"></i>View in Ordering Log
                                             </a>
                                         </li>
-                                        <li><hr class="dropdown-divider" /></li>
-                                        <li>
-                                            <a class="dropdown-item" asp-page="/Shipping" asp-route-JobFilter="@bol.JobNumber">
-                                                <i class="bi bi-funnel me-2 text-muted"></i>Filter BOLs by Job @bol.JobNumber
-                                            </a>
-                                        </li>
                                     </ul>
                                 </div>
                             </td>
 
-                            <!-- 3. Ship From -->
-                            <td>
-                                <div class="small text-dark" style="white-space: pre-line; line-height: 1.25;">@bol.ShipFrom</div>
-                            </td>
-
-                            <!-- 4. Ship To -->
+                            <!-- 4. Ship To / Destination -->
                             <td>
                                 <div class="small fw-semibold text-dark" style="white-space: pre-line; line-height: 1.25;">@bol.ShipTo</div>
                             </td>
@@ -307,21 +367,20 @@
                                 <span class="badge bg-light text-dark border font-monospace px-2 py-1">#@bol.BatchId</span>
                             </td>
 
-                            <!-- 6. Priorities (List of integers and ranges of integers) -->
+                            <!-- 6. Priorities -->
                             <td>
                                 <div class="d-flex flex-wrap gap-1">
                                     @foreach (var token in priorityTokens)
                                     {
                                         bool isRange = token.Contains('-');
-                                        <span class="badge @(isRange ? "bg-primary-subtle text-primary border border-primary-subtle" : "bg-secondary-subtle text-dark border") font-monospace"
-                                              title="@(isRange ? $"Priority Range {token}" : $"Priority {token}")">
+                                        <span class="badge @(isRange ? "bg-primary-subtle text-primary border border-primary-subtle" : "bg-secondary-subtle text-dark border") font-monospace">
                                             P:@token
                                         </span>
                                     }
                                 </div>
                             </td>
 
-                            <!-- 7. Type (Shiploose or Assembly) -->
+                            <!-- 7. Type -->
                             <td style="text-align: center;">
                                 @if (string.Equals(bol.Type, "Assembly", StringComparison.OrdinalIgnoreCase))
                                 {
@@ -354,29 +413,48 @@
                                 <span class="fw-bold font-monospace @(bol.CrateCount > 0 ? "text-dark" : "text-muted")">@bol.CrateCount</span>
                             </td>
 
-                            <!-- 11. Date Created -->
+                            <!-- 11. Items Count -->
+                            <td style="text-align: center;">
+                                <button type="button" class="btn btn-sm btn-light border py-0 px-2 font-monospace"
+                                        onclick="openManifestItemsModal(@bol.Id, '@bol.BolNumber', '@bol.Type')"
+                                        title="View or add line items for @bol.BolNumber">
+                                    @(bol.LineItems?.Count ?? 0) items
+                                </button>
+                            </td>
+
+                            <!-- 12. Carrier / Driver -->
+                            <td>
+                                @if (!string.IsNullOrEmpty(bol.CarrierName) || !string.IsNullOrEmpty(bol.DriverName))
+                                {
+                                    <div class="small fw-semibold text-dark">@(bol.CarrierName ?? "Alstar Transport")</div>
+                                    <div class="text-muted" style="font-size: 11px;">@(bol.DriverName ?? "Driver") @(!string.IsNullOrEmpty(bol.TruckNumber) ? $"({bol.TruckNumber})" : "")</div>
+                                }
+                                else
+                                {
+                                    <span class="text-muted small fst-italic">Pending Driver</span>
+                                }
+                            </td>
+
+                            <!-- 13. Date Created -->
                             <td>
                                 <div class="small text-dark fw-medium">@bol.DateCreated.ToString("MMM d, yyyy")</div>
                                 <div class="text-muted" style="font-size: 11px;">@bol.DateCreated.ToString("h:mm tt")</div>
                             </td>
 
-                            <!-- 12. Notes -->
-                            <td>
-                                @if (!string.IsNullOrWhiteSpace(bol.Notes))
-                                {
-                                    <div class="small text-dark text-break" style="max-width: 240px;">@bol.Notes</div>
-                                }
-                                else
-                                {
-                                    <span class="text-muted fst-italic small">--</span>
-                                }
-                            </td>
-
-                            <!-- 13. Actions: Edit & Print PDF Buttons -->
+                            <!-- 14. Actions -->
                             <td style="text-align: center;">
-                                <div class="d-flex align-items-center justify-content-center gap-1">
+                                <div class="d-flex align-items-center justify-content-center gap-1 flex-wrap">
+                                    <!-- Sign & Dispatch button -->
                                     <button type="button"
-                                            class="btn btn-sm btn-outline-primary fw-semibold text-nowrap"
+                                            class="btn btn-sm @(isDispatched ? "btn-outline-success" : "btn-primary") fw-semibold text-nowrap"
+                                            onclick="openSignatureModal(@bol.Id, '@bol.BolNumber', '@(bol.CarrierName ?? "")', '@(bol.DriverName ?? "")', '@(bol.TruckNumber ?? "")', '@(bol.ShipperSignedBy ?? bol.Kitter ?? "")', '@(bol.DriverSignatureDataUrl ?? "")')"
+                                            title="@(isDispatched ? "View Driver Signature" : "Capture Driver Signature & Dispatch")">
+                                        <i class="bi @(isDispatched ? "bi-pen-fill" : "bi-pen") me-1"></i>@(isDispatched ? "Signature" : "Sign & Dispatch")
+                                    </button>
+
+                                    <!-- Edit button -->
+                                    <button type="button"
+                                            class="btn btn-sm btn-outline-secondary fw-semibold text-nowrap"
                                             data-bol-id="@bol.Id"
                                             data-bol-number="@bol.BolNumber"
                                             data-job-number="@bol.JobNumber"
@@ -388,14 +466,18 @@
                                             data-kitter="@bol.Kitter"
                                             data-pallet-count="@bol.PalletCount"
                                             data-crate-count="@bol.CrateCount"
+                                            data-status="@bol.Status"
                                             data-date-created="@bol.DateCreated.ToString("MMM d, yyyy h:mm tt")"
                                             data-notes="@(bol.Notes ?? "")"
                                             onclick="openEditBolModal(this)"
                                             title="Edit Bill of Lading @bol.BolNumber">
-                                        <i class="bi bi-pencil-square me-1"></i>Edit
+                                        <i class="bi bi-pencil-square"></i>
                                     </button>
+
+                                    <!-- Print PDF button -->
                                     <button type="button"
                                             class="btn btn-sm btn-outline-dark fw-semibold text-nowrap"
+                                            data-bol-id="@bol.Id"
                                             data-bol-number="@bol.BolNumber"
                                             data-job-number="@bol.JobNumber"
                                             data-ship-from="@bol.ShipFrom"
@@ -406,11 +488,18 @@
                                             data-kitter="@bol.Kitter"
                                             data-pallet-count="@bol.PalletCount"
                                             data-crate-count="@bol.CrateCount"
+                                            data-carrier="@(bol.CarrierName ?? "")"
+                                            data-driver="@(bol.DriverName ?? "")"
+                                            data-truck="@(bol.TruckNumber ?? "")"
+                                            data-shipper-sig="@(bol.ShipperSignedBy ?? bol.Kitter ?? "")"
+                                            data-driver-sig="@(bol.DriverSignatureDataUrl ?? "")"
+                                            data-driver-signed-at="@(bol.DriverSignedAt?.ToString("yyyy-MM-dd HH:mm") ?? "")"
                                             data-date-created="@bol.DateCreated.ToString("yyyy-MM-dd HH:mm")"
                                             data-notes="@(bol.Notes ?? "")"
+                                            data-items='@Html.Raw(System.Text.Json.JsonSerializer.Serialize(bol.LineItems ?? new List<MaterialsAlstar.Models.BolLineItem>()))'
                                             onclick="printBolPdf(this)"
                                             title="Print Bill of Lading @bol.BolNumber as PDF">
-                                        <i class="bi bi-file-earmark-pdf-fill text-danger me-1"></i>Print PDF
+                                        <i class="bi bi-file-earmark-pdf-fill text-danger"></i>
                                     </button>
                                 </div>
                             </td>
@@ -423,6 +512,187 @@
 </div>
 
 <!-- ========================================================================= -->
+<!-- MODAL: Driver Digital Signature Pad                                      -->
+<!-- ========================================================================= -->
+<div class="modal fade" id="driverSignatureModal" tabindex="-1" aria-labelledby="driverSignatureModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content shadow border-0">
+            <form method="post" asp-page-handler="SignAndDispatch" id="driverSignatureForm">
+                <input type="hidden" name="id" id="sigBolId" value="" />
+                <input type="hidden" name="bolNumber" id="sigBolNumber" value="" />
+                <input type="hidden" name="signatureDataUrl" id="sigDataUrlInput" value="" />
+
+                <div class="modal-header bg-dark text-white">
+                    <h5 class="modal-title fw-bold" id="driverSignatureModalLabel">
+                        <i class="bi bi-pen me-2 text-primary"></i>Driver Signature &mdash; <span id="sigModalBolHeader" class="font-monospace"></span>
+                    </h5>
+                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+
+                <div class="modal-body p-4">
+                    <div class="alert alert-info py-2 px-3 small d-flex align-items-center mb-3">
+                        <i class="bi bi-info-circle-fill me-2 fs-5"></i>
+                        <div>Signing advances status to <strong>Signed &amp; Dispatched</strong> and deducts shop inventory.</div>
+                    </div>
+
+                    <div class="row g-3">
+                        <div class="col-md-6">
+                            <label class="form-label fw-bold small mb-1">Carrier Name <span class="text-danger">*</span></label>
+                            <input type="text" name="carrierName" id="sigCarrierName" class="form-control form-control-sm" required placeholder="e.g. Alstar Transport / Direct" />
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label fw-bold small mb-1">Truck / Trailer # <span class="text-danger">*</span></label>
+                            <input type="text" name="truckNumber" id="sigTruckNumber" class="form-control form-control-sm" required placeholder="e.g. Unit 402 / Flatbed" />
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label fw-bold small mb-1">Driver Printed Name <span class="text-danger">*</span></label>
+                            <input type="text" name="driverName" id="sigDriverName" class="form-control form-control-sm" required placeholder="Driver full name" />
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label fw-bold small mb-1">Shipper Verified By <span class="text-danger">*</span></label>
+                            <input type="text" name="shipperSignedBy" id="sigShipperName" class="form-control form-control-sm" required placeholder="Shipper / Kitter name" />
+                        </div>
+
+                        <!-- Canvas Signature Pad -->
+                        <div class="col-12">
+                            <label class="form-label fw-bold small mb-1 d-flex justify-content-between align-items-center">
+                                <span>Driver Digital Signature (Draw with Touch / Mouse) <span class="text-danger">*</span></span>
+                                <button type="button" class="btn btn-sm btn-outline-secondary py-0 px-2 text-decoration-none" onclick="clearSignatureCanvas()">
+                                    <i class="bi bi-eraser me-1"></i>Clear
+                                </button>
+                            </label>
+
+                            <div class="signature-pad-container">
+                                <canvas id="signatureCanvas" width="450" height="160"></canvas>
+                            </div>
+                            <div class="form-text" style="font-size: 11px;">
+                                Sign in the box above. Touch and pointer events are captured as high-resolution PNG data.
+                            </div>
+                        </div>
+
+                        <div id="existingSignaturePreviewContainer" class="col-12 d-none">
+                            <label class="form-label text-muted small fw-semibold mb-1">Existing Stored Signature:</label>
+                            <div>
+                                <img id="existingSigImg" src="" alt="Driver Signature" class="signature-preview-img" />
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="modal-footer bg-light">
+                    <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+                    <button type="submit" class="btn btn-sm btn-success fw-bold px-3" onclick="return prepareSignatureSubmit()">
+                        <i class="bi bi-check2-circle me-1"></i> Sign &amp; Dispatch BOL
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- ========================================================================= -->
+<!-- MODAL: Itemized BOL Manifest Builder                                      -->
+<!-- ========================================================================= -->
+<div class="modal fade" id="manageBolItemsModal" tabindex="-1" aria-labelledby="manageBolItemsModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-xl">
+        <div class="modal-content shadow border-0">
+            <div class="modal-header bg-dark text-white">
+                <h5 class="modal-title fw-bold" id="manageBolItemsModalLabel">
+                    <i class="bi bi-list-check me-2 text-info"></i>BOL Manifest Line Items &mdash; <span id="manifestBolHeader" class="font-monospace"></span>
+                </h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+
+            <div class="modal-body p-4">
+                <!-- Search & Add Item Section -->
+                <div class="card border-0 bg-light p-3 mb-3 rounded-3">
+                    <div class="row g-2 align-items-center">
+                        <div class="col-md-4">
+                            <label class="form-label small fw-bold mb-1">Search Shop Stock / Spools:</label>
+                            <div class="input-group input-group-sm">
+                                <input type="text" id="itemSearchQuery" class="form-control" placeholder="BOM ID, Description, Heat #..." />
+                                <button type="button" class="btn btn-primary" onclick="searchStockForManifest()">
+                                    <i class="bi bi-search"></i>
+                                </button>
+                            </div>
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label small fw-bold mb-1">Packaging Location:</label>
+                            <input type="text" id="newItemPackagingLocation" class="form-control form-control-sm" placeholder="e.g. Pallet 1, Crate 1" value="Pallet 1" />
+                        </div>
+                        <div class="col-md-2">
+                            <label class="form-label small fw-bold mb-1">Qty to Ship:</label>
+                            <input type="number" id="newItemQty" class="form-control form-control-sm" value="1" min="0.01" step="any" />
+                        </div>
+                        <div class="col-md-3 text-end pt-3">
+                            <button type="button" class="btn btn-sm btn-outline-primary" onclick="addManualItemRow()">
+                                <i class="bi bi-plus-circle me-1"></i> Add Custom Row
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Search Results Box -->
+                    <div id="stockSearchResultsBox" class="mt-2 d-none">
+                        <div class="table-responsive border bg-white rounded" style="max-height: 180px;">
+                            <table class="table table-sm table-hover align-middle mb-0" style="font-size: 12px;">
+                                <thead class="table-light">
+                                    <tr>
+                                        <th>BOM ID</th>
+                                        <th>Description</th>
+                                        <th>Heat #</th>
+                                        <th>On Hand</th>
+                                        <th>Location</th>
+                                        <th>Action</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="stockSearchResultsBody"></tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Active Line Items Table -->
+                <h6 class="fw-bold text-dark mb-2">Manifest Items on this Bill of Lading:</h6>
+                <div class="table-responsive border rounded bg-white">
+                    <table class="table table-sm table-hover align-middle mb-0 manifest-table" id="currentManifestItemsTable">
+                        <thead class="table-light">
+                            <tr>
+                                <th style="width: 130px;">BOM ID</th>
+                                <th>Description</th>
+                                <th style="width: 90px;">Qty</th>
+                                <th style="width: 70px;">Unit</th>
+                                <th style="width: 120px;">Heat #</th>
+                                <th style="width: 140px;">Kitted Location</th>
+                                <th style="width: 60px; text-align: center;">Remove</th>
+                            </tr>
+                        </thead>
+                        <tbody id="currentManifestItemsBody">
+                            <tr>
+                                <td colspan="7" class="text-center py-4 text-muted fst-italic">No line items added yet. Search above to add items.</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+
+                <div class="d-flex align-items-center justify-content-between mt-2 text-muted small">
+                    <div>
+                        Distinct Packaging Units: <strong id="autoComputedPalletsDisplay">0</strong> Pallet(s), <strong id="autoComputedCratesDisplay">0</strong> Crate(s)
+                    </div>
+                    <div>Auto-calculated from Kitted Location fields</div>
+                </div>
+            </div>
+
+            <div class="modal-footer bg-light">
+                <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-dismiss="modal">Close</button>
+                <button type="button" class="btn btn-sm btn-primary fw-bold px-3" onclick="saveManifestItems()">
+                    <i class="bi bi-save me-1"></i> Save Manifest Items
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- ========================================================================= -->
 <!-- MODAL: Add New Bill of Lading (BOL)                                       -->
 <!-- ========================================================================= -->
 <div class="modal fade" id="createBolModal" tabindex="-1" aria-labelledby="createBolModalLabel" aria-hidden="true">
@@ -431,13 +701,13 @@
             <form method="post" asp-page-handler="CreateBol" id="createBolForm">
                 <div class="modal-header bg-dark text-white">
                     <h5 class="modal-title fw-bold" id="createBolModalLabel">
-                        <i class="bi bi-truck me-2 text-coral"></i>Add New Bill of Lading (BOL)
+                        <i class="bi bi-truck me-2 text-primary"></i>Add New Bill of Lading (BOL)
                     </h5>
                     <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
                 </div>
 
                 <div class="modal-body p-4">
-                    <!-- Auto-Generated Header Banner (BOL # and Date Created) -->
+                    <!-- Auto-Generated Header Banner -->
                     <div class="p-3 bg-light rounded border mb-3">
                         <div class="row g-3 align-items-center">
                             <div class="col-md-6">
@@ -454,15 +724,14 @@
                             </div>
                             <div class="col-md-6">
                                 <label class="form-label text-muted small fw-semibold mb-1">
-                                    Date Created <span class="badge bg-secondary-subtle text-secondary border ms-1">Auto-Generated</span>
+                                    Status
                                 </label>
-                                <input type="text"
-                                       id="newBolDateCreatedDisplay"
-                                       class="form-control form-control-sm font-monospace bg-white"
-                                       value="@DateTime.Now.ToString("yyyy-MM-dd hh:mm tt")"
-                                       readonly />
+                                <select name="status" class="form-select form-select-sm">
+                                    <option value="Ready for Driver" selected>Ready for Driver</option>
+                                    <option value="Draft">Draft</option>
+                                </select>
                                 <div class="form-text" style="font-size: 11px;">
-                                    Stamped automatically with current date and time upon creation.
+                                    Initial shipment workflow status.
                                 </div>
                             </div>
                         </div>
@@ -496,7 +765,7 @@ Calgary, AB T3S 0A2</textarea>
                                       required>Cenovus</textarea>
                         </div>
 
-                        <!-- Job # (Linked to existing jobs) -->
+                        <!-- Job # -->
                         <div class="col-md-4">
                             <label class="form-label fw-bold text-dark small mb-1">
                                 Job # <span class="text-danger">*</span>
@@ -508,7 +777,7 @@ Calgary, AB T3S 0A2</textarea>
                                        id="newBolJobNumber"
                                        list="linkedJobOptionsList"
                                        class="form-control form-control-sm font-monospace"
-                                       value="@(Model.JobOptions.FirstOrDefault() ?? "251078")"
+                                       value="@(Model.JobOptions.FirstOrDefault() ?? "251078C")"
                                        placeholder="Select or enter Job #"
                                        required />
                             </div>
@@ -518,26 +787,24 @@ Calgary, AB T3S 0A2</textarea>
                                     <option value="@job">Linked Application Job @job</option>
                                 }
                             </datalist>
-                            <div class="form-text" style="font-size: 11px;">Linked to active jobs in Materials &amp; Receiving.</div>
                         </div>
 
-                        <!-- Batch ID (Integer) -->
+                        <!-- Batch ID -->
                         <div class="col-md-4">
                             <label class="form-label fw-bold text-dark small mb-1">
                                 Batch ID <span class="text-danger">*</span>
                             </label>
                             <input type="number"
                                    step="1"
-                                   min="1"
+                                   min="0"
                                    name="batchId"
                                    id="newBolBatchId"
                                    class="form-control form-control-sm font-monospace"
                                    value="105"
                                    required />
-                            <div class="form-text" style="font-size: 11px;">Integer batch identifier.</div>
                         </div>
 
-                        <!-- Type (Shiploose or Assembly) -->
+                        <!-- Type -->
                         <div class="col-md-4">
                             <label class="form-label fw-bold text-dark small mb-1">
                                 Type <span class="text-danger">*</span>
@@ -546,10 +813,9 @@ Calgary, AB T3S 0A2</textarea>
                                 <option value="Shiploose" selected>Shiploose</option>
                                 <option value="Assembly">Assembly</option>
                             </select>
-                            <div class="form-text" style="font-size: 11px;">Choose Shiploose or Assembly.</div>
                         </div>
 
-                        <!-- Priorities (List of integers and ranges of integers) -->
+                        <!-- Priorities -->
                         <div class="col-12">
                             <label class="form-label fw-bold text-dark small mb-1">
                                 Priorities (Integers &amp; Ranges) <span class="text-danger">*</span>
@@ -580,6 +846,7 @@ Calgary, AB T3S 0A2</textarea>
                                    list="kitterOptionsList"
                                    class="form-control form-control-sm"
                                    placeholder="Person doing the kitting"
+                                   value="Kris"
                                    required />
                             <datalist id="kitterOptionsList">
                                 @foreach (var k in Model.KitterOptions)
@@ -628,7 +895,7 @@ Calgary, AB T3S 0A2</textarea>
                                       id="newBolNotes"
                                       class="form-control form-control-sm"
                                       rows="3"
-                                      placeholder="Enter kitting notes, staging location, carrier details, or special handling instructions..."></textarea>
+                                      placeholder="Enter kitting notes, staging location, carrier details..."></textarea>
                         </div>
                     </div>
                 </div>
@@ -662,7 +929,6 @@ Calgary, AB T3S 0A2</textarea>
                 </div>
 
                 <div class="modal-body p-4">
-                    <!-- Read-Only Header Banner (BOL # and Date Created) -->
                     <div class="p-3 bg-light rounded border mb-3">
                         <div class="row g-3 align-items-center">
                             <div class="col-md-6">
@@ -676,18 +942,18 @@ Calgary, AB T3S 0A2</textarea>
                             </div>
                             <div class="col-md-6">
                                 <label class="form-label text-muted small fw-semibold mb-1">
-                                    Date Created <span class="badge bg-secondary-subtle text-secondary border ms-1">Locked</span>
+                                    Status
                                 </label>
-                                <input type="text"
-                                       id="editBolDateCreatedDisplay"
-                                       class="form-control form-control-sm font-monospace bg-white"
-                                       readonly />
+                                <select name="status" id="editBolStatus" class="form-select form-select-sm">
+                                    <option value="Draft">Draft</option>
+                                    <option value="Ready for Driver">Ready for Driver</option>
+                                    <option value="Signed & Dispatched">Signed & Dispatched</option>
+                                </select>
                             </div>
                         </div>
                     </div>
 
                     <div class="row g-3">
-                        <!-- Ship From & Ship To -->
                         <div class="col-md-6">
                             <label class="form-label fw-bold text-dark small mb-1">
                                 Ship From: <span class="text-danger">*</span>
@@ -710,7 +976,6 @@ Calgary, AB T3S 0A2</textarea>
                                       required></textarea>
                         </div>
 
-                        <!-- Job # (Linked to existing jobs) -->
                         <div class="col-md-4">
                             <label class="form-label fw-bold text-dark small mb-1">
                                 Job # <span class="text-danger">*</span>
@@ -726,7 +991,6 @@ Calgary, AB T3S 0A2</textarea>
                             </div>
                         </div>
 
-                        <!-- Batch ID (Integer) -->
                         <div class="col-md-4">
                             <label class="form-label fw-bold text-dark small mb-1">
                                 Batch ID <span class="text-danger">*</span>
@@ -740,7 +1004,6 @@ Calgary, AB T3S 0A2</textarea>
                                    required />
                         </div>
 
-                        <!-- Type (Shiploose or Assembly) -->
                         <div class="col-md-4">
                             <label class="form-label fw-bold text-dark small mb-1">
                                 Type <span class="text-danger">*</span>
@@ -751,7 +1014,6 @@ Calgary, AB T3S 0A2</textarea>
                             </select>
                         </div>
 
-                        <!-- Priorities (List of integers and ranges of integers) -->
                         <div class="col-12">
                             <label class="form-label fw-bold text-dark small mb-1">
                                 Priorities (Integers &amp; Ranges) <span class="text-danger">*</span>
@@ -760,18 +1022,11 @@ Calgary, AB T3S 0A2</textarea>
                                    name="priorities"
                                    id="editBolPriorities"
                                    class="form-control form-control-sm font-monospace"
-                                   placeholder="e.g. 1, 3, 5-8, 12"
                                    oninput="updateEditPriorityPreview()"
                                    required />
-                            <div class="d-flex align-items-center justify-content-between mt-1 flex-wrap gap-1">
-                                <span class="form-text m-0" style="font-size: 11px;">
-                                    Enter comma-separated integers and/or integer ranges (e.g., <code>1, 4, 6-10, 15</code>).
-                                </span>
-                                <div id="editPriorityPreviewBadges" class="d-flex flex-wrap gap-1"></div>
-                            </div>
+                            <div id="editPriorityPreviewBadges" class="d-flex flex-wrap gap-1 mt-1"></div>
                         </div>
 
-                        <!-- Kitter -->
                         <div class="col-md-4">
                             <label class="form-label fw-bold text-dark small mb-1">
                                 Kitter <span class="text-danger">*</span>
@@ -784,7 +1039,6 @@ Calgary, AB T3S 0A2</textarea>
                                    required />
                         </div>
 
-                        <!-- Pallet Count -->
                         <div class="col-md-4">
                             <label class="form-label fw-bold text-dark small mb-1">
                                 Pallet Count <span class="text-danger">*</span>
@@ -798,7 +1052,6 @@ Calgary, AB T3S 0A2</textarea>
                                    required />
                         </div>
 
-                        <!-- Crate Count -->
                         <div class="col-md-4">
                             <label class="form-label fw-bold text-dark small mb-1">
                                 Crate Count <span class="text-danger">*</span>
@@ -812,7 +1065,6 @@ Calgary, AB T3S 0A2</textarea>
                                    required />
                         </div>
 
-                        <!-- Notes -->
                         <div class="col-12">
                             <label class="form-label fw-bold text-dark small mb-1">
                                 Notes
@@ -820,8 +1072,7 @@ Calgary, AB T3S 0A2</textarea>
                             <textarea name="notes"
                                       id="editBolNotes"
                                       class="form-control form-control-sm"
-                                      rows="3"
-                                      placeholder="Enter kitting notes, staging location, carrier details, or special handling instructions..."></textarea>
+                                      rows="3"></textarea>
                         </div>
                     </div>
                 </div>
@@ -839,6 +1090,11 @@ Calgary, AB T3S 0A2</textarea>
 
 @section Scripts {
     <script>
+        // Global manifest state for modal
+        var activeManifestBolId = 0;
+        var activeManifestBolNumber = '';
+        var activeManifestItems = [];
+
         function clearBolSearch() {
             var input = document.getElementById('bolSearchInput');
             if (input) {
@@ -848,14 +1104,6 @@ Calgary, AB T3S 0A2</textarea>
         }
 
         function prepareNewBolModal() {
-            var dateInput = document.getElementById('newBolDateCreatedDisplay');
-            if (dateInput) {
-                var now = new Date();
-                dateInput.value = now.toLocaleDateString('en-US', {
-                    year: 'numeric', month: 'short', day: 'numeric',
-                    hour: '2-digit', minute: '2-digit'
-                });
-            }
             updatePriorityPreview();
         }
 
@@ -872,14 +1120,13 @@ Calgary, AB T3S 0A2</textarea>
             var kitter = btn.getAttribute('data-kitter') || '';
             var palletCount = btn.getAttribute('data-pallet-count') || '0';
             var crateCount = btn.getAttribute('data-crate-count') || '0';
-            var dateCreated = btn.getAttribute('data-date-created') || '';
+            var status = btn.getAttribute('data-status') || 'Ready for Driver';
             var notes = btn.getAttribute('data-notes') || '';
 
             document.getElementById('editBolId').value = bolId;
             document.getElementById('editBolNumberHidden').value = bolNumber;
             document.getElementById('editBolHeaderNumber').innerText = bolNumber;
             document.getElementById('editBolNumberDisplay').value = bolNumber;
-            document.getElementById('editBolDateCreatedDisplay').value = dateCreated;
 
             document.getElementById('editBolShipFrom').value = shipFrom;
             document.getElementById('editBolShipTo').value = shipTo;
@@ -890,6 +1137,7 @@ Calgary, AB T3S 0A2</textarea>
             document.getElementById('editBolKitter').value = kitter;
             document.getElementById('editBolPalletCount').value = palletCount;
             document.getElementById('editBolCrateCount').value = crateCount;
+            document.getElementById('editBolStatus').value = status;
             document.getElementById('editBolNotes').value = notes;
 
             updateEditPriorityPreview();
@@ -928,6 +1176,293 @@ Calgary, AB T3S 0A2</textarea>
             }).join('');
         }
 
+        // ==========================================
+        // Signature Canvas Pad Logic
+        // ==========================================
+        var sigCanvas = null;
+        var sigCtx = null;
+        var isDrawing = false;
+        var hasDrawnSignature = false;
+
+        function initSignatureCanvas() {
+            sigCanvas = document.getElementById('signatureCanvas');
+            if (!sigCanvas) return;
+            sigCtx = sigCanvas.getContext('2d');
+            sigCtx.lineWidth = 2.5;
+            sigCtx.lineCap = 'round';
+            sigCtx.lineJoin = 'round';
+            sigCtx.strokeStyle = '#0f172a';
+
+            function getCanvasPos(e) {
+                var rect = sigCanvas.getBoundingClientRect();
+                var clientX = e.clientX;
+                var clientY = e.clientY;
+                if (e.touches && e.touches.length > 0) {
+                    clientX = e.touches[0].clientX;
+                    clientY = e.touches[0].clientY;
+                }
+                return {
+                    x: (clientX - rect.left) * (sigCanvas.width / rect.width),
+                    y: (clientY - rect.top) * (sigCanvas.height / rect.height)
+                };
+            }
+
+            function startDraw(e) {
+                isDrawing = true;
+                hasDrawnSignature = true;
+                var pos = getCanvasPos(e);
+                sigCtx.beginPath();
+                sigCtx.moveTo(pos.x, pos.y);
+                e.preventDefault();
+            }
+
+            function moveDraw(e) {
+                if (!isDrawing) return;
+                var pos = getCanvasPos(e);
+                sigCtx.lineTo(pos.x, pos.y);
+                sigCtx.stroke();
+                e.preventDefault();
+            }
+
+            function stopDraw() {
+                isDrawing = false;
+            }
+
+            sigCanvas.addEventListener('mousedown', startDraw);
+            sigCanvas.addEventListener('mousemove', moveDraw);
+            window.addEventListener('mouseup', stopDraw);
+
+            sigCanvas.addEventListener('touchstart', startDraw, { passive: false });
+            sigCanvas.addEventListener('touchmove', moveDraw, { passive: false });
+            sigCanvas.addEventListener('touchend', stopDraw);
+        }
+
+        function clearSignatureCanvas() {
+            if (!sigCanvas || !sigCtx) return;
+            sigCtx.clearRect(0, 0, sigCanvas.width, sigCanvas.height);
+            hasDrawnSignature = false;
+            document.getElementById('sigDataUrlInput').value = '';
+        }
+
+        function openSignatureModal(bolId, bolNumber, carrier, driver, truck, shipper, existingSigUrl) {
+            document.getElementById('sigBolId').value = bolId;
+            document.getElementById('sigBolNumber').value = bolNumber;
+            document.getElementById('sigModalBolHeader').innerText = bolNumber;
+
+            document.getElementById('sigCarrierName').value = carrier || 'Alstar Transport';
+            document.getElementById('sigTruckNumber').value = truck || 'Unit 402 / Flatbed';
+            document.getElementById('sigDriverName').value = driver || '';
+            document.getElementById('sigShipperName').value = shipper || 'Aaron Victoria';
+
+            clearSignatureCanvas();
+
+            var previewCont = document.getElementById('existingSignaturePreviewContainer');
+            var previewImg = document.getElementById('existingSigImg');
+            if (existingSigUrl) {
+                previewImg.src = existingSigUrl;
+                previewCont.classList.remove('d-none');
+                document.getElementById('sigDataUrlInput').value = existingSigUrl;
+            } else {
+                previewCont.classList.add('d-none');
+            }
+
+            var modal = new bootstrap.Modal(document.getElementById('driverSignatureModal'));
+            modal.show();
+
+            setTimeout(function() {
+                if (!sigCanvas) initSignatureCanvas();
+            }, 300);
+        }
+
+        function prepareSignatureSubmit() {
+            if (hasDrawnSignature && sigCanvas) {
+                var dataUrl = sigCanvas.toDataURL('image/png');
+                document.getElementById('sigDataUrlInput').value = dataUrl;
+            }
+            var currentVal = document.getElementById('sigDataUrlInput').value;
+            if (!currentVal) {
+                alert('Please draw driver signature on the canvas pad before dispatching.');
+                return false;
+            }
+            return true;
+        }
+
+        // ==========================================
+        // Itemized Manifest Builder Logic
+        // ==========================================
+        function openManifestItemsModal(bolId, bolNumber, bolType) {
+            activeManifestBolId = bolId;
+            activeManifestBolNumber = bolNumber;
+            document.getElementById('manifestBolHeader').innerText = bolNumber + ' (' + bolType + ')';
+
+            // Find items from matching print button or load from DOM
+            var printBtn = document.querySelector('button[data-bol-id="' + bolId + '"][data-items]');
+            activeManifestItems = [];
+            if (printBtn) {
+                try {
+                    activeManifestItems = JSON.parse(printBtn.getAttribute('data-items') || '[]');
+                } catch(e) {}
+            }
+
+            renderManifestItemsTable();
+            document.getElementById('stockSearchResultsBox').classList.add('d-none');
+
+            var modal = new bootstrap.Modal(document.getElementById('manageBolItemsModal'));
+            modal.show();
+        }
+
+        function renderManifestItemsTable() {
+            var tbody = document.getElementById('currentManifestItemsBody');
+            if (!tbody) return;
+
+            if (!activeManifestItems || activeManifestItems.length === 0) {
+                tbody.innerHTML = '<tr><td colspan="7" class="text-center py-4 text-muted fst-italic">No line items added yet. Search above to add items.</td></tr>';
+                updateComputedPackagingSummary();
+                return;
+            }
+
+            var html = '';
+            for (var i = 0; i < activeManifestItems.length; i++) {
+                var item = activeManifestItems[i];
+                html += '<tr>' +
+                    '<td><input type="text" class="form-control form-control-sm font-monospace" value="' + escapePrintHtml(item.BomId || '') + '" onchange="updateManifestItem(' + i + ', \'BomId\', this.value)" /></td>' +
+                    '<td><input type="text" class="form-control form-control-sm" value="' + escapePrintHtml(item.Description || '') + '" onchange="updateManifestItem(' + i + ', \'Description\', this.value)" /></td>' +
+                    '<td><input type="number" step="any" min="0.01" class="form-control form-control-sm text-end" value="' + (item.Quantity || 1) + '" onchange="updateManifestItem(' + i + ', \'Quantity\', parseFloat(this.value)||0)" /></td>' +
+                    '<td><input type="text" class="form-control form-control-sm" value="' + escapePrintHtml(item.Unit || 'EA') + '" onchange="updateManifestItem(' + i + ', \'Unit\', this.value)" /></td>' +
+                    '<td><input type="text" class="form-control form-control-sm font-monospace" value="' + escapePrintHtml(item.HeatNumber || '') + '" onchange="updateManifestItem(' + i + ', \'HeatNumber\', this.value)" /></td>' +
+                    '<td><input type="text" class="form-control form-control-sm" value="' + escapePrintHtml(item.KittedLocation || 'Pallet 1') + '" onchange="updateManifestItem(' + i + ', \'KittedLocation\', this.value)" /></td>' +
+                    '<td class="text-center"><button type="button" class="btn btn-sm btn-outline-danger py-0 px-2" onclick="removeManifestItem(' + i + ')"><i class="bi bi-trash"></i></button></td>' +
+                    '</tr>';
+            }
+            tbody.innerHTML = html;
+            updateComputedPackagingSummary();
+        }
+
+        function updateManifestItem(idx, field, val) {
+            if (activeManifestItems[idx]) {
+                activeManifestItems[idx][field] = val;
+                updateComputedPackagingSummary();
+            }
+        }
+
+        function removeManifestItem(idx) {
+            activeManifestItems.splice(idx, 1);
+            renderManifestItemsTable();
+        }
+
+        function addManualItemRow() {
+            var loc = document.getElementById('newItemPackagingLocation').value || 'Pallet 1';
+            var qty = parseFloat(document.getElementById('newItemQty').value) || 1;
+            activeManifestItems.push({
+                BomId: '',
+                Description: 'Loose Hardware / Fittings',
+                Quantity: qty,
+                Unit: 'EA',
+                HeatNumber: '',
+                KittedLocation: loc
+            });
+            renderManifestItemsTable();
+        }
+
+        function updateComputedPackagingSummary() {
+            var pallets = new Set();
+            var crates = new Set();
+
+            activeManifestItems.forEach(function(item) {
+                var loc = (item.KittedLocation || '').trim();
+                if (!loc) return;
+                if (/crate|box/i.test(loc)) {
+                    crates.add(loc.toLowerCase());
+                } else {
+                    pallets.add(loc.toLowerCase());
+                }
+            });
+
+            document.getElementById('autoComputedPalletsDisplay').innerText = pallets.size;
+            document.getElementById('autoComputedCratesDisplay').innerText = crates.size;
+        }
+
+        function searchStockForManifest() {
+            var query = document.getElementById('itemSearchQuery').value.trim();
+            var box = document.getElementById('stockSearchResultsBox');
+            var tbody = document.getElementById('stockSearchResultsBody');
+
+            tbody.innerHTML = '<tr><td colspan="6" class="text-center py-2 text-muted"><span class="spinner-border spinner-border-sm me-2"></span>Searching stock...</td></tr>';
+            box.classList.remove('d-none');
+
+            fetch('/Shipping?handler=AvailableStock&search=' + encodeURIComponent(query))
+                .then(function(res) { return res.json(); })
+                .then(function(items) {
+                    if (!items || items.length === 0) {
+                        tbody.innerHTML = '<tr><td colspan="6" class="text-center py-2 text-muted">No stock found matching "' + escapePrintHtml(query) + '".</td></tr>';
+                        return;
+                    }
+
+                    var html = '';
+                    items.slice(0, 10).forEach(function(item) {
+                        var jsonStr = JSON.stringify(item).replace(/"/g, '&quot;');
+                        html += '<tr>' +
+                            '<td class="font-monospace fw-bold">' + escapePrintHtml(item.bomId || '-') + '</td>' +
+                            '<td>' + escapePrintHtml(item.description) + '</td>' +
+                            '<td class="font-monospace">' + escapePrintHtml(item.heatNumber || '-') + '</td>' +
+                            '<td class="text-end fw-bold text-primary">' + item.availableOnHand + ' ' + escapePrintHtml(item.unit) + '</td>' +
+                            '<td>' + escapePrintHtml(item.binLocation || '-') + '</td>' +
+                            '<td><button type="button" class="btn btn-xs btn-primary py-0 px-2" onclick="addStockItemToManifest(' + jsonStr + ')"><i class="bi bi-plus"></i> Add</button></td>' +
+                            '</tr>';
+                    });
+                    tbody.innerHTML = html;
+                })
+                .catch(function() {
+                    tbody.innerHTML = '<tr><td colspan="6" class="text-center py-2 text-danger">Error querying stock.</td></tr>';
+                });
+        }
+
+        function addStockItemToManifest(stockItem) {
+            var loc = document.getElementById('newItemPackagingLocation').value || 'Pallet 1';
+            var qty = parseFloat(document.getElementById('newItemQty').value) || 1;
+
+            activeManifestItems.push({
+                BomId: stockItem.bomId || '',
+                Description: stockItem.description || '',
+                Quantity: qty,
+                Unit: stockItem.unit || 'EA',
+                HeatNumber: stockItem.heatNumber || '',
+                KittedLocation: loc,
+                SourceLocation: stockItem.binLocation || '',
+                SourceMaterialItemId: stockItem.sourceMaterialItemId
+            });
+
+            renderManifestItemsTable();
+        }
+
+        function saveManifestItems() {
+            var formData = new FormData();
+            formData.append('id', activeManifestBolId);
+            formData.append('lineItemsJson', JSON.stringify(activeManifestItems));
+
+            fetch('/Shipping?handler=SaveLineItems', {
+                method: 'POST',
+                body: formData
+            })
+            .then(function(res) { return res.json(); })
+            .then(function(data) {
+                if (data && data.success) {
+                    var modalEl = document.getElementById('manageBolItemsModal');
+                    var modal = bootstrap.Modal.getInstance(modalEl);
+                    if (modal) modal.hide();
+                    window.location.reload();
+                } else {
+                    alert('Error saving manifest items: ' + (data ? data.message : 'Unknown error'));
+                }
+            })
+            .catch(function(err) {
+                alert('Save failed: ' + err.message);
+            });
+        }
+
+        // ==========================================
+        // CSV Export & Print PDF Logic
+        // ==========================================
         function exportBolsToCsv() {
             var table = document.getElementById('bolTable');
             if (!table) return;
@@ -979,8 +1514,19 @@ Calgary, AB T3S 0A2</textarea>
             var kitter = btn.getAttribute('data-kitter') || '';
             var palletCount = parseInt(btn.getAttribute('data-pallet-count') || '0', 10) || 0;
             var crateCount = parseInt(btn.getAttribute('data-crate-count') || '0', 10) || 0;
+            var carrier = btn.getAttribute('data-carrier') || 'Alstar Transport';
+            var driver = btn.getAttribute('data-driver') || '';
+            var truck = btn.getAttribute('data-truck') || '';
+            var shipperSig = btn.getAttribute('data-shipper-sig') || kitter || 'Aaron Victoria';
+            var driverSig = btn.getAttribute('data-driver-sig') || '';
+            var driverSignedAt = btn.getAttribute('data-driver-signed-at') || '';
             var dateCreated = btn.getAttribute('data-date-created') || formatPrintTimestamp(new Date());
             var notes = btn.getAttribute('data-notes') || '';
+
+            var items = [];
+            try {
+                items = JSON.parse(btn.getAttribute('data-items') || '[]');
+            } catch(e) {}
 
             var datePrinted = formatPrintTimestamp(new Date());
             var clientName = (shipTo.split(/\r?\n/)[0] || shipTo).trim();
@@ -988,7 +1534,40 @@ Calgary, AB T3S 0A2</textarea>
             var totalPages = 1 + crateCount + palletCount;
             var palletCrateSummary = palletCount + ' Pallet(s) / ' + crateCount + ' Crate(s)';
 
-            // Build Crate & Pallet pages matching Pages 2+ of the reference PDF (without inventory table)
+            // Build Itemized Cover Table HTML
+            var itemsTableHtml = '';
+            if (items && items.length > 0) {
+                itemsTableHtml = '<div style="margin-top: 10px; margin-bottom: 12px;">' +
+                    '<div style="font-weight: 700; font-size: 11px; margin-bottom: 4px;">ITEMIZED SHIPMENT MANIFEST:</div>' +
+                    '<table class="bol-grid">' +
+                    '<thead><tr style="background:#efefef; font-weight:700;">' +
+                    '<th style="width:18%;">BOM ID</th>' +
+                    '<th style="width:38%;">Item Description</th>' +
+                    '<th style="width:10%; text-align:right;">Qty</th>' +
+                    '<th style="width:8%;">Unit</th>' +
+                    '<th style="width:14%;">Heat #</th>' +
+                    '<th style="width:12%;">Location</th>' +
+                    '</tr></thead><tbody>';
+
+                items.forEach(function(it) {
+                    itemsTableHtml += '<tr>' +
+                        '<td style="font-family:monospace; font-weight:700;">' + escapePrintHtml(it.BomId || it.bomId || '-') + '</td>' +
+                        '<td>' + escapePrintHtml(it.Description || it.description || '-') + '</td>' +
+                        '<td style="text-align:right; font-weight:700;">' + (it.Quantity || it.quantity || 1) + '</td>' +
+                        '<td>' + escapePrintHtml(it.Unit || it.unit || 'EA') + '</td>' +
+                        '<td style="font-family:monospace;">' + escapePrintHtml(it.HeatNumber || it.heatNumber || '-') + '</td>' +
+                        '<td>' + escapePrintHtml(it.KittedLocation || it.kittedLocation || '-') + '</td>' +
+                        '</tr>';
+                });
+                itemsTableHtml += '</tbody></table></div>';
+            }
+
+            // Driver signature image element if present
+            var driverSigImgHtml = driverSig
+                ? '<img src="' + driverSig + '" style="max-height: 42px; max-width: 140px; display: block;" />'
+                : '';
+
+            // Build Crate & Pallet breakdown location pages (matching Assembly Shiploose Tool)
             var unitPagesHtml = '';
 
             for (var c = 1; c <= crateCount; c++) {
@@ -1040,33 +1619,33 @@ Calgary, AB T3S 0A2</textarea>
                 '<style>' +
                     '@@page { size: letter portrait; margin: 0.45in; }' +
                     '* { box-sizing: border-box; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }' +
-                    'body { font-family: Arial, Helvetica, sans-serif; color: #000; margin: 0; padding: 0; font-size: 12px; }' +
+                    'body { font-family: Arial, Helvetica, sans-serif; color: #000; margin: 0; padding: 0; font-size: 11px; }' +
                     '.pdf-page { width: 100%; }' +
                     '.page-break { page-break-before: always; break-before: page; }' +
-                    '.bol-header-banner { background: #000; color: #fff; text-align: center; font-size: 22px; font-weight: 700; padding: 12px 16px; margin-bottom: 14px; }' +
-                    'table.bol-grid { width: 100%; border-collapse: collapse; margin-bottom: 12px; }' +
-                    'table.bol-grid th, table.bol-grid td { border: 1px solid #999; padding: 6px 8px; vertical-align: top; text-align: left; }' +
-                    '.ship-header { font-size: 14px; font-weight: 700; background: #fff; }' +
-                    '.ship-body { font-size: 13px; white-space: pre-line; min-height: 64px; line-height: 1.35; }' +
-                    '.legal-box { border: 1px solid #999; background: #f2f2f2; padding: 8px 10px; margin-bottom: 12px; }' +
-                    '.legal-title { font-weight: 700; font-size: 10.5px; margin-bottom: 4px; }' +
-                    '.legal-text { font-size: 8.5px; line-height: 1.28; color: #111; }' +
-                    '.copy-table th { background: #efefef; font-size: 11px; font-weight: 700; }' +
-                    '.copy-table td { font-size: 11.5px; }' +
-                    '.reg-table td { font-size: 12px; padding: 7px 8px; }' +
-                    '.meta-table td { font-size: 12px; padding: 5px 8px; }' +
+                    '.bol-header-banner { background: #000; color: #fff; text-align: center; font-size: 20px; font-weight: 700; padding: 10px 14px; margin-bottom: 12px; }' +
+                    'table.bol-grid { width: 100%; border-collapse: collapse; margin-bottom: 10px; }' +
+                    'table.bol-grid th, table.bol-grid td { border: 1px solid #777; padding: 5px 7px; vertical-align: middle; text-align: left; }' +
+                    '.ship-header { font-size: 13px; font-weight: 700; background: #fff; }' +
+                    '.ship-body { font-size: 12px; white-space: pre-line; min-height: 55px; line-height: 1.3; }' +
+                    '.legal-box { border: 1px solid #777; background: #f2f2f2; padding: 6px 8px; margin-bottom: 10px; }' +
+                    '.legal-title { font-weight: 700; font-size: 9.5px; margin-bottom: 3px; }' +
+                    '.legal-text { font-size: 8px; line-height: 1.25; color: #111; }' +
+                    '.copy-table th { background: #efefef; font-size: 10.5px; font-weight: 700; }' +
+                    '.copy-table td { font-size: 11px; height: 38px; }' +
+                    '.reg-table td { font-size: 11px; padding: 5px 7px; }' +
+                    '.meta-table td { font-size: 11px; padding: 4px 7px; }' +
                     '.meta-label { font-weight: 700; width: 18%; background: #fff; }' +
                     '.meta-val { width: 32%; }' +
-                    '.notice-line { font-weight: 700; font-size: 10.5px; margin: 12px 0 8px 0; }' +
-                    '.unit-top-banner { background: #000; color: #fff; display: flex; align-items: center; justify-content: space-between; padding: 10px 14px; margin-bottom: 8px; }' +
-                    '.unit-job-title { font-size: 18px; font-weight: 700; }' +
+                    '.notice-line { font-weight: 700; font-size: 10px; margin: 10px 0 6px 0; border-top: 1px solid #222; padding-top: 4px; }' +
+                    '.unit-top-banner { background: #000; color: #fff; display: flex; align-items: center; justify-content: space-between; padding: 8px 12px; margin-bottom: 8px; }' +
+                    '.unit-job-title { font-size: 16px; font-weight: 700; }' +
                     '.unit-priority-box { text-align: right; }' +
-                    '.unit-priority-label { font-size: 10px; text-transform: uppercase; opacity: 0.9; }' +
-                    '.unit-priority-val { font-size: 15px; font-weight: 700; }' +
-                    '.unit-sub-banner { background: #efefef; display: flex; align-items: flex-start; justify-content: space-between; padding: 10px 14px; margin-bottom: 10px; }' +
-                    '.unit-sub-label { font-size: 10px; color: #333; text-transform: uppercase; }' +
-                    '.unit-sub-val { font-size: 16px; font-weight: 700; margin-top: 2px; }' +
-                    '.unit-by-val { font-size: 14px; font-weight: 700; }' +
+                    '.unit-priority-label { font-size: 9px; text-transform: uppercase; opacity: 0.9; }' +
+                    '.unit-priority-val { font-size: 14px; font-weight: 700; }' +
+                    '.unit-sub-banner { background: #efefef; display: flex; align-items: flex-start; justify-content: space-between; padding: 8px 12px; margin-bottom: 8px; }' +
+                    '.unit-sub-label { font-size: 9px; color: #333; text-transform: uppercase; }' +
+                    '.unit-sub-val { font-size: 15px; font-weight: 700; margin-top: 2px; }' +
+                    '.unit-by-val { font-size: 13px; font-weight: 700; }' +
                     '.unit-desc-row { font-size: 11px; font-weight: 700; margin-bottom: 6px; }' +
                 '</style>' +
                 '</head><body>' +
@@ -1086,31 +1665,31 @@ Calgary, AB T3S 0A2</textarea>
                     '<div class="legal-box">' +
                         '<div class="legal-title">OVERWEIGHT AND OVERDIMENSIONAL PERMIT #:</div>' +
                         '<div class="legal-text">' +
-                            'Non-negotiable-The contract for the Carriage of Goods Listed in this Bill of Lading is regulation Passed by the Alberta Motor Transport Board under the Motor Transport Act. Deemed to contain and be subject to conditions set out in the regulation. Received, subject to the classification and tariffs in effect on the date of the receipt by the carrier of the property described in the original bill of lading. Received at the point shown on the date specified and from the shipper mentioned herein, the property herein described in apparent good order (unless otherwise clearly marked below), which said carrier agrees to carry and deliver to the said consignee at the said destination if on its own route, otherwise to deliver to another carrier on the route to the said destination. It is mutually agreed as to each carrier of all or any said property over all or any portion of said route to destination, and as to each party at any time interested in all or any of said property, that every service be performed hereunder shall be subject to all the conditions not prohibited by law, whether printed or written, which are hereby agreed to by the shipper and accepted for himself/herself and his/her assigns.' +
+                            'Non-negotiable-The contract for the Carriage of Goods Listed in this Bill of Lading is regulation Passed by the Alberta Motor Transport Board under the Motor Transport Act. Deemed to contain and be subject to conditions set out in the regulation. Received, subject to the classification and tariffs in effect on the date of the receipt by the carrier of the property described in the original bill of lading. Received at the point shown on the date specified and from the shipper mentioned herein, the property herein described in apparent good order (unless otherwise clearly marked below), which said carrier agrees to carry and deliver to the said consignee at the said destination if on its own route, otherwise to deliver to another carrier on the route to the said destination.' +
                         '</div>' +
                     '</div>' +
                     '<table class="bol-grid copy-table">' +
                         '<tr>' +
-                            '<th style="width: 18%;">COPY</th>' +
+                            '<th style="width: 22%;">COPY</th>' +
                             '<th style="width: 26%;">Print Name</th>' +
-                            '<th style="width: 32%;">Sign Name</th>' +
-                            '<th style="width: 24%;">Date &amp; Time</th>' +
+                            '<th style="width: 32%;">Sign Name / Digital Stamp</th>' +
+                            '<th style="width: 20%;">Date &amp; Time</th>' +
                         '</tr>' +
                         '<tr>' +
-                            '<td>[ ] Shipper</td>' +
-                            '<td>Shipper</td>' +
-                            '<td>' + escapePrintHtml(kitter || 'Aaron Victoria') + '</td>' +
+                            '<td>[X] Shipper Copy</td>' +
+                            '<td>' + escapePrintHtml(shipperSig) + '</td>' +
+                            '<td>' + escapePrintHtml(shipperSig) + '</td>' +
                             '<td>' + escapePrintHtml(dateCreated) + '</td>' +
                         '</tr>' +
                         '<tr>' +
-                            '<td>[ ] Reciever</td>' +
-                            '<td>Reciever</td>' +
-                            '<td></td>' +
-                            '<td></td>' +
+                            '<td>[ ] Driver Copy</td>' +
+                            '<td>' + escapePrintHtml(driver || carrier) + '</td>' +
+                            '<td>' + (driverSigImgHtml || '') + '</td>' +
+                            '<td>' + escapePrintHtml(driverSignedAt || '') + '</td>' +
                         '</tr>' +
                         '<tr>' +
-                            '<td>[ ] Driver</td>' +
-                            '<td>Driver</td>' +
+                            '<td>[ ] Receiver Copy</td>' +
+                            '<td>Cenovus Receiving</td>' +
                             '<td></td>' +
                             '<td></td>' +
                         '</tr>' +
@@ -1139,22 +1718,23 @@ Calgary, AB T3S 0A2</textarea>
                         '<tr>' +
                             '<td class="meta-label">Client Project:</td>' +
                             '<td class="meta-val">' + escapePrintHtml(clientProject) + '</td>' +
-                            '<td class="meta-label">Total Number of Pages:</td>' +
+                            '<td class="meta-label">Total Pages:</td>' +
                             '<td class="meta-val">' + totalPages + '</td>' +
                         '</tr>' +
                         '<tr>' +
-                            '<td class="meta-label">Carrier:</td>' +
-                            '<td class="meta-val"></td>' +
+                            '<td class="meta-label">Carrier / Truck:</td>' +
+                            '<td class="meta-val">' + escapePrintHtml(carrier + (truck ? (' (' + truck + ')') : '')) + '</td>' +
                             '<td class="meta-label">Pallet/Crate Count:</td>' +
                             '<td class="meta-val">' + escapePrintHtml(palletCrateSummary) + '</td>' +
                         '</tr>' +
                         '<tr>' +
                             '<td class="meta-label">Incoterms</td>' +
-                            '<td class="meta-val"></td>' +
-                            '<td class="meta-label">P/O #:</td>' +
+                            '<td class="meta-val">DAP Site</td>' +
+                            '<td class="meta-label">Batch ID / PO #:</td>' +
                             '<td class="meta-val">' + (batchId ? ('Batch #' + escapePrintHtml(batchId)) : '') + '</td>' +
                         '</tr>' +
                     '</table>' +
+                    itemsTableHtml +
                     '<div class="notice-line">Receiving discrepancies must be noted within 72 hours of delivery. Failure to do so will indicate that the shipment arrived in acceptable order.</div>' +
                 '</div>' +
                 unitPagesHtml +

@@ -1,9 +1,11 @@
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 using Microsoft.EntityFrameworkCore;
 using MaterialsAlstar.Data;
 using MaterialsAlstar.Models;
+using MaterialsAlstar.Services;
 
 namespace MaterialsAlstar.Pages;
 
@@ -11,10 +13,12 @@ namespace MaterialsAlstar.Pages;
 public class ShippingModel : PageModel
 {
     private readonly AppDbContext _context;
+    private readonly ShippingService _shippingService;
 
     public ShippingModel(AppDbContext context)
     {
         _context = context;
+        _shippingService = new ShippingService(context);
     }
 
     [BindProperty(SupportsGet = true)]
@@ -25,6 +29,9 @@ public class ShippingModel : PageModel
 
     [BindProperty(SupportsGet = true)]
     public string JobFilter { get; set; } = "all";
+
+    [BindProperty(SupportsGet = true)]
+    public string StatusFilter { get; set; } = "all"; // "all", "Draft", "Ready for Driver", "Signed & Dispatched"
 
     public List<BillOfLading> BillsOfLading { get; set; } = new();
     public List<string> JobOptions { get; set; } = new();
@@ -38,6 +45,9 @@ public class ShippingModel : PageModel
     public int AssemblyCount { get; set; }
     public int TotalPalletsCount { get; set; }
     public int TotalCratesCount { get; set; }
+    public int DraftCount { get; set; }
+    public int ReadyForDriverCount { get; set; }
+    public int DispatchedCount { get; set; }
 
     public async Task OnGetAsync()
     {
@@ -57,6 +67,16 @@ public class ShippingModel : PageModel
                     _context.BillsOfLading.Add(pb);
                     existingNumbers.Add(pb.BolNumber);
                     addedMissing = true;
+
+                    if (pb.LineItems != null && pb.LineItems.Count > 0)
+                    {
+                        foreach (var li in pb.LineItems)
+                        {
+                            li.Id = 0;
+                            li.BolNumber = pb.BolNumber;
+                            _context.BolLineItems.Add(li);
+                        }
+                    }
                 }
             }
 
@@ -67,9 +87,28 @@ public class ShippingModel : PageModel
         }
 
         var allBols = await _context.BillsOfLading
+            .Include(b => b.LineItems)
             .OrderByDescending(b => b.DateCreated)
             .ThenByDescending(b => b.Id)
             .ToListAsync();
+
+        // Ensure line items are matched even if foreign key was missing
+        var allLineItems = await _context.BolLineItems.ToListAsync();
+        var lineItemsByBolId = allLineItems.Where(l => l.BillOfLadingId > 0).ToLookup(l => l.BillOfLadingId);
+        var lineItemsByBolNum = allLineItems.Where(l => !string.IsNullOrEmpty(l.BolNumber)).ToLookup(l => l.BolNumber, StringComparer.OrdinalIgnoreCase);
+
+        foreach (var b in allBols)
+        {
+            if (b.LineItems == null || b.LineItems.Count == 0)
+            {
+                var items = lineItemsByBolId[b.Id].ToList();
+                if (items.Count == 0 && !string.IsNullOrEmpty(b.BolNumber))
+                {
+                    items = lineItemsByBolNum[b.BolNumber].ToList();
+                }
+                b.LineItems = items;
+            }
+        }
 
         NextBolNumber = BillOfLading.GenerateNextBolNumber(allBols.Select(b => b.BolNumber), DateTime.Now);
 
@@ -78,6 +117,10 @@ public class ShippingModel : PageModel
         AssemblyCount = allBols.Count(b => string.Equals(b.Type, "Assembly", StringComparison.OrdinalIgnoreCase));
         TotalPalletsCount = allBols.Sum(b => b.PalletCount);
         TotalCratesCount = allBols.Sum(b => b.CrateCount);
+
+        DraftCount = allBols.Count(b => string.Equals(b.Status, "Draft", StringComparison.OrdinalIgnoreCase));
+        ReadyForDriverCount = allBols.Count(b => string.Equals(b.Status, "Ready for Driver", StringComparison.OrdinalIgnoreCase));
+        DispatchedCount = allBols.Count(b => string.Equals(b.Status, "Signed & Dispatched", StringComparison.OrdinalIgnoreCase));
 
         // Gather linked Job #s from across the entire application
         var materialJobs = await _context.Materials
@@ -115,6 +158,7 @@ public class ShippingModel : PageModel
 
         if (JobOptions.Count == 0)
         {
+            JobOptions.Add("251078C");
             JobOptions.Add("251078");
         }
 
@@ -138,6 +182,11 @@ public class ShippingModel : PageModel
         // Filter query
         IEnumerable<BillOfLading> query = allBols;
 
+        if (!string.IsNullOrWhiteSpace(StatusFilter) && StatusFilter != "all")
+        {
+            query = query.Where(b => string.Equals(b.Status, StatusFilter, StringComparison.OrdinalIgnoreCase));
+        }
+
         if (!string.IsNullOrWhiteSpace(TypeFilter) && TypeFilter != "all")
         {
             query = query.Where(b => string.Equals(b.Type, TypeFilter, StringComparison.OrdinalIgnoreCase));
@@ -160,6 +209,8 @@ public class ShippingModel : PageModel
                 b.Priorities.Contains(term, StringComparison.OrdinalIgnoreCase) ||
                 b.Type.Contains(term, StringComparison.OrdinalIgnoreCase) ||
                 b.Kitter.Contains(term, StringComparison.OrdinalIgnoreCase) ||
+                (b.CarrierName != null && b.CarrierName.Contains(term, StringComparison.OrdinalIgnoreCase)) ||
+                (b.DriverName != null && b.DriverName.Contains(term, StringComparison.OrdinalIgnoreCase)) ||
                 (b.Notes != null && b.Notes.Contains(term, StringComparison.OrdinalIgnoreCase)));
         }
 
@@ -176,7 +227,9 @@ public class ShippingModel : PageModel
         string kitter,
         int palletCount,
         int crateCount,
-        string? notes)
+        string? notes,
+        string? status,
+        string? lineItemsJson)
     {
         if (string.IsNullOrWhiteSpace(jobNumber))
         {
@@ -195,7 +248,34 @@ public class ShippingModel : PageModel
             ? "Assembly"
             : "Shiploose";
 
-        string normalizedPriorities = NormalizePriorities(priorities);
+        string normalizedPriorities = ShippingService.NormalizePriorities(priorities);
+
+        string bolStatus = string.IsNullOrWhiteSpace(status) ? "Ready for Driver" : status.Trim();
+
+        var parsedLineItems = new List<BolLineItem>();
+        if (!string.IsNullOrWhiteSpace(lineItemsJson))
+        {
+            try
+            {
+                parsedLineItems = JsonSerializer.Deserialize<List<BolLineItem>>(lineItemsJson, new JsonSerializerOptions
+                {
+                    PropertyNameCaseInsensitive = true
+                }) ?? new List<BolLineItem>();
+            }
+            catch
+            {
+            }
+        }
+
+        // Auto compute pallets/crates if line items were specified
+        int calculatedPallets = palletCount;
+        int calculatedCrates = crateCount;
+        if (parsedLineItems.Count > 0)
+        {
+            var (pCount, cCount) = ShippingService.ComputePalletAndCrateCounts(parsedLineItems.Select(l => l.KittedLocation));
+            calculatedPallets = Math.Max(palletCount, pCount);
+            calculatedCrates = Math.Max(crateCount, cCount);
+        }
 
         var newBol = new BillOfLading
         {
@@ -211,16 +291,34 @@ public class ShippingModel : PageModel
             Priorities = string.IsNullOrWhiteSpace(normalizedPriorities) ? "1" : normalizedPriorities,
             Type = normalizedType,
             Kitter = string.IsNullOrWhiteSpace(kitter) ? "Unassigned" : kitter.Trim(),
-            PalletCount = Math.Max(0, palletCount),
-            CrateCount = Math.Max(0, crateCount),
+            PalletCount = Math.Max(0, calculatedPallets),
+            CrateCount = Math.Max(0, calculatedCrates),
             DateCreated = now,
+            Status = bolStatus,
             Notes = string.IsNullOrWhiteSpace(notes) ? null : notes.Trim()
         };
 
         _context.BillsOfLading.Add(newBol);
         await _context.SaveChangesAsync();
 
-        var allSaved = await _context.BillsOfLading.ToListAsync();
+        if (parsedLineItems.Count > 0)
+        {
+            foreach (var li in parsedLineItems)
+            {
+                li.BillOfLadingId = newBol.Id;
+                li.BolNumber = newBol.BolNumber;
+                _context.BolLineItems.Add(li);
+            }
+            newBol.LineItems = parsedLineItems;
+            await _context.SaveChangesAsync();
+        }
+
+        if (string.Equals(bolStatus, "Signed & Dispatched", StringComparison.OrdinalIgnoreCase))
+        {
+            await _shippingService.DeductShopInventoryAsync(newBol);
+        }
+
+        var allSaved = await _context.BillsOfLading.Include(b => b.LineItems).ToListAsync();
         BillOfLading.SavePersistedBols(allSaved);
 
         TempData["SuccessMessage"] = $"Bill of Lading {newBol.BolNumber} created for Job {newBol.JobNumber}.";
@@ -239,12 +337,19 @@ public class ShippingModel : PageModel
         string kitter,
         int palletCount,
         int crateCount,
-        string? notes)
+        string? notes,
+        string? status,
+        string? lineItemsJson)
     {
-        var bol = await _context.BillsOfLading.FirstOrDefaultAsync(b => b.Id == id);
+        var bol = await _context.BillsOfLading
+            .Include(b => b.LineItems)
+            .FirstOrDefaultAsync(b => b.Id == id);
+
         if (bol == null && !string.IsNullOrWhiteSpace(bolNumber))
         {
-            bol = await _context.BillsOfLading.FirstOrDefaultAsync(b => b.BolNumber == bolNumber.Trim());
+            bol = await _context.BillsOfLading
+                .Include(b => b.LineItems)
+                .FirstOrDefaultAsync(b => b.BolNumber == bolNumber.Trim());
         }
 
         if (bol == null)
@@ -263,9 +368,8 @@ public class ShippingModel : PageModel
             ? "Assembly"
             : "Shiploose";
 
-        string normalizedPriorities = NormalizePriorities(priorities);
+        string normalizedPriorities = ShippingService.NormalizePriorities(priorities);
 
-        // BOL # and DateCreated remain unchanged
         bol.JobNumber = jobNumber.Trim();
         bol.ShipFrom = string.IsNullOrWhiteSpace(shipFrom)
             ? "Alstar Group - Calgary Fab Shop\n8700 Venture Ave\nCalgary, AB T3S 0A2"
@@ -277,53 +381,151 @@ public class ShippingModel : PageModel
         bol.Priorities = string.IsNullOrWhiteSpace(normalizedPriorities) ? "1" : normalizedPriorities;
         bol.Type = normalizedType;
         bol.Kitter = string.IsNullOrWhiteSpace(kitter) ? "Unassigned" : kitter.Trim();
-        bol.PalletCount = Math.Max(0, palletCount);
-        bol.CrateCount = Math.Max(0, crateCount);
         bol.Notes = string.IsNullOrWhiteSpace(notes) ? null : notes.Trim();
+
+        if (!string.IsNullOrWhiteSpace(status))
+        {
+            bol.Status = status.Trim();
+        }
+
+        int calculatedPallets = palletCount;
+        int calculatedCrates = crateCount;
+
+        if (!string.IsNullOrWhiteSpace(lineItemsJson))
+        {
+            try
+            {
+                var parsedItems = JsonSerializer.Deserialize<List<BolLineItem>>(lineItemsJson, new JsonSerializerOptions
+                {
+                    PropertyNameCaseInsensitive = true
+                });
+
+                if (parsedItems != null)
+                {
+                    await _shippingService.UpdateBolLineItemsAsync(bol, parsedItems);
+                    var (pCount, cCount) = ShippingService.ComputePalletAndCrateCounts(parsedItems.Select(l => l.KittedLocation));
+                    calculatedPallets = Math.Max(palletCount, pCount);
+                    calculatedCrates = Math.Max(crateCount, cCount);
+                }
+            }
+            catch
+            {
+            }
+        }
+
+        bol.PalletCount = Math.Max(0, calculatedPallets);
+        bol.CrateCount = Math.Max(0, calculatedCrates);
+
+        if (string.Equals(bol.Status, "Signed & Dispatched", StringComparison.OrdinalIgnoreCase))
+        {
+            await _shippingService.DeductShopInventoryAsync(bol);
+        }
 
         await _context.SaveChangesAsync();
 
-        var allSaved = await _context.BillsOfLading.ToListAsync();
+        var allSaved = await _context.BillsOfLading.Include(b => b.LineItems).ToListAsync();
         BillOfLading.SavePersistedBols(allSaved);
 
         TempData["SuccessMessage"] = $"Bill of Lading {bol.BolNumber} updated.";
         return RedirectToPage();
     }
 
-    private static string NormalizePriorities(string? raw)
+    public async Task<IActionResult> OnPostSignAndDispatchAsync(
+        int id,
+        string? bolNumber,
+        string? driverName,
+        string? carrierName,
+        string? truckNumber,
+        string? shipperSignedBy,
+        string? signatureDataUrl,
+        string? receiverName)
     {
-        if (string.IsNullOrWhiteSpace(raw)) return string.Empty;
-
-        var tokens = raw.Split(new[] { ',', ';' }, StringSplitOptions.RemoveEmptyEntries);
-        var validTokens = new List<string>();
-
-        foreach (var token in tokens)
+        var bol = await _context.BillsOfLading.FirstOrDefaultAsync(b => b.Id == id);
+        if (bol == null && !string.IsNullOrWhiteSpace(bolNumber))
         {
-            var trimmed = token.Trim();
-            if (Regex.IsMatch(trimmed, @"^\d+$"))
-            {
-                validTokens.Add(trimmed);
-            }
-            else
-            {
-                var rangeMatch = Regex.Match(trimmed, @"^(\d+)\s*-\s*(\d+)$");
-                if (rangeMatch.Success)
-                {
-                    int start = int.Parse(rangeMatch.Groups[1].Value);
-                    int end = int.Parse(rangeMatch.Groups[2].Value);
-                    if (start > end)
-                    {
-                        (start, end) = (end, start);
-                    }
-                    validTokens.Add(start == end ? $"{start}" : $"{start}-{end}");
-                }
-                else if (!string.IsNullOrWhiteSpace(trimmed))
-                {
-                    validTokens.Add(trimmed);
-                }
-            }
+            bol = await _context.BillsOfLading.FirstOrDefaultAsync(b => b.BolNumber == bolNumber.Trim());
         }
 
-        return string.Join(", ", validTokens);
+        if (bol == null)
+        {
+            TempData["WarningMessage"] = "Could not find the Bill of Lading to sign & dispatch.";
+            return RedirectToPage();
+        }
+
+        await _shippingService.SignAndDispatchAsync(
+            bol.Id,
+            driverName,
+            carrierName,
+            truckNumber,
+            shipperSignedBy,
+            signatureDataUrl,
+            receiverName);
+
+        TempData["SuccessMessage"] = $"Bill of Lading {bol.BolNumber} successfully signed by driver and dispatched. Inventory deducted.";
+        return RedirectToPage();
+    }
+
+    public async Task<IActionResult> OnPostDeductInventoryAsync(int id)
+    {
+        var bol = await _context.BillsOfLading
+            .Include(b => b.LineItems)
+            .FirstOrDefaultAsync(b => b.Id == id);
+
+        if (bol == null)
+        {
+            TempData["WarningMessage"] = "BOL not found.";
+            return RedirectToPage();
+        }
+
+        bool deducted = await _shippingService.DeductShopInventoryAsync(bol);
+        if (deducted)
+        {
+            TempData["SuccessMessage"] = $"Shop inventory deducted for BOL {bol.BolNumber}.";
+        }
+        else
+        {
+            TempData["WarningMessage"] = $"Inventory for BOL {bol.BolNumber} was already deducted.";
+        }
+
+        return RedirectToPage();
+    }
+
+    public async Task<IActionResult> OnGetAvailableStockAsync(string? search)
+    {
+        var items = await _shippingService.GetAvailableShiplooseStockAsync(search);
+        return new JsonResult(items);
+    }
+
+    public async Task<IActionResult> OnGetAssemblyItemsAsync(string? priority, string? kittingOrder, string? search)
+    {
+        var items = await ShippingService.LoadAssemblyItemsAsync(priority, kittingOrder, search);
+        return new JsonResult(items);
+    }
+
+    public async Task<IActionResult> OnPostSaveLineItemsAsync(int id, string lineItemsJson)
+    {
+        var bol = await _context.BillsOfLading
+            .Include(b => b.LineItems)
+            .FirstOrDefaultAsync(b => b.Id == id);
+
+        if (bol == null)
+        {
+            return NotFound(new { success = false, message = "BOL not found" });
+        }
+
+        try
+        {
+            var items = JsonSerializer.Deserialize<List<BolLineItem>>(lineItemsJson, new JsonSerializerOptions
+            {
+                PropertyNameCaseInsensitive = true
+            }) ?? new List<BolLineItem>();
+
+            await _shippingService.UpdateBolLineItemsAsync(bol, items);
+            return new JsonResult(new { success = true, palletCount = bol.PalletCount, crateCount = bol.CrateCount });
+        }
+        catch (Exception ex)
+        {
+            return BadRequest(new { success = false, message = ex.Message });
+        }
     }
 }
