@@ -184,6 +184,7 @@ public class ErrorLogTests
             VendorName = "Wolseley Industrial",
             PackingSlipNumber = "PS-WOL-777",
             ReceiverName = "Aaron Victoria",
+            Status = "Approved - Pending QA",
             ArrivalDateTime = DateTime.Now
         };
         db.ReceivingLogs.Add(recLog);
@@ -524,6 +525,7 @@ public class ErrorLogTests
             YardName = "Leduc",
             OriginYard = "Fulton",
             SourceBolId = 77,
+            Status = "Approved - Pending QA",
             ArrivalDateTime = DateTime.Now
         };
         db.ReceivingLogs.Add(entry);
@@ -558,5 +560,278 @@ public class ErrorLogTests
         Assert.Equal("Leduc", qMat.YardName);
         Assert.Equal("Fulton", qMat.OriginYard);
         Assert.Equal("Quarantine", qMat.TransactionType);
+    }
+
+    [Fact]
+    public async Task CarbonAudit_StrictYardMutationAuth_AllowsRouteButForbidsCrossYardQuarantineMutation()
+    {
+        var dbName = $"Audit_YardAuth_{Guid.NewGuid()}";
+        await using var db = CreateInMemoryDbContext(dbName);
+        var service = new ErrorLogService(db);
+
+        var interYardError = new InspectionError
+        {
+            JpKey = "251078C-XFER-99",
+            PoNumber = "AO26.BOL099",
+            VendorName = "Alstar Yard Transfer (Shep North)",
+            PackingSlipNumber = "AO26.BOL099",
+            ErrorType = "Damaged Goods",
+            ErrorDescription = "Damage on arrival at Shep South",
+            YardName = "Shep South",
+            OriginYard = "Shep North",
+            BallInCourt = "Materials / QA Admin",
+            Status = "Open",
+            IsResolved = false
+        };
+        db.InspectionErrors.Add(interYardError);
+        await db.SaveChangesAsync();
+        await service.SyncQuarantineInventoryAsync(interYardError);
+
+        var shepNorthPage = new ErrorLogModel(db, service, new UserPersonaService("shep-north"));
+
+        // 1. Shep North CAN view and horizontally route the Shep North -> Shep South error
+        await shepNorthPage.OnGetAsync();
+        Assert.Single(shepNorthPage.Errors);
+
+        var routeResult = await shepNorthPage.OnPostRouteErrorAsync(interYardError.Id, "Project Manager", "Marcus Vance", "Origin yard reviewing packaging logs");
+        Assert.IsType<RedirectToPageResult>(routeResult);
+        Assert.Equal("Project Manager", (await db.InspectionErrors.FindAsync(interYardError.Id))!.BallInCourt);
+
+        // 2. Shep North gets Forbid() trying to resolve/release Shep South's quarantine
+        var resolveForbid = await shepNorthPage.OnPostResolveErrorAsync(
+            interYardError.Id, "Approved for Use", "Unauthorized release", "Marcus Vance",
+            true, null, false, null, null, "Walkway");
+        Assert.IsType<ForbidResult>(resolveForbid);
+
+        // 3. Shep North gets Forbid() trying to create a manual error targeting Leduc (even if claiming OriginYard = Shep North)
+        var manualForbid = await shepNorthPage.OnPostCreateManualErrorAsync(
+            "251078C0999", "0999", "251078C", "Vendor", "PS-999", "Marcus Vance",
+            "Failed Chem", "Cross-yard injection attempt", "High", "1.00", "BOM-1",
+            "Valve", "HT-999", "Materials / QA Admin", 1, 1, 1, false, false,
+            yardName: "Leduc", originYard: "Shep North");
+        Assert.IsType<ForbidResult>(manualForbid);
+        Assert.False(await db.InspectionErrors.AnyAsync(e => e.JpKey == "251078C0999"));
+    }
+
+    [Fact]
+    public async Task CarbonAudit_PureQuantityShortage_WithReceivedGoodUnits_DoesNotCreateQuarantine()
+    {
+        var dbName = $"Audit_ShortageNoQuar_{Guid.NewGuid()}";
+        await using var db = CreateInMemoryDbContext(dbName);
+        var service = new ErrorLogService(db);
+        var pageModel = new ErrorLogModel(db, service, new UserPersonaService("shep-north"));
+
+        await pageModel.OnPostCreateManualErrorAsync(
+            jpKey: "251078C0501",
+            poNumber: "0501",
+            jobNumber: "251078C",
+            vendorName: "Comco Pipe",
+            packingSlipNumber: "PS-501",
+            inspectorName: "Marcus Vance",
+            errorType: "Quantity Shortage",
+            errorDescription: "Ordered 100, received 80 good units (20 short)",
+            severity: "High",
+            affectedLineNumber: "1.00",
+            bomId: "STUD-501",
+            itemDescription: "3/4\" Stud Bolts",
+            heatNumber: "HT-501",
+            ballInCourt: "Materials / QA Admin",
+            quantityOrdered: 100,
+            quantityDue: 100,
+            quantityReceived: 80,
+            isQcChecked: true,
+            isSubmittedToScm: false);
+
+        var err = await db.InspectionErrors.SingleAsync(e => e.JpKey == "251078C0501");
+        Assert.False(err.IsQuarantinedInInventory);
+        Assert.Null(err.QuarantineMaterialItemId);
+        Assert.Empty(await db.Materials.Where(m => m.TransactionType == "Quarantine").ToListAsync());
+    }
+
+    [Fact]
+    public async Task CarbonAudit_UnapprovedReceivingInspection_DoesNotPrematurelyQuarantine_AndClearsOrphans()
+    {
+        var dbName = $"Audit_UnapprovedNoQuar_{Guid.NewGuid()}";
+        await using var db = CreateInMemoryDbContext(dbName);
+        var service = new ErrorLogService(db);
+
+        var entry = new ReceivingLogEntry
+        {
+            Id = 55,
+            JpKey = "251078C0555",
+            JobNumber = "251078C",
+            PoNumber = "0555",
+            VendorName = "Westlund",
+            PackingSlipNumber = "PS-555",
+            ReceiverName = "Marcus Vance",
+            YardName = "Shep North",
+            Status = "Inspecting" // Still unapproved!
+        };
+        db.ReceivingLogs.Add(entry);
+
+        var line = new InspectionLineItem
+        {
+            Id = 550,
+            ReceivingLogEntryId = 55,
+            JpKey = "251078C0555",
+            PoNumber = "0555",
+            PoLineNumber = "1.00",
+            ItemDescription = "2\" Ball Valve",
+            BomId = "VLV-555",
+            QuantityOrdered = 4,
+            QuantityDue = 4,
+            QuantityReceivedThisShipment = 4,
+            HeatNumber = "HT-555",
+            HasError = true,
+            Notes = "Missing MTR"
+        };
+        db.InspectionLines.Add(line);
+        await db.SaveChangesAsync();
+
+        // 1. While Inspecting (unapproved), Reconcile creates the InspectionError but NOT a Quarantine MaterialItem
+        await service.ReconcileErrorsWithInspectionLinesAsync();
+        var err = await db.InspectionErrors.SingleAsync(e => e.ReceivingLogEntryId == 55);
+        Assert.False(err.IsQuarantinedInInventory);
+        Assert.Null(err.QuarantineMaterialItemId);
+        Assert.Empty(await db.Materials.ToListAsync());
+
+        // 2. Once Approved, Reconcile materializes the Quarantine MaterialItem
+        entry.Status = "Approved - Pending QA";
+        await db.SaveChangesAsync();
+        await service.ReconcileErrorsWithInspectionLinesAsync();
+
+        err = await db.InspectionErrors.SingleAsync(e => e.ReceivingLogEntryId == 55);
+        Assert.True(err.IsQuarantinedInInventory);
+        Assert.Single(await db.Materials.Where(m => m.LinkedErrorId == err.Id && m.TransactionType == "Quarantine").ToListAsync());
+
+        // 3. Clearing HasError removes BOTH the obsolete error AND its linked Quarantine MaterialItem
+        line.HasError = false;
+        await db.SaveChangesAsync();
+        await service.ReconcileErrorsWithInspectionLinesAsync();
+
+        Assert.Empty(await db.InspectionErrors.Where(e => e.ReceivingLogEntryId == 55).ToListAsync());
+        Assert.Empty(await db.Materials.Where(m => m.TransactionType == "Quarantine").ToListAsync());
+    }
+
+    [Fact]
+    public async Task CarbonAudit_AcceptedAsIsReleasesToRec_AndTerminalRmaRetiresQuarantineToTransferOut()
+    {
+        var dbName = $"Audit_Dispositions_{Guid.NewGuid()}";
+        await using var db = CreateInMemoryDbContext(dbName);
+        var service = new ErrorLogService(db);
+        var pageModel = new ErrorLogModel(db, service, new UserPersonaService("shep-north"));
+
+        var acceptAsIsErr = new InspectionError
+        {
+            JpKey = "251078C0601",
+            PoNumber = "0601",
+            VendorName = "Vendor A",
+            PackingSlipNumber = "PS-601",
+            ErrorType = "Spec / Quality Issue",
+            ErrorDescription = "Minor surface scratch",
+            YardName = "Shep North",
+            BomId = "FLG-601",
+            ItemDescription = "Flange 601",
+            QuantityReceived = 2
+        };
+        var rmaErr = new InspectionError
+        {
+            JpKey = "251078C0602",
+            PoNumber = "0602",
+            VendorName = "Vendor B",
+            PackingSlipNumber = "PS-602",
+            ErrorType = "Failed Chem",
+            ErrorDescription = "Failed chemistry test",
+            YardName = "Shep North",
+            BomId = "FLG-602",
+            ItemDescription = "Flange 602",
+            QuantityReceived = 3
+        };
+        db.InspectionErrors.AddRange(acceptAsIsErr, rmaErr);
+        await db.SaveChangesAsync();
+
+        await service.SyncQuarantineInventoryAsync(acceptAsIsErr);
+        await service.SyncQuarantineInventoryAsync(rmaErr);
+        Assert.Equal(2, await db.Materials.CountAsync(m => m.TransactionType == "Quarantine"));
+
+        // 1. Resolve with "Accepted As-Is (Minor Discrepancy)" -> releases to Rec
+        await pageModel.OnPostResolveErrorAsync(
+            acceptAsIsErr.Id, "Accepted As-Is (Minor Discrepancy)", "Minor cosmetic", "Aaron Victoria",
+            true, null, false, null, null, "Bay 2");
+
+        var mat1 = await db.Materials.SingleAsync(m => m.LinkedErrorId == acceptAsIsErr.Id);
+        Assert.Equal("Rec", mat1.TransactionType);
+        Assert.Equal("Released from Quarantine", mat1.Status);
+        Assert.Equal("Bay 2", mat1.BinLocation);
+        Assert.False((await db.InspectionErrors.FindAsync(acceptAsIsErr.Id))!.IsQuarantinedInInventory);
+
+        // 2. Resolve with "Return to Vendor (RMA)" -> retires Quarantine to Transfer Out
+        await pageModel.OnPostResolveErrorAsync(
+            rmaErr.Id, "Return to Vendor (RMA)", "RMA #9910 issued", "Aaron Victoria",
+            true, null, true, DateTime.Now, "RMA", null);
+
+        var mat2 = await db.Materials.SingleAsync(m => m.LinkedErrorId == rmaErr.Id);
+        Assert.Equal("Transfer Out", mat2.TransactionType);
+        Assert.Equal("Return to Vendor (RMA)", mat2.Status);
+        Assert.False((await db.InspectionErrors.FindAsync(rmaErr.Id))!.IsQuarantinedInInventory);
+
+        // Zero active Quarantine rows remain
+        Assert.Equal(0, await db.Materials.CountAsync(m => m.TransactionType == "Quarantine"));
+    }
+
+    [Fact]
+    public async Task CarbonAudit_ReopenAfterReleasedStockWasKitted_DoesNotDriveAvailableOnHandNegative()
+    {
+        var dbName = $"Audit_ReopenConsumed_{Guid.NewGuid()}";
+        await using var db = CreateInMemoryDbContext(dbName);
+        var service = new ErrorLogService(db);
+        var pageModel = new ErrorLogModel(db, service, new UserPersonaService("shep-north"));
+
+        var error = new InspectionError
+        {
+            JpKey = "251078C0701",
+            PoNumber = "0701",
+            VendorName = "Comco",
+            PackingSlipNumber = "PS-701",
+            ErrorType = "Missing MTR / Paperwork",
+            ErrorDescription = "Missing MTR",
+            YardName = "Shep North",
+            BomId = "VLV-701",
+            ItemDescription = "2\" Valve",
+            QuantityReceived = 5
+        };
+        db.InspectionErrors.Add(error);
+        await db.SaveChangesAsync();
+
+        await service.SyncQuarantineInventoryAsync(error);
+        await pageModel.OnPostResolveErrorAsync(
+            error.Id, "Approved for Use", "MTR received", "Marcus Vance",
+            true, null, false, null, null, "Walkway");
+
+        // Simulate 3 EA kitted/issued from the released 5 EA (leaving 2 EA AvailableOnHand)
+        db.Materials.Add(new MaterialItem
+        {
+            JobNumber = "251078",
+            PoNumber = "0701",
+            BomId = "VLV-701",
+            Description = "2\" Valve",
+            YardName = "Shep North",
+            TransactionType = "Kitted // Issued",
+            QuantityReceived = 3,
+            BinLocation = "Walkway"
+        });
+        await db.SaveChangesAsync();
+
+        // Reopen the error: since AvailableOnHand (2) < linkedQty (5), must NOT flip Rec back to Quarantine
+        await pageModel.OnPostReopenErrorAsync(error.Id, "Audit flagged missing heat cert page 2");
+
+        var reopened = await db.InspectionErrors.FindAsync(error.Id);
+        Assert.NotNull(reopened);
+        Assert.False(reopened!.IsResolved);
+        Assert.False(reopened.IsQuarantinedInInventory);
+        Assert.Contains("cannot re-quarantine", reopened.ResolutionNotes, StringComparison.OrdinalIgnoreCase);
+
+        var releasedMat = await db.Materials.FindAsync(reopened.QuarantineMaterialItemId!.Value);
+        Assert.Equal("Rec", releasedMat!.TransactionType); // Remains Rec so AvailableOnHand stays +2 (not -3)
     }
 }

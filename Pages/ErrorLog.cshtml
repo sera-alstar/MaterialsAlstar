@@ -662,7 +662,13 @@
                             <!-- 10. Actions -->
                             <td style="text-align: center;">
                                 <div class="d-flex flex-column gap-1 align-items-center">
-                                    @if (!err.IsResolved)
+                                    @if (!Model.CanAccessYard(effectiveYard))
+                                    {
+                                        <span class="badge bg-light text-muted border small py-1 px-2" title="Physical stock is held at @effectiveYard; only @effectiveYard or Dev Admin can resolve or reopen quarantine">
+                                            <i class="bi bi-lock me-1"></i>Held at @effectiveYard
+                                        </span>
+                                    }
+                                    else if (!err.IsResolved)
                                     {
                                         <button type="button"
                                                 class="btn btn-sm btn-success fw-bold text-white shadow-sm w-100"
