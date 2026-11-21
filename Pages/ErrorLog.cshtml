@@ -44,11 +44,23 @@
     </div>
 
     <div class="hs-title-row">
-        <div class="d-flex align-items-center gap-3">
+        <div class="d-flex align-items-center gap-2 flex-wrap">
             <h1 class="hs-page-title mb-0">
                 <i class="bi bi-exclamation-triangle-fill text-danger me-2"></i>Receiving Inspection Error Log
                 <span class="hs-count-badge" id="recordCountBadge">@Model.Errors.Count issues</span>
             </h1>
+            @if (Model.IsDevAdmin)
+            {
+                <span class="badge bg-dark text-white px-2 py-1 small fw-semibold" title="Viewing discrepancies across all 4 yards">
+                    <i class="bi bi-globe2 me-1"></i> Global View (All Yards)
+                </span>
+            }
+            else
+            {
+                <span class="badge bg-primary-subtle text-primary border border-primary-subtle px-2 py-1 small fw-bold" title="Includes local yard discrepancies and shared inter-yard transfers">
+                    <i class="bi bi-geo-alt-fill me-1"></i> Yard: @Model.CurrentPersona.AssignedYard (incl. Inter-Yard)
+                </span>
+            }
             @if (Model.OpenErrorsCount > 0)
             {
                 <span class="badge bg-danger-subtle text-danger border border-danger-subtle px-2 py-1 small fw-bold">
@@ -110,9 +122,9 @@
                     <div class="row g-3 h-100">
                         <!-- 1. Total Errors Logged -->
                         <div class="col-12 col-sm-6 col-md-4">
-                            <div class="card border-0 shadow-sm rounded-3 p-3 bg-white h-100 border-start border-4 border-primary kpi-interactive-card @(Model.StatusFilter == "all" && Model.BallInCourtFilter == "all" && Model.QcFilter == "all" && Model.ScmFilter == "all" ? "ring-active-card" : "")" id="kpiCard_total">
+                            <div class="card border-0 shadow-sm rounded-3 p-3 bg-white h-100 border-start border-4 border-primary kpi-interactive-card @(Model.StatusFilter == "all" && Model.BallInCourtFilter == "all" && Model.QcFilter == "all" && Model.ScmFilter == "all" && Model.YardFilter == "all" ? "ring-active-card" : "")" id="kpiCard_total">
                                 <div class="d-flex align-items-center justify-content-between mb-1">
-                                    <a asp-page="/ErrorLog" asp-route-StatusFilter="all" class="text-muted small fw-semibold text-uppercase text-decoration-none stretched-link-title">Total Discrepancies</a>
+                                    <a asp-page="/ErrorLog" asp-route-StatusFilter="all" asp-route-YardFilter="@Model.YardFilter" class="text-muted small fw-semibold text-uppercase text-decoration-none stretched-link-title">Total Discrepancies</a>
                                     <div class="d-flex align-items-center gap-1">
                                         <span class="badge bg-light text-dark border font-monospace kpi-min-badge d-none">@Model.TotalErrorsCount</span>
                                         <i class="bi bi-exclamation-diamond-fill text-primary fs-6"></i>
@@ -121,12 +133,12 @@
                                         </button>
                                     </div>
                                 </div>
-                                <a asp-page="/ErrorLog" asp-route-StatusFilter="all" class="text-decoration-none kpi-card-details">
+                                <a asp-page="/ErrorLog" asp-route-StatusFilter="all" asp-route-YardFilter="@Model.YardFilter" class="text-decoration-none kpi-card-details">
                                     <div class="d-flex align-items-baseline gap-2">
                                         <span class="fs-2 fw-bold text-dark">@Model.TotalErrorsCount</span>
                                         <span class="text-muted small">logged</span>
                                     </div>
-                                    <div class="text-muted small mt-1">All inspection discrepancies</div>
+                                    <div class="text-muted small mt-1">All accessible discrepancies</div>
                                 </a>
                             </div>
                         </div>
@@ -135,7 +147,7 @@
                         <div class="col-12 col-sm-6 col-md-4">
                             <div class="card border-0 shadow-sm rounded-3 p-3 bg-white h-100 border-start border-4 border-indigo kpi-interactive-card @(Model.BallInCourtFilter == "Materials / QA Admin" ? "ring-active-card" : "")" style="border-left-color: #4f46e5 !important;" id="kpiCard_qa">
                                 <div class="d-flex align-items-center justify-content-between mb-1">
-                                    <a asp-page="/ErrorLog" asp-route-BallInCourtFilter="Materials / QA Admin" class="text-muted small fw-semibold text-uppercase text-decoration-none">QA / Admin Court</a>
+                                    <a asp-page="/ErrorLog" asp-route-BallInCourtFilter="Materials / QA Admin" asp-route-YardFilter="@Model.YardFilter" class="text-muted small fw-semibold text-uppercase text-decoration-none">QA / Admin Court</a>
                                     <div class="d-flex align-items-center gap-1">
                                         <span class="badge bg-indigo-subtle text-indigo border font-monospace kpi-min-badge d-none">@Model.BicQaCount</span>
                                         <i class="bi bi-person-gear fs-6" style="color: #4f46e5;"></i>
@@ -144,7 +156,7 @@
                                         </button>
                                     </div>
                                 </div>
-                                <a asp-page="/ErrorLog" asp-route-BallInCourtFilter="Materials / QA Admin" class="text-decoration-none kpi-card-details">
+                                <a asp-page="/ErrorLog" asp-route-BallInCourtFilter="Materials / QA Admin" asp-route-YardFilter="@Model.YardFilter" class="text-decoration-none kpi-card-details">
                                     <div class="d-flex align-items-baseline gap-2">
                                         <span class="fs-2 fw-bold" style="color: #4f46e5;">@Model.BicQaCount</span>
                                         <span class="text-muted small">active</span>
@@ -158,7 +170,7 @@
                         <div class="col-12 col-sm-6 col-md-4">
                             <div class="card border-0 shadow-sm rounded-3 p-3 bg-white h-100 border-start border-4 border-warning kpi-interactive-card @(Model.BallInCourtFilter == "Project Manager" ? "ring-active-card" : "")" id="kpiCard_pm">
                                 <div class="d-flex align-items-center justify-content-between mb-1">
-                                    <a asp-page="/ErrorLog" asp-route-BallInCourtFilter="Project Manager" class="text-muted small fw-semibold text-uppercase text-decoration-none">PM Assessment</a>
+                                    <a asp-page="/ErrorLog" asp-route-BallInCourtFilter="Project Manager" asp-route-YardFilter="@Model.YardFilter" class="text-muted small fw-semibold text-uppercase text-decoration-none">PM Assessment</a>
                                     <div class="d-flex align-items-center gap-1">
                                         <span class="badge bg-warning-subtle text-dark border font-monospace kpi-min-badge d-none">@Model.BicPmCount</span>
                                         <i class="bi bi-briefcase-fill text-warning fs-6"></i>
@@ -167,7 +179,7 @@
                                         </button>
                                     </div>
                                 </div>
-                                <a asp-page="/ErrorLog" asp-route-BallInCourtFilter="Project Manager" class="text-decoration-none kpi-card-details">
+                                <a asp-page="/ErrorLog" asp-route-BallInCourtFilter="Project Manager" asp-route-YardFilter="@Model.YardFilter" class="text-decoration-none kpi-card-details">
                                     <div class="d-flex align-items-baseline gap-2">
                                         <span class="fs-2 fw-bold text-warning">@Model.BicPmCount</span>
                                         <span class="text-muted small">routed to PM</span>
@@ -181,7 +193,7 @@
                         <div class="col-12 col-sm-6 col-md-4">
                             <div class="card border-0 shadow-sm rounded-3 p-3 bg-white h-100 border-start border-4 border-purple kpi-interactive-card @(Model.BallInCourtFilter == "Vendor" ? "ring-active-card" : "")" style="border-left-color: #9333ea !important;" id="kpiCard_vendor">
                                 <div class="d-flex align-items-center justify-content-between mb-1">
-                                    <a asp-page="/ErrorLog" asp-route-BallInCourtFilter="Vendor" class="text-muted small fw-semibold text-uppercase text-decoration-none">Vendor Court</a>
+                                    <a asp-page="/ErrorLog" asp-route-BallInCourtFilter="Vendor" asp-route-YardFilter="@Model.YardFilter" class="text-muted small fw-semibold text-uppercase text-decoration-none">Vendor Court</a>
                                     <div class="d-flex align-items-center gap-1">
                                         <span class="badge bg-purple-subtle text-purple border font-monospace kpi-min-badge d-none">@Model.BicVendorCount</span>
                                         <i class="bi bi-truck fs-6" style="color: #9333ea;"></i>
@@ -190,7 +202,7 @@
                                         </button>
                                     </div>
                                 </div>
-                                <a asp-page="/ErrorLog" asp-route-BallInCourtFilter="Vendor" class="text-decoration-none kpi-card-details">
+                                <a asp-page="/ErrorLog" asp-route-BallInCourtFilter="Vendor" asp-route-YardFilter="@Model.YardFilter" class="text-decoration-none kpi-card-details">
                                     <div class="d-flex align-items-baseline gap-2">
                                         <span class="fs-2 fw-bold" style="color: #9333ea;">@Model.BicVendorCount</span>
                                         <span class="text-muted small">at vendor</span>
@@ -204,7 +216,7 @@
                         <div class="col-12 col-sm-6 col-md-4">
                             <div class="card border-0 shadow-sm rounded-3 p-3 bg-white h-100 border-start border-4 border-info kpi-interactive-card @(Model.BallInCourtFilter == "Client" ? "ring-active-card" : "")" id="kpiCard_client">
                                 <div class="d-flex align-items-center justify-content-between mb-1">
-                                    <a asp-page="/ErrorLog" asp-route-BallInCourtFilter="Client" class="text-muted small fw-semibold text-uppercase text-decoration-none">Client Concession</a>
+                                    <a asp-page="/ErrorLog" asp-route-BallInCourtFilter="Client" asp-route-YardFilter="@Model.YardFilter" class="text-muted small fw-semibold text-uppercase text-decoration-none">Client Concession</a>
                                     <div class="d-flex align-items-center gap-1">
                                         <span class="badge bg-info-subtle text-dark border font-monospace kpi-min-badge d-none">@Model.BicClientCount</span>
                                         <i class="bi bi-building-check text-info fs-6"></i>
@@ -213,7 +225,7 @@
                                         </button>
                                     </div>
                                 </div>
-                                <a asp-page="/ErrorLog" asp-route-BallInCourtFilter="Client" class="text-decoration-none kpi-card-details">
+                                <a asp-page="/ErrorLog" asp-route-BallInCourtFilter="Client" asp-route-YardFilter="@Model.YardFilter" class="text-decoration-none kpi-card-details">
                                     <div class="d-flex align-items-baseline gap-2">
                                         <span class="fs-2 fw-bold text-info">@Model.BicClientCount</span>
                                         <span class="text-muted small">at client</span>
@@ -241,7 +253,7 @@
                                         <span class="fs-2 fw-bold text-danger">@Model.QuarantinedCount</span>
                                         <span class="text-muted small">quarantined</span>
                                     </div>
-                                    <div class="text-muted small mt-1">Material synced in shop quarantine</div>
+                                    <div class="text-muted small mt-1">Material synced in yard quarantine</div>
                                 </div>
                             </div>
                         </div>
@@ -288,7 +300,7 @@
                        name="SearchTerm"
                        id="errorSearchInput"
                        class="form-control form-control-sm ps-5 pe-4 rounded-pill"
-                       placeholder="Search JP Key, PO#, Vendor, Heat#, Item, BIC..."
+                       placeholder="Search JP Key, PO#, Vendor, Yard, Heat#, Item..."
                        value="@Model.SearchTerm" />
                 @if (!string.IsNullOrEmpty(Model.SearchTerm))
                 {
@@ -302,10 +314,24 @@
 
         <!-- Right: Dropdown Filters -->
         <div class="d-flex align-items-center gap-2 flex-wrap">
+            @if (Model.IsDevAdmin)
+            {
+                <div class="d-flex align-items-center gap-1">
+                    <span class="text-muted small fw-semibold">Yard:</span>
+                    <select name="YardFilter" class="form-select form-select-sm" style="width: 140px;" onchange="this.form.submit()">
+                        <option value="all" selected="@(Model.YardFilter == "all")">All Yards</option>
+                        @foreach (var y in Model.YardOptions)
+                        {
+                            <option value="@y" selected="@(Model.YardFilter == y)">@y</option>
+                        }
+                    </select>
+                </div>
+            }
+
             <!-- Ball-In-Court Filter -->
             <div class="d-flex align-items-center gap-1">
                 <span class="text-muted small fw-semibold">Ball in Court:</span>
-                <select name="BallInCourtFilter" class="form-select form-select-sm" style="width: 165px;" onchange="this.form.submit()">
+                <select name="BallInCourtFilter" class="form-select form-select-sm" style="width: 155px;" onchange="this.form.submit()">
                     <option value="all" selected="@(Model.BallInCourtFilter == "all")">All Stages</option>
                     <option value="Materials / QA Admin" selected="@(Model.BallInCourtFilter == "Materials / QA Admin")">QA Admin</option>
                     <option value="Project Manager" selected="@(Model.BallInCourtFilter == "Project Manager")">Project Manager</option>
@@ -319,7 +345,7 @@
             <!-- Status Filter -->
             <div class="d-flex align-items-center gap-1">
                 <span class="text-muted small fw-semibold">Status:</span>
-                <select name="StatusFilter" class="form-select form-select-sm" style="width: 130px;" onchange="this.form.submit()">
+                <select name="StatusFilter" class="form-select form-select-sm" style="width: 125px;" onchange="this.form.submit()">
                     <option value="all" selected="@(Model.StatusFilter == "all")">All Statuses</option>
                     <option value="open" selected="@(Model.StatusFilter == "open")">Open Only</option>
                     <option value="in_review" selected="@(Model.StatusFilter == "in_review")">In Review</option>
@@ -332,7 +358,7 @@
             {
                 <div class="d-flex align-items-center gap-1">
                     <span class="text-muted small fw-semibold">Type:</span>
-                    <select name="ErrorTypeFilter" class="form-select form-select-sm" style="width: 155px;" onchange="this.form.submit()">
+                    <select name="ErrorTypeFilter" class="form-select form-select-sm" style="width: 150px;" onchange="this.form.submit()">
                         <option value="all" selected="@(Model.ErrorTypeFilter == "all")">All Types</option>
                         @foreach (var opt in Model.ErrorTypeOptions)
                         {
@@ -345,7 +371,7 @@
             <!-- QC Check Filter -->
             <div class="d-flex align-items-center gap-1">
                 <span class="text-muted small fw-semibold">QC:</span>
-                <select name="QcFilter" class="form-select form-select-sm" style="width: 125px;" onchange="this.form.submit()">
+                <select name="QcFilter" class="form-select form-select-sm" style="width: 120px;" onchange="this.form.submit()">
                     <option value="all" selected="@(Model.QcFilter == "all")">All QC</option>
                     <option value="checked" selected="@(Model.QcFilter == "checked")">QC Checked</option>
                     <option value="pending" selected="@(Model.QcFilter == "pending")">Pending QC</option>
@@ -355,7 +381,7 @@
             <!-- SCM Submission Filter -->
             <div class="d-flex align-items-center gap-1">
                 <span class="text-muted small fw-semibold">SCM:</span>
-                <select name="ScmFilter" class="form-select form-select-sm" style="width: 135px;" onchange="this.form.submit()">
+                <select name="ScmFilter" class="form-select form-select-sm" style="width: 130px;" onchange="this.form.submit()">
                     <option value="all" selected="@(Model.ScmFilter == "all")">All SCM</option>
                     <option value="submitted" selected="@(Model.ScmFilter == "submitted")">Submitted</option>
                     <option value="pending" selected="@(Model.ScmFilter == "pending")">Awaiting</option>
@@ -363,7 +389,7 @@
             </div>
 
             <!-- Clear All Filters Link -->
-            @if (!string.IsNullOrEmpty(Model.SearchTerm) || Model.StatusFilter != "all" || Model.BallInCourtFilter != "all" || Model.QcFilter != "all" || Model.ScmFilter != "all" || Model.ErrorTypeFilter != "all")
+            @if (!string.IsNullOrEmpty(Model.SearchTerm) || Model.StatusFilter != "all" || Model.BallInCourtFilter != "all" || Model.QcFilter != "all" || Model.ScmFilter != "all" || Model.ErrorTypeFilter != "all" || Model.YardFilter != "all")
             {
                 <a asp-page="/ErrorLog" class="btn btn-sm btn-link text-decoration-none text-muted ps-1">
                     <i class="bi bi-arrow-counterclockwise"></i> Reset
@@ -381,7 +407,7 @@
             <i class="bi bi-shield-check text-success display-4 mb-3 d-block"></i>
             <h5 class="fw-bold text-dark">No inspection errors found</h5>
             <p class="mb-3">
-                @if (!string.IsNullOrEmpty(Model.SearchTerm) || Model.StatusFilter != "all" || Model.BallInCourtFilter != "all" || Model.QcFilter != "all" || Model.ScmFilter != "all")
+                @if (!string.IsNullOrEmpty(Model.SearchTerm) || Model.StatusFilter != "all" || Model.BallInCourtFilter != "all" || Model.QcFilter != "all" || Model.ScmFilter != "all" || Model.YardFilter != "all" || Model.ErrorTypeFilter != "all")
                 {
                     <span>No errors match your current search or filter criteria.</span>
                 }
@@ -400,7 +426,7 @@
             <table class="table hs-table table-hover align-middle mb-0" id="errorLogTable">
                 <thead class="table-light">
                     <tr>
-                        <th style="min-width: 125px;">JP Key</th>
+                        <th style="min-width: 125px;">JP Key &amp; Yard</th>
                         <th style="min-width: 140px;">Vendor &amp; PO</th>
                         <th style="min-width: 110px;">Packing Slip #</th>
                         <th style="min-width: 180px;">Item &amp; Heat #</th>
@@ -417,21 +443,37 @@
                     {
                         var rowClass = err.IsResolved ? "table-light opacity-85" : "";
                         var history = Model.GetRoutingHistory(err);
+                        var historyJson = System.Text.Json.JsonSerializer.Serialize(history);
                         var bicClass = err.IsResolved ? "bic-resolved" :
                                        err.BallInCourt == "Project Manager" ? "bic-pm" :
                                        err.BallInCourt == "Vendor" ? "bic-vendor" :
                                        err.BallInCourt == "Client" ? "bic-client" :
                                        err.BallInCourt == "Recognized" ? "bic-recognized" : "bic-qa";
+                        var effectiveYard = string.IsNullOrWhiteSpace(err.YardName) ? "Shep North" : err.YardName;
 
                         <tr class="@rowClass">
-                            <!-- 1. JP Key -->
+                            <!-- 1. JP Key & Yard Scope Pill -->
                             <td>
                                 <div class="d-flex align-items-center gap-1">
                                     <span class="badge bg-dark font-monospace fw-bold fs-6">@err.JpKey</span>
                                 </div>
+                                <div class="mt-1">
+                                    @if (!string.IsNullOrWhiteSpace(err.OriginYard))
+                                    {
+                                        <span class="yard-pill-interyard" title="Inter-yard transfer discrepancy visible to both @err.OriginYard and @effectiveYard">
+                                            <i class="bi bi-truck"></i> @err.OriginYard &rarr; @effectiveYard
+                                        </span>
+                                    }
+                                    else
+                                    {
+                                        <span class="yard-pill" title="Yard location: @effectiveYard">
+                                            <i class="bi bi-geo-alt-fill text-primary"></i> @effectiveYard
+                                        </span>
+                                    }
+                                </div>
                                 @if (!string.IsNullOrEmpty(err.JobNumber))
                                 {
-                                    <div class="text-muted small" style="font-size: 11px;">
+                                    <div class="text-muted small mt-1" style="font-size: 11px;">
                                         Job: <span class="fw-semibold">@err.JobNumber</span>
                                     </div>
                                 }
@@ -466,14 +508,14 @@
                                     }
                                     @if (err.IsQuarantinedInInventory && !err.IsResolved)
                                     {
-                                        <span class="quarantine-tag-active" title="Idempotently quarantined in shop inventory ledger">
-                                            <i class="bi bi-shield-slash"></i> Quarantine
+                                        <span class="quarantine-tag-active" title="Idempotently quarantined in @effectiveYard shop inventory ledger">
+                                            <i class="bi bi-shield-slash"></i> Quarantine (@effectiveYard)
                                         </span>
                                     }
                                     else if (err.IsResolved && (err.ResolutionAction?.Contains("Approved") == true))
                                     {
-                                        <span class="quarantine-tag-released" title="Released from quarantine to shop inventory">
-                                            <i class="bi bi-check2"></i> Released
+                                        <span class="quarantine-tag-released" title="Released from quarantine to @effectiveYard shop inventory">
+                                            <i class="bi bi-check2"></i> Released (@effectiveYard)
                                         </span>
                                     }
                                 </div>
@@ -488,7 +530,11 @@
                                     @if (!err.IsResolved)
                                     {
                                         <button type="button" class="btn btn-sm btn-link text-decoration-none p-0 fw-semibold" style="font-size: 11px;"
-                                                onclick="openRouteModal(@err.Id, '@Html.Raw(err.JpKey)', '@Html.Raw(err.BallInCourt)', '@Html.Raw(System.Web.HttpUtility.JavaScriptStringEncode(err.ErrorType))')">
+                                                data-error-id="@err.Id"
+                                                data-jp-key="@err.JpKey"
+                                                data-current-stage="@err.BallInCourt"
+                                                data-error-type="@err.ErrorType"
+                                                onclick="openRouteModalFromBtn(this)">
                                             <i class="bi bi-arrow-left-right me-1"></i> Route
                                         </button>
                                     }
@@ -571,7 +617,9 @@
                                             }
                                         }
                                         <button type="button" class="btn btn-sm btn-link text-muted p-0 ms-1" style="font-size: 10.5px;"
-                                                onclick='openAuditHistoryModal(@Html.Raw(System.Text.Json.JsonSerializer.Serialize(history)), "@Html.Raw(err.JpKey)")' title="View complete audit trail">
+                                                data-history="@historyJson"
+                                                data-jp-key="@err.JpKey"
+                                                onclick="openAuditHistoryModalFromBtn(this)" title="View complete audit trail">
                                             <i class="bi bi-clock-history"></i>
                                         </button>
                                     </div>
@@ -619,7 +667,19 @@
                                         <button type="button"
                                                 class="btn btn-sm btn-success fw-bold text-white shadow-sm w-100"
                                                 style="font-size: 12px;"
-                                                onclick="openResolveModal(@err.Id, '@Html.Raw(err.JpKey)', '@Html.Raw(err.VendorName)', '@Html.Raw(err.PoNumber)', '@Html.Raw(err.PackingSlipNumber)', '@Html.Raw(err.ErrorType)', '@Html.Raw(System.Web.HttpUtility.JavaScriptStringEncode(err.ErrorDescription))', @(err.IsQcChecked ? "true" : "false"), @(err.IsSubmittedToScm ? "true" : "false"), '@(err.ScmSubmittedAt?.ToString("yyyy-MM-ddTHH:mm") ?? "")', '@Html.Raw(System.Web.HttpUtility.JavaScriptStringEncode(err.ScmNotes ?? ""))')">
+                                                data-error-id="@err.Id"
+                                                data-jp-key="@err.JpKey"
+                                                data-vendor="@err.VendorName"
+                                                data-po="@err.PoNumber"
+                                                data-slip="@err.PackingSlipNumber"
+                                                data-error-type="@err.ErrorType"
+                                                data-error-desc="@err.ErrorDescription"
+                                                data-yard="@effectiveYard"
+                                                data-qc-checked="@(err.IsQcChecked ? "true" : "false")"
+                                                data-scm-submitted="@(err.IsSubmittedToScm ? "true" : "false")"
+                                                data-scm-date="@(err.ScmSubmittedAt?.ToString("yyyy-MM-ddTHH:mm") ?? "")"
+                                                data-scm-notes="@(err.ScmNotes ?? "")"
+                                                onclick="openResolveModalFromBtn(this)">
                                             <i class="bi bi-check2-circle me-1"></i> Resolve
                                         </button>
                                     }
@@ -627,6 +687,7 @@
                                     {
                                         <form method="post" asp-page-handler="ReopenError" onsubmit="return confirm('Are you sure you want to reopen this inspection error?');">
                                             <input type="hidden" name="errorId" value="@err.Id" />
+                                            <input type="hidden" name="YardFilter" value="@Model.YardFilter" />
                                             <button type="submit" class="btn btn-sm btn-outline-warning w-100" style="font-size: 11px;" title="Reopen this discrepancy">
                                                 <i class="bi bi-arrow-counterclockwise me-1"></i> Reopen
                                             </button>
@@ -655,6 +716,7 @@
         <div class="modal-content shadow border-0">
             <form method="post" asp-page-handler="RouteError">
                 <input type="hidden" name="errorId" id="routeModalErrorId" value="" />
+                <input type="hidden" name="YardFilter" value="@Model.YardFilter" />
 
                 <div class="modal-header bg-primary text-white">
                     <h5 class="modal-title fw-bold" id="routeErrorModalLabel">
@@ -673,6 +735,10 @@
                             <span class="small text-muted">Current Ball in Court:</span>
                             <span class="badge bg-primary-subtle text-primary border font-monospace" id="routeModalCurrentStage">--</span>
                         </div>
+                        <div class="d-flex align-items-center justify-content-between mt-1">
+                            <span class="small text-muted">Error Type:</span>
+                            <span class="small fw-semibold text-dark" id="routeModalErrorType">--</span>
+                        </div>
                     </div>
 
                     <div class="mb-3">
@@ -688,7 +754,7 @@
 
                     <div class="mb-3">
                         <label class="form-label fw-bold small text-dark">Actor / Initiator <span class="text-danger">*</span></label>
-                        <input type="text" name="actor" class="form-control form-control-sm" value="Aaron Victoria" required />
+                        <input type="text" name="actor" class="form-control form-control-sm" value="@Model.CurrentPersona.DisplayName" required />
                     </div>
 
                     <div class="mb-3">
@@ -744,6 +810,7 @@
         <div class="modal-content shadow border-0">
             <form method="post" asp-page-handler="ResolveError">
                 <input type="hidden" name="errorId" id="resolveErrorId" value="" />
+                <input type="hidden" name="YardFilter" value="@Model.YardFilter" />
 
                 <div class="modal-header bg-success text-white">
                     <h5 class="modal-title fw-bold" id="resolveErrorModalLabel">
@@ -774,7 +841,7 @@
                             </div>
                         </div>
                         <div class="mt-2 pt-2 border-top">
-                            <span class="text-muted small fw-semibold">Flagged Error:</span>
+                            <span class="text-muted small fw-semibold">Flagged Error (<span id="resolveModalYard">--</span>):</span>
                             <span class="badge bg-danger-subtle text-danger border border-danger-subtle ms-1" id="resolveModalErrorType">Discrepancy</span>
                             <div class="small text-dark mt-1" id="resolveModalErrorDesc">--</div>
                         </div>
@@ -805,17 +872,17 @@
                             <label class="form-label fw-bold text-dark small mb-1">
                                 Resolved By <span class="text-danger">*</span>
                             </label>
-                            <input type="text" name="resolvedBy" class="form-control form-control-sm" value="Aaron Victoria" required />
+                            <input type="text" name="resolvedBy" class="form-control form-control-sm" value="@Model.CurrentPersona.DisplayName" required />
                         </div>
 
                         <!-- Release Bin Location (Visible when Approved for Use / Deviation) -->
                         <div class="col-12" id="releaseBinContainer" style="display: none;">
                             <div class="p-2 rounded bg-success-subtle border border-success-subtle">
                                 <label class="form-label fw-bold text-success small mb-1">
-                                    <i class="bi bi-box-arrow-down me-1"></i>Release to Shop Bin Location
+                                    <i class="bi bi-box-arrow-down me-1"></i>Release to Shop Bin Location (<span id="releaseBinYardLabel">Yard</span>)
                                 </label>
                                 <input type="text" name="releaseBin" id="resolveModalReleaseBin" class="form-control form-control-sm" value="Walkway" placeholder="e.g. Walkway, Bay 2, Rack A-1" />
-                                <div class="text-muted" style="font-size: 11px;">Material will automatically transition from Quarantine to Active Inventory (Rec) at this location.</div>
+                                <div class="text-muted" style="font-size: 11px;">Material will automatically transition from Quarantine to Active Inventory (Rec) inside the assigned yard at this bin location.</div>
                             </div>
                         </div>
 
@@ -887,6 +954,7 @@
     <div class="modal-dialog modal-dialog-centered modal-lg">
         <div class="modal-content shadow border-0">
             <form method="post" asp-page-handler="CreateManualError">
+                <input type="hidden" name="YardFilter" value="@Model.YardFilter" />
                 <div class="modal-header bg-danger text-white">
                     <h5 class="modal-title fw-bold" id="createManualErrorModalLabel">
                         <i class="bi bi-exclamation-triangle-fill me-2"></i>Stage 1: Log Inspection Discrepancy
@@ -914,6 +982,36 @@
                             <input type="text" name="jobNumber" class="form-control form-control-sm font-monospace" value="251078" />
                         </div>
 
+                        <!-- Receiving Yard & Optional Origin Yard (Inter-Yard) -->
+                        <div class="col-md-6">
+                            <label class="form-label fw-bold text-dark small mb-1">Receiving Yard <span class="text-danger">*</span></label>
+                            @if (Model.IsDevAdmin)
+                            {
+                                <select name="yardName" class="form-select form-select-sm" required>
+                                    @foreach (var y in Model.YardOptions)
+                                    {
+                                        <option value="@y" selected="@(y == "Shep North")">@y</option>
+                                    }
+                                </select>
+                            }
+                            else
+                            {
+                                <input type="text" class="form-control form-control-sm" value="@Model.CurrentPersona.AssignedYard" readonly />
+                                <input type="hidden" name="yardName" value="@Model.CurrentPersona.AssignedYard" />
+                            }
+                        </div>
+
+                        <div class="col-md-6">
+                            <label class="form-label fw-bold text-dark small mb-1">Origin Yard (Inter-Yard Transfer Only)</label>
+                            <select name="originYard" class="form-select form-select-sm">
+                                <option value="">None (Direct Vendor Shipment)</option>
+                                @foreach (var y in Model.YardOptions)
+                                {
+                                    <option value="@y">@y</option>
+                                }
+                            </select>
+                        </div>
+
                         <!-- Vendor Name -->
                         <div class="col-md-6">
                             <label class="form-label fw-bold text-dark small mb-1">Vendor Name <span class="text-danger">*</span></label>
@@ -929,7 +1027,7 @@
                         <!-- Item Description -->
                         <div class="col-md-6">
                             <label class="form-label fw-bold text-dark small mb-1">Item Description</label>
-                            <input type="text" name="itemDescription" class="form-control form-control-sm" placeholder="e.g. 2\" 300# Flange / Pipe Spool" />
+                            <input type="text" name="itemDescription" class="form-control form-control-sm" placeholder="e.g. 2&quot; 300# Flange / Pipe Spool" />
                         </div>
 
                         <!-- Heat Number -->
@@ -941,7 +1039,7 @@
                         <!-- Inspector -->
                         <div class="col-md-6">
                             <label class="form-label fw-bold text-dark small mb-1">Inspector / Receiver Name</label>
-                            <input type="text" name="inspectorName" class="form-control form-control-sm" value="Aaron Victoria" />
+                            <input type="text" name="inspectorName" class="form-control form-control-sm" value="@Model.CurrentPersona.DisplayName" />
                         </div>
 
                         <!-- Discrepancy Type (Stage 1 Rich Dispositions) -->
@@ -1132,23 +1230,20 @@
             var canvas = document.getElementById('errorStatusPieChart');
             if (!canvas || !canvas.getContext) return;
             var ctx = canvas.getContext('2d');
-            var tooltip = document.getElementById('pieChartTooltip');
             var toggleListEl = document.getElementById('pieStatusToggleList');
             var totalBadgeEl = document.getElementById('pieChartActiveTotalBadge');
 
             var dataSlices = [
-                { key: 'qa', label: 'QA Admin', count: @Model.BicQaCount, color: '#4f46e5', filterUrl: '@Url.Page("/ErrorLog")?BallInCourtFilter=Materials+%2F+QA+Admin', enabled: true },
-                { key: 'pm', label: 'Project Mgr', count: @Model.BicPmCount, color: '#f59e0b', filterUrl: '@Url.Page("/ErrorLog")?BallInCourtFilter=Project+Manager', enabled: true },
-                { key: 'vendor', label: 'Vendor', count: @Model.BicVendorCount, color: '#9333ea', filterUrl: '@Url.Page("/ErrorLog")?BallInCourtFilter=Vendor', enabled: true },
-                { key: 'client', label: 'Client', count: @Model.BicClientCount, color: '#0ea5e9', filterUrl: '@Url.Page("/ErrorLog")?BallInCourtFilter=Client', enabled: true },
-                { key: 'resolved', label: 'Resolved', count: @Model.ResolvedErrorsCount, color: '#10b981', filterUrl: '@Url.Page("/ErrorLog")?BallInCourtFilter=Resolved', enabled: true }
+                { key: 'qa', label: 'QA Admin', count: @Model.BicQaCount, color: '#4f46e5', enabled: true },
+                { key: 'pm', label: 'Project Mgr', count: @Model.BicPmCount, color: '#f59e0b', enabled: true },
+                { key: 'vendor', label: 'Vendor', count: @Model.BicVendorCount, color: '#9333ea', enabled: true },
+                { key: 'client', label: 'Client', count: @Model.BicClientCount, color: '#0ea5e9', enabled: true },
+                { key: 'resolved', label: 'Resolved', count: @Model.ResolvedErrorsCount, color: '#10b981', enabled: true }
             ];
 
             var cx = canvas.width / 2;
             var cy = canvas.height / 2;
             var outerRadius = Math.min(cx, cy) - 8;
-            var hoveredIndex = -1;
-            var sliceAngles = [];
 
             function getActiveTotal() {
                 return dataSlices.reduce(function(acc, s) { return acc + (s.enabled ? s.count : 0); }, 0);
@@ -1183,7 +1278,6 @@
 
             function drawChart() {
                 ctx.clearRect(0, 0, canvas.width, canvas.height);
-                sliceAngles = [];
                 var activeTotal = getActiveTotal();
                 var enabledSlices = dataSlices.filter(function(s) { return s.enabled; });
 
@@ -1203,29 +1297,20 @@
                 var startAngle = -Math.PI / 2;
                 var nonZeroSlices = dataSlices.filter(function(s) { return s.enabled && s.count > 0; }).length;
 
-                dataSlices.forEach(function(slice, idx) {
+                dataSlices.forEach(function(slice) {
                     if (!slice.enabled || slice.count <= 0) {
-                        sliceAngles.push(null);
                         return;
                     }
 
                     var sliceAngle = (slice.count / activeTotal) * (Math.PI * 2);
                     var endAngle = startAngle + sliceAngle;
-                    var midAngle = startAngle + sliceAngle / 2;
-
-                    sliceAngles.push({ start: startAngle, end: endAngle, slice: slice, index: idx });
-
-                    var isHovered = (hoveredIndex === idx);
-                    var offset = (isHovered && nonZeroSlices > 1) ? 4 : 0;
-                    var drawCx = cx + Math.cos(midAngle) * offset;
-                    var drawCy = cy + Math.sin(midAngle) * offset;
 
                     ctx.beginPath();
                     if (nonZeroSlices === 1) {
-                        ctx.arc(drawCx, drawCy, outerRadius, 0, Math.PI * 2);
+                        ctx.arc(cx, cy, outerRadius, 0, Math.PI * 2);
                     } else {
-                        ctx.moveTo(drawCx, drawCy);
-                        ctx.arc(drawCx, drawCy, outerRadius, startAngle, endAngle);
+                        ctx.moveTo(cx, cy);
+                        ctx.arc(cx, cy, outerRadius, startAngle, endAngle);
                         ctx.closePath();
                     }
 
@@ -1278,35 +1363,69 @@
             }
         }
 
-        function openRouteModal(errorId, jpKey, currentStage) {
-            document.getElementById('routeModalErrorId').value = errorId;
-            document.getElementById('routeModalJpKey').innerText = jpKey;
-            document.getElementById('routeModalCurrentStage').innerText = currentStage || 'Materials / QA Admin';
+        function openRouteModalFromBtn(btn) {
+            var d = btn.dataset;
+            document.getElementById('routeModalErrorId').value = d.errorId || '';
+            document.getElementById('routeModalJpKey').innerText = d.jpKey || '--';
+            document.getElementById('routeModalCurrentStage').innerText = d.currentStage || 'Materials / QA Admin';
+            document.getElementById('routeModalErrorType').innerText = d.errorType || '--';
             var modal = new bootstrap.Modal(document.getElementById('routeErrorModal'));
             modal.show();
         }
 
-        function openAuditHistoryModal(historyList, jpKey) {
-            document.getElementById('auditModalJpKey').innerText = jpKey;
+        function openAuditHistoryModalFromBtn(btn) {
+            var d = btn.dataset;
+            var historyList = [];
+            try {
+                historyList = JSON.parse(d.history || '[]');
+            } catch (e) {
+                historyList = [];
+            }
+
+            document.getElementById('auditModalJpKey').innerText = d.jpKey || '--';
             var container = document.getElementById('auditTimelineContainer');
             container.innerHTML = '';
 
             if (!historyList || historyList.length === 0) {
-                container.innerHTML = '<div class="text-muted small">No routing transitions recorded yet.</div>';
+                var emptyDiv = document.createElement('div');
+                emptyDiv.className = 'text-muted small';
+                emptyDiv.innerText = 'No routing transitions recorded yet.';
+                container.appendChild(emptyDiv);
             } else {
                 historyList.forEach(function(item) {
-                    var isResolved = item.ToStage === 'Resolved';
-                    var html =
-                        '<div class="audit-step">' +
-                            '<div class="audit-marker ' + (isResolved ? 'resolved' : '') + '"></div>' +
-                            '<div class="d-flex align-items-center justify-content-between mb-1">' +
-                                '<span class="fw-bold small text-dark">' + item.FromStage + ' &rarr; ' + item.ToStage + '</span>' +
-                                '<span class="text-muted font-monospace" style="font-size: 11px;">' + (new Date(item.Timestamp)).toLocaleString() + '</span>' +
-                            '</div>' +
-                            '<div class="small text-muted mb-1"><i class="bi bi-person me-1"></i>' + item.Actor + '</div>' +
-                            (item.Note ? '<div class="small bg-light p-2 rounded border text-dark">' + item.Note + '</div>' : '') +
-                        '</div>';
-                    container.innerHTML += html;
+                    var stepDiv = document.createElement('div');
+                    stepDiv.className = 'audit-step';
+
+                    var marker = document.createElement('div');
+                    marker.className = 'audit-marker' + (item.ToStage === 'Resolved' ? ' resolved' : '');
+                    stepDiv.appendChild(marker);
+
+                    var header = document.createElement('div');
+                    header.className = 'd-flex align-items-center justify-content-between mb-1';
+                    var title = document.createElement('span');
+                    title.className = 'fw-bold small text-dark';
+                    title.innerText = (item.FromStage || '') + ' \u2192 ' + (item.ToStage || '');
+                    var ts = document.createElement('span');
+                    ts.className = 'text-muted font-monospace';
+                    ts.style.fontSize = '11px';
+                    ts.innerText = item.Timestamp ? new Date(item.Timestamp).toLocaleString() : '';
+                    header.appendChild(title);
+                    header.appendChild(ts);
+                    stepDiv.appendChild(header);
+
+                    var actorDiv = document.createElement('div');
+                    actorDiv.className = 'small text-muted mb-1';
+                    actorDiv.innerText = 'Actor: ' + (item.Actor || '');
+                    stepDiv.appendChild(actorDiv);
+
+                    if (item.Note) {
+                        var noteDiv = document.createElement('div');
+                        noteDiv.className = 'small bg-light p-2 rounded border text-dark';
+                        noteDiv.innerText = item.Note;
+                        stepDiv.appendChild(noteDiv);
+                    }
+
+                    container.appendChild(stepDiv);
                 });
             }
 
@@ -1314,20 +1433,26 @@
             modal.show();
         }
 
-        function openResolveModal(errorId, jpKey, vendor, po, slip, errType, errDesc, isQcChecked, isScmSubmitted, scmDate, scmNotes) {
-            document.getElementById('resolveErrorId').value = errorId;
-            document.getElementById('resolveModalJpKey').innerText = jpKey;
-            document.getElementById('resolveModalVendor').innerText = vendor;
-            document.getElementById('resolveModalPo').innerText = po;
-            document.getElementById('resolveModalPackingSlip').innerText = slip || '--';
-            document.getElementById('resolveModalErrorType').innerText = errType;
-            document.getElementById('resolveModalErrorDesc').innerText = errDesc;
+        function openResolveModalFromBtn(btn) {
+            var d = btn.dataset;
+            document.getElementById('resolveErrorId').value = d.errorId || '';
+            document.getElementById('resolveModalJpKey').innerText = d.jpKey || '--';
+            document.getElementById('resolveModalVendor').innerText = d.vendor || '--';
+            document.getElementById('resolveModalPo').innerText = d.po || '--';
+            document.getElementById('resolveModalPackingSlip').innerText = d.slip || '--';
+            document.getElementById('resolveModalErrorType').innerText = d.errorType || 'Discrepancy';
+            document.getElementById('resolveModalErrorDesc').innerText = d.errorDesc || '--';
+            document.getElementById('resolveModalYard').innerText = d.yard || 'Shep North';
+            document.getElementById('releaseBinYardLabel').innerText = d.yard || 'Shep North';
 
             var actionSelect = document.getElementById('resolveModalActionSelect');
             if (actionSelect) {
                 actionSelect.value = 'Approved for Use';
                 toggleReleaseBinField('Approved for Use');
             }
+
+            var isQcChecked = d.qcChecked === 'true';
+            var isScmSubmitted = d.scmSubmitted === 'true';
 
             var qcCheck = document.getElementById('resolveModalMarkQcChecked');
             if (qcCheck) qcCheck.checked = isQcChecked;
@@ -1340,8 +1465,8 @@
 
             var scmDateInput = document.getElementById('resolveModalScmSubmittedAt');
             if (scmDateInput) {
-                if (scmDate) {
-                    scmDateInput.value = scmDate;
+                if (d.scmDate) {
+                    scmDateInput.value = d.scmDate;
                 } else {
                     var now = new Date();
                     now.setMinutes(now.getMinutes() - now.getTimezoneOffset());
@@ -1350,7 +1475,7 @@
             }
 
             var scmNotesInput = document.getElementById('resolveModalScmNotes');
-            if (scmNotesInput) scmNotesInput.value = scmNotes || '';
+            if (scmNotesInput) scmNotesInput.value = d.scmNotes || '';
 
             var modal = new bootstrap.Modal(document.getElementById('resolveErrorModal'));
             modal.show();

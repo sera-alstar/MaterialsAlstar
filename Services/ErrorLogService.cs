@@ -76,10 +76,9 @@ public class ErrorLogService : IErrorLogService
 
     public bool ShouldQuarantine(InspectionError error)
     {
-        // Avoid creating a Quarantine stock row for pure 0-received shortages where 0 physical pieces landed unless explicitly damaged/flagged
+        // Avoid creating a Quarantine stock row for pure 0-received shortages where 0 physical pieces landed
         if (string.Equals(error.ErrorType, "Quantity Shortage", StringComparison.OrdinalIgnoreCase) &&
-            (error.QuantityReceived == null || error.QuantityReceived <= 0) &&
-            !error.ErrorType.Contains("Damage", StringComparison.OrdinalIgnoreCase))
+            (error.QuantityReceived == null || error.QuantityReceived <= 0))
         {
             return false;
         }
@@ -87,32 +86,33 @@ public class ErrorLogService : IErrorLogService
         return true;
     }
 
+    private static bool IsReleaseResolution(string? resolutionAction)
+    {
+        return string.Equals(resolutionAction, "Approved for Use", StringComparison.OrdinalIgnoreCase) ||
+               string.Equals(resolutionAction, "Approved on Deviation", StringComparison.OrdinalIgnoreCase) ||
+               string.Equals(resolutionAction, "Engineering Deviation Waiver Approved", StringComparison.OrdinalIgnoreCase);
+    }
+
     public async Task SyncQuarantineInventoryAsync(InspectionError error, string? releaseBin = null)
     {
-        // 1. If resolved with Approved for Use or Approved on Deviation, release linked Quarantine MaterialItem
-        if (error.IsResolved &&
-            (string.Equals(error.ResolutionAction, "Approved for Use", StringComparison.OrdinalIgnoreCase) ||
-             string.Equals(error.ResolutionAction, "Approved on Deviation", StringComparison.OrdinalIgnoreCase) ||
-             string.Equals(error.ResolutionAction, "Engineering Deviation Waiver Approved", StringComparison.OrdinalIgnoreCase)))
+        var effectiveYard = string.IsNullOrWhiteSpace(error.YardName) ? "Shep North" : error.YardName.Trim();
+        var effectiveOriginYard = string.IsNullOrWhiteSpace(error.OriginYard) ? null : error.OriginYard.Trim();
+
+        // 1. If resolved with Approved for Use or Approved on Deviation, release linked Quarantine MaterialItem into the error's yard
+        if (error.IsResolved && IsReleaseResolution(error.ResolutionAction))
         {
-            MaterialItem? linkedMat = null;
-            if (error.QuarantineMaterialItemId.HasValue)
-            {
-                linkedMat = await _context.Materials.FindAsync(error.QuarantineMaterialItemId.Value);
-            }
-
-            if (linkedMat == null)
-            {
-                linkedMat = await _context.Materials.FirstOrDefaultAsync(m => m.LinkedErrorId == error.Id);
-            }
-
+            var linkedMat = await FindLinkedMaterialAsync(error, effectiveYard);
             if (linkedMat != null)
             {
+                linkedMat.YardName = effectiveYard;
+                linkedMat.OriginYard ??= effectiveOriginYard;
                 linkedMat.TransactionType = "Rec";
                 linkedMat.Status = "Released from Quarantine";
+                linkedMat.PreviousBinLocation = linkedMat.BinLocation;
                 linkedMat.BinLocation = !string.IsNullOrWhiteSpace(releaseBin)
                     ? releaseBin.Trim()
-                    : (!string.IsNullOrWhiteSpace(linkedMat.BinLocation) && linkedMat.BinLocation != "Quarantine"
+                    : (!string.IsNullOrWhiteSpace(linkedMat.BinLocation) &&
+                       !string.Equals(linkedMat.BinLocation, "Quarantine", StringComparison.OrdinalIgnoreCase)
                         ? linkedMat.BinLocation
                         : "Walkway");
 
@@ -120,45 +120,24 @@ public class ErrorLogService : IErrorLogService
                     ? $"[Released from Quarantine]: {error.ResolutionAction}"
                     : $"{linkedMat.Notes} | [Released from Quarantine]: {error.ResolutionAction}";
 
+                error.QuarantineMaterialItemId = linkedMat.Id;
                 error.IsQuarantinedInInventory = false;
                 await _context.SaveChangesAsync();
             }
             return;
         }
 
-        // 2. If not resolved (or resolved with non-release action), ensure physical discrepancy is quarantined
+        // 2. If not resolved, ensure physical discrepancy is quarantined inside the error's yard
         if (!error.IsResolved && ShouldQuarantine(error))
         {
-            MaterialItem? existingMat = null;
-
-            if (error.QuarantineMaterialItemId.HasValue)
-            {
-                existingMat = await _context.Materials.FindAsync(error.QuarantineMaterialItemId.Value);
-            }
-
-            if (existingMat == null)
-            {
-                existingMat = await _context.Materials.FirstOrDefaultAsync(m => m.LinkedErrorId == error.Id);
-            }
-
-            // Cross-log check with ReceivingLogEntry: avoid duplicate if receiving log created quarantine row
-            if (existingMat == null && error.ReceivingLogEntryId > 0)
-            {
-                var slip = error.PackingSlipNumber?.Trim() ?? string.Empty;
-                var po = error.PoNumber?.Trim() ?? string.Empty;
-                var heat = error.HeatNumber?.Trim() ?? string.Empty;
-
-                existingMat = await _context.Materials.FirstOrDefaultAsync(m =>
-                    m.TransactionType == "Quarantine" &&
-                    m.FormNumber == slip &&
-                    m.PoNumber == po &&
-                    (string.IsNullOrEmpty(heat) || m.HeatNumber == heat));
-            }
+            var existingMat = await FindLinkedMaterialAsync(error, effectiveYard);
 
             if (existingMat != null)
             {
-                // Link and update safely without creating duplicate
                 existingMat.LinkedErrorId = error.Id;
+                existingMat.YardName = effectiveYard;
+                existingMat.OriginYard ??= effectiveOriginYard;
+
                 if (!string.IsNullOrWhiteSpace(error.HeatNumber) && string.IsNullOrWhiteSpace(existingMat.HeatNumber))
                 {
                     existingMat.HeatNumber = error.HeatNumber.Trim();
@@ -167,13 +146,22 @@ public class ErrorLogService : IErrorLogService
                 {
                     existingMat.Description = error.ItemDescription.Trim();
                 }
+
+                // If the error was reopened after a previous release, return the material to Quarantine
+                if (!string.Equals(existingMat.TransactionType, "Quarantine", StringComparison.OrdinalIgnoreCase))
+                {
+                    existingMat.PreviousBinLocation = existingMat.BinLocation;
+                    existingMat.TransactionType = "Quarantine";
+                    existingMat.Status = "Quarantine";
+                    existingMat.BinLocation = "Quarantine";
+                }
+
                 error.QuarantineMaterialItemId = existingMat.Id;
-                error.IsQuarantinedInInventory = (existingMat.TransactionType == "Quarantine");
+                error.IsQuarantinedInInventory = true;
                 await _context.SaveChangesAsync();
             }
             else
             {
-                // Create new Quarantine MaterialItem
                 var mat = new MaterialItem
                 {
                     JobNumber = !string.IsNullOrWhiteSpace(error.JobNumber) ? error.JobNumber.Trim() : "251078",
@@ -196,7 +184,9 @@ public class ErrorLogService : IErrorLogService
                     FormNumber = error.PackingSlipNumber?.Trim() ?? string.Empty,
                     Category = "Quarantine",
                     Notes = $"Quarantined via Inspection Error #{error.Id}: {error.ErrorType} - {error.ErrorDescription}",
-                    LinkedErrorId = error.Id
+                    LinkedErrorId = error.Id,
+                    YardName = effectiveYard,
+                    OriginYard = effectiveOriginYard
                 };
 
                 _context.Materials.Add(mat);
@@ -209,6 +199,35 @@ public class ErrorLogService : IErrorLogService
         }
     }
 
+    private async Task<MaterialItem?> FindLinkedMaterialAsync(InspectionError error, string effectiveYard)
+    {
+        if (error.QuarantineMaterialItemId.HasValue)
+        {
+            var byId = await _context.Materials.FindAsync(error.QuarantineMaterialItemId.Value);
+            if (byId != null) return byId;
+        }
+
+        var byErrorId = await _context.Materials.FirstOrDefaultAsync(m => m.LinkedErrorId == error.Id);
+        if (byErrorId != null) return byErrorId;
+
+        // Cross-log lookup with ReceivingLogEntry scoped by YardName so overlapping bins/slips across yards never collide
+        if (error.ReceivingLogEntryId > 0)
+        {
+            var slip = error.PackingSlipNumber?.Trim() ?? string.Empty;
+            var po = error.PoNumber?.Trim() ?? string.Empty;
+            var heat = error.HeatNumber?.Trim() ?? string.Empty;
+
+            return await _context.Materials.FirstOrDefaultAsync(m =>
+                m.TransactionType == "Quarantine" &&
+                m.YardName == effectiveYard &&
+                m.FormNumber == slip &&
+                m.PoNumber == po &&
+                (string.IsNullOrEmpty(heat) || m.HeatNumber == heat));
+        }
+
+        return null;
+    }
+
     public async Task ReconcileErrorsWithInspectionLinesAsync()
     {
         var allLines = await _context.InspectionLines.ToListAsync();
@@ -217,16 +236,27 @@ public class ErrorLogService : IErrorLogService
 
         bool changed = false;
 
-        // 1. Remove any error tied to a ReceivingLogEntry where no corresponding InspectionLineItem has HasError == true
-        foreach (var err in allErrors.Where(e => e.ReceivingLogEntryId > 0).ToList())
+        // 1. Remove unresolved auto-reconciled errors when their corresponding inspection line(s) exist and are cleared (HasError == false)
+        foreach (var err in allErrors.Where(e => e.ReceivingLogEntryId > 0 && !e.IsResolved).ToList())
         {
-            var matchingErrorLine = allLines.FirstOrDefault(l =>
-                l.ReceivingLogEntryId == err.ReceivingLogEntryId &&
-                l.HasError &&
-                (string.IsNullOrWhiteSpace(err.AffectedLineNumber) ||
-                 string.Equals(l.PoLineNumber?.Trim(), err.AffectedLineNumber.Trim(), StringComparison.OrdinalIgnoreCase)));
+            var entryLines = allLines.Where(l => l.ReceivingLogEntryId == err.ReceivingLogEntryId).ToList();
+            if (entryLines.Count == 0)
+            {
+                continue;
+            }
 
-            if (matchingErrorLine == null)
+            if (!string.IsNullOrWhiteSpace(err.AffectedLineNumber))
+            {
+                var matchingLine = entryLines.FirstOrDefault(l =>
+                    string.Equals(l.PoLineNumber?.Trim(), err.AffectedLineNumber.Trim(), StringComparison.OrdinalIgnoreCase));
+
+                if (matchingLine != null && !matchingLine.HasError)
+                {
+                    _context.InspectionErrors.Remove(err);
+                    changed = true;
+                }
+            }
+            else if (!entryLines.Any(l => l.HasError))
             {
                 _context.InspectionErrors.Remove(err);
                 changed = true;
@@ -237,10 +267,8 @@ public class ErrorLogService : IErrorLogService
         {
             await _context.SaveChangesAsync();
             changed = false;
+            allErrors = await _context.InspectionErrors.ToListAsync();
         }
-
-        // Reload error list after removals
-        allErrors = await _context.InspectionErrors.ToListAsync();
 
         // 2. Ensure every InspectionLineItem with HasError == true has an entry in InspectionErrors
         foreach (var l in allLines.Where(x => x.HasError))
@@ -250,9 +278,11 @@ public class ErrorLogService : IErrorLogService
                 e.ReceivingLogEntryId == l.ReceivingLogEntryId &&
                 string.Equals(e.AffectedLineNumber?.Trim(), lineNum, StringComparison.OrdinalIgnoreCase));
 
+            recLogs.TryGetValue(l.ReceivingLogEntryId, out var entry);
+
             if (existingErr != null)
             {
-                // Update HeatNumber and ItemDescription if missing, preserving existing BallInCourt and RoutingHistoryJson
+                // Preserve existing BallInCourt, RoutingHistoryJson, and resolution state; fill missing metadata
                 bool updated = false;
                 if (string.IsNullOrWhiteSpace(existingErr.HeatNumber) && !string.IsNullOrWhiteSpace(l.HeatNumber))
                 {
@@ -264,18 +294,35 @@ public class ErrorLogService : IErrorLogService
                     existingErr.ItemDescription = l.ItemDescription.Trim();
                     updated = true;
                 }
+                if (entry != null)
+                {
+                    if (string.IsNullOrWhiteSpace(existingErr.YardName) && !string.IsNullOrWhiteSpace(entry.YardName))
+                    {
+                        existingErr.YardName = entry.YardName.Trim();
+                        updated = true;
+                    }
+                    if (string.IsNullOrWhiteSpace(existingErr.OriginYard) && !string.IsNullOrWhiteSpace(entry.OriginYard))
+                    {
+                        existingErr.OriginYard = entry.OriginYard.Trim();
+                        updated = true;
+                    }
+                    if (!existingErr.SourceBolId.HasValue && entry.SourceBolId.HasValue)
+                    {
+                        existingErr.SourceBolId = entry.SourceBolId;
+                        updated = true;
+                    }
+                }
                 if (updated)
                 {
                     changed = true;
                 }
 
-                // If not yet quarantined in inventory, sync idempotently
                 if (!existingErr.IsResolved && !existingErr.IsQuarantinedInInventory && ShouldQuarantine(existingErr))
                 {
                     await SyncQuarantineInventoryAsync(existingErr);
                 }
             }
-            else if (recLogs.TryGetValue(l.ReceivingLogEntryId, out var entry))
+            else if (entry != null)
             {
                 bool hasQtyShortage = l.QuantityReceivedThisShipment < l.QuantityDue && l.QuantityDue > 0;
                 bool hasQtyOverage = l.QuantityReceivedThisShipment > l.QuantityDue;
@@ -319,6 +366,9 @@ public class ErrorLogService : IErrorLogService
                     BallInCourt = "Materials / QA Admin",
                     Status = "Open",
                     IsResolved = false,
+                    YardName = string.IsNullOrWhiteSpace(entry.YardName) ? "Shep North" : entry.YardName.Trim(),
+                    OriginYard = string.IsNullOrWhiteSpace(entry.OriginYard) ? null : entry.OriginYard.Trim(),
+                    SourceBolId = entry.SourceBolId,
                     CreatedAt = DateTime.Now
                 };
 
@@ -327,7 +377,6 @@ public class ErrorLogService : IErrorLogService
                 _context.InspectionErrors.Add(newErr);
                 await _context.SaveChangesAsync();
 
-                // Idempotently create quarantine entry if applicable
                 await SyncQuarantineInventoryAsync(newErr);
             }
         }

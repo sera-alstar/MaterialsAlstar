@@ -49,6 +49,34 @@
     border-color: #bbf7d0;
 }
 
+.yard-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    padding: 0.2rem 0.5rem;
+    font-size: 0.72rem;
+    font-weight: 700;
+    border-radius: 6px;
+    background-color: #f1f5f9;
+    color: #1e293b;
+    border: 1px solid #cbd5e1;
+    white-space: nowrap;
+}
+
+.yard-pill-interyard {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    padding: 0.2rem 0.55rem;
+    font-size: 0.72rem;
+    font-weight: 700;
+    border-radius: 6px;
+    background-color: #fff7ed;
+    color: #9a3412;
+    border: 1px solid #fed7aa;
+    white-space: nowrap;
+}
+
 .quarantine-tag-active {
     background-color: #fee2e2;
     color: #991b1b;
