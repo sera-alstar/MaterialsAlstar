@@ -47,6 +47,12 @@ public class OrderingLogModel : PageModel
     [BindProperty(SupportsGet = true)]
     public string? YardStatusFilter { get; set; }
 
+    [BindProperty(SupportsGet = true)]
+    public string? SortBy { get; set; }
+
+    [BindProperty(SupportsGet = true)]
+    public string SortDir { get; set; } = "asc";
+
     // Date properties
     public DateTime ReferenceDate { get; set; }
     public DateTime YesterdayBusinessDay { get; set; }
@@ -106,13 +112,14 @@ public class OrderingLogModel : PageModel
 
         ComputeBusinessDays();
 
-        // 2. Fetch all open material orders (exclude structural steel) and apply strict yard persona scoping
+        // 2. Fetch all open material orders (exclude structural steel) and apply strict yard + client/job scoping
         var openOrderCandidates = await _context.ExpectedOrders
             .Where(o => !o.IsStructural && o.ReceivingStatus != "Received")
             .ToListAsync();
 
         var allOpenOrders = openOrderCandidates
-            .Where(o => _personaService.CanAccessYard(o.DestinationYard))
+            .Where(o => _personaService.CanAccessYard(o.DestinationYard) &&
+                        _personaService.MatchesClientJobScope(o.ClientName, o.JobNumber))
             .ToList();
 
         if (IsDevAdmin &&
@@ -193,7 +200,10 @@ public class OrderingLogModel : PageModel
             })
             .ToListAsync();
 
-        var combinedSuggestions = expectedSuggestions.Concat(receivingSuggestions).ToList();
+        var combinedSuggestions = expectedSuggestions
+            .Concat(receivingSuggestions)
+            .Where(s => _personaService.MatchesClientJobScope(s.ClientName, s.JobNumber))
+            .ToList();
 
         ExistingVendors = combinedSuggestions
             .Select(s => s.VendorName)
@@ -321,15 +331,68 @@ public class OrderingLogModel : PageModel
             }
         }
 
-        // 5. Order results: Unlanded inter-yard transfers & landed orders first, then expected date, job, PO
-        Orders = filtered
+        // 5. Order results: Apply clickable column-header sort when specified, otherwise default operational ordering
+        bool isDesc = string.Equals(SortDir, "desc", StringComparison.OrdinalIgnoreCase);
+        SortDir = isDesc ? "desc" : "asc";
+
+        if (!string.IsNullOrWhiteSpace(SortBy))
+        {
+            var sortKey = SortBy.Trim().ToLowerInvariant();
+            Orders = (sortKey, isDesc) switch
+            {
+                ("jpkey", false) => filtered.OrderBy(o => o.JpKey, StringComparer.OrdinalIgnoreCase).ThenBy(o => o.PoNumber, StringComparer.OrdinalIgnoreCase).ToList(),
+                ("jpkey", true) => filtered.OrderByDescending(o => o.JpKey, StringComparer.OrdinalIgnoreCase).ThenByDescending(o => o.PoNumber, StringComparer.OrdinalIgnoreCase).ToList(),
+                ("po", false) => filtered.OrderBy(o => o.PoNumber, StringComparer.OrdinalIgnoreCase).ThenBy(o => o.JobNumber, StringComparer.OrdinalIgnoreCase).ToList(),
+                ("po", true) => filtered.OrderByDescending(o => o.PoNumber, StringComparer.OrdinalIgnoreCase).ThenByDescending(o => o.JobNumber, StringComparer.OrdinalIgnoreCase).ToList(),
+                ("vendor", false) => filtered.OrderBy(o => o.VendorName, StringComparer.OrdinalIgnoreCase).ThenBy(o => o.JpKey, StringComparer.OrdinalIgnoreCase).ToList(),
+                ("vendor", true) => filtered.OrderByDescending(o => o.VendorName, StringComparer.OrdinalIgnoreCase).ThenBy(o => o.JpKey, StringComparer.OrdinalIgnoreCase).ToList(),
+                ("slip", false) => filtered.OrderBy(o => o.PackingSlipNumber ?? string.Empty, StringComparer.OrdinalIgnoreCase).ThenBy(o => o.JpKey, StringComparer.OrdinalIgnoreCase).ToList(),
+                ("slip", true) => filtered.OrderByDescending(o => o.PackingSlipNumber ?? string.Empty, StringComparer.OrdinalIgnoreCase).ThenBy(o => o.JpKey, StringComparer.OrdinalIgnoreCase).ToList(),
+                ("loadtype", false) => filtered.OrderBy(o => o.LoadType, StringComparer.OrdinalIgnoreCase).ThenBy(o => o.JpKey, StringComparer.OrdinalIgnoreCase).ToList(),
+                ("loadtype", true) => filtered.OrderByDescending(o => o.LoadType, StringComparer.OrdinalIgnoreCase).ThenBy(o => o.JpKey, StringComparer.OrdinalIgnoreCase).ToList(),
+                ("expected", false) => filtered.OrderBy(o => o.ExpectedDate ?? DateTime.MaxValue).ThenBy(o => o.JpKey, StringComparer.OrdinalIgnoreCase).ToList(),
+                ("expected", true) => filtered.OrderByDescending(o => o.ExpectedDate ?? DateTime.MinValue).ThenBy(o => o.JpKey, StringComparer.OrdinalIgnoreCase).ToList(),
+                ("yardstatus", false) => filtered.OrderBy(GetYardStatusSortLabel, StringComparer.OrdinalIgnoreCase).ThenBy(o => o.ExpectedDate ?? DateTime.MaxValue).ToList(),
+                ("yardstatus", true) => filtered.OrderByDescending(GetYardStatusSortLabel, StringComparer.OrdinalIgnoreCase).ThenBy(o => o.ExpectedDate ?? DateTime.MaxValue).ToList(),
+                ("recstatus", false) => filtered.OrderBy(o => o.ReceivingStatus, StringComparer.OrdinalIgnoreCase).ThenBy(o => o.JpKey, StringComparer.OrdinalIgnoreCase).ToList(),
+                ("recstatus", true) => filtered.OrderByDescending(o => o.ReceivingStatus, StringComparer.OrdinalIgnoreCase).ThenBy(o => o.JpKey, StringComparer.OrdinalIgnoreCase).ToList(),
+                _ => DefaultOrder(filtered)
+            };
+        }
+        else
+        {
+            Orders = DefaultOrder(filtered);
+        }
+    }
+
+    private static List<ExpectedOrder> DefaultOrder(IEnumerable<ExpectedOrder> filtered) =>
+        filtered
             .OrderByDescending(o => o.IsInterYardTransfer && !o.HasLandedInYard)
             .ThenByDescending(o => o.HasLandedInYard)
             .ThenBy(o => o.ExpectedDate)
             .ThenBy(o => o.JobNumber)
             .ThenBy(o => o.PoNumber)
             .ToList();
-    }
+
+    private string GetYardStatusSortLabel(ExpectedOrder o) =>
+        o.HasLandedInYard
+            ? "Landed in Yard"
+            : (o.IsInterYardTransfer
+                ? "Inter-Yard Transit"
+                : (o.ExpectedDate.HasValue && o.ExpectedDate.Value.Date < YesterdayBusinessDay.Date
+                    ? "Overdue In Transit"
+                    : "In Transit"));
+
+    public string NextSortDir(string columnKey) =>
+        string.Equals(SortBy, columnKey, StringComparison.OrdinalIgnoreCase) &&
+        string.Equals(SortDir, "asc", StringComparison.OrdinalIgnoreCase)
+            ? "desc"
+            : "asc";
+
+    public string SortIndicator(string columnKey) =>
+        string.Equals(SortBy, columnKey, StringComparison.OrdinalIgnoreCase)
+            ? (string.Equals(SortDir, "desc", StringComparison.OrdinalIgnoreCase) ? "▼" : "▲")
+            : string.Empty;
 
     public async Task<IActionResult> OnPostAcceptShipmentAsync(
         int expectedOrderId,
@@ -489,7 +552,7 @@ public class OrderingLogModel : PageModel
         TempData["SuccessMessage"] = $"Shipment for {order.JpKey} ({order.VendorName}) successfully accepted and checked into {effectiveYard} at {effectiveStagingLocation}! Logged into Receiving Log.";
         TempData["NewReceivingId"] = receivingEntry.Id;
 
-        return RedirectToPage(new { ViewMode, ReferenceDateStr, YardFilter });
+        return RedirectToPage(new { ViewMode, ReferenceDateStr, YardFilter, VendorFilter, LoadTypeFilter, YardStatusFilter, SearchTerm, SortBy, SortDir });
     }
 
     public async Task<IActionResult> OnPostCreateNewShipmentAsync(
@@ -562,7 +625,7 @@ public class OrderingLogModel : PageModel
         TempData["WarningMessage"] = $"Unscheduled shipment for PO {cleanPo} ({cleanVendor}) accepted at {effectiveYard} ({effectiveStaging}) and submitted for Materials Admin verification before appearing in receiving queue.";
         TempData["NewReceivingId"] = entry.Id;
 
-        return RedirectToPage(new { ViewMode, ReferenceDateStr, YardFilter });
+        return RedirectToPage(new { ViewMode, ReferenceDateStr, YardFilter, VendorFilter, LoadTypeFilter, YardStatusFilter, SearchTerm, SortBy, SortDir });
     }
 
     private async Task<string?> SaveUploadedPhotoAsync(IFormFile photo, string identifier)

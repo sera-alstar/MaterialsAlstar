@@ -751,4 +751,146 @@ public class InventoryLogTests
         Assert.Empty(await db.BillsOfLading.ToListAsync());
         Assert.Empty(await db.Materials.Where(m => m.TransactionType == "Staged").ToListAsync());
     }
+
+    [Fact]
+    public async Task InventoryLogModel_GlobalClientAndJobScope_FiltersAllViewsAndKpis()
+    {
+        await using var db = CreateInMemoryDbContext($"Test_ClientJobScope_{Guid.NewGuid()}");
+
+        db.Materials.AddRange(
+            new MaterialItem { JobNumber = "251078C", BomId = "CNRL-78-A", Description = "CNRL 78 Valve", YardName = "Shep North", FormNumber = "PS-78A", QuantityReceived = 5, TransactionType = "Rec" },
+            new MaterialItem { JobNumber = "251082C", BomId = "CNRL-82-B", Description = "CNRL 82 Flange", YardName = "Shep North", FormNumber = "PS-82B", QuantityReceived = 8, TransactionType = "Rec" },
+            new MaterialItem { JobNumber = "261073C", BomId = "CEN-73-C", Description = "Cenovus 73 Gasket", YardName = "Shep North", FormNumber = "PS-73C", QuantityReceived = 12, TransactionType = "Rec" },
+            new MaterialItem { JobNumber = "251078C", BomId = "CNRL-78-OB", Description = "CNRL 78 Outbound", YardName = "Shep North", OriginYard = "Shep North", DestinationYard = "Shep South", FormNumber = "BOL-78", QuantityReceived = 2, TransactionType = "Outbound" },
+            new MaterialItem { JobNumber = "261073C", BomId = "CEN-73-OB", Description = "Cenovus 73 Outbound", YardName = "Shep North", OriginYard = "Shep North", DestinationYard = "Shep South", FormNumber = "BOL-73", QuantityReceived = 4, TransactionType = "Outbound" }
+        );
+        await db.SaveChangesAsync();
+
+        // 1. Client-level CNRL (All CNRL Jobs: 251078C + 251082C)
+        var cnrlAllModel = new InventoryLogModel(db, new UserPersonaService("dev-admin", true, activeClient: "CNRL", activeJob: null));
+        await cnrlAllModel.OnGetAsync();
+        Assert.Equal(3, cnrlAllModel.TotalUniqueBomCount);
+        Assert.Equal(3, cnrlAllModel.TotalShipmentsCount);
+        Assert.DoesNotContain(cnrlAllModel.RolledUpItems, r => r.BomId == "CEN-73-C");
+        Assert.Contains(cnrlAllModel.RolledUpItems, r => r.BomId == "CNRL-78-A");
+        Assert.Contains(cnrlAllModel.RolledUpItems, r => r.BomId == "CNRL-82-B");
+        Assert.Single(cnrlAllModel.OutboundItems);
+        Assert.Equal("CNRL-78-OB", cnrlAllModel.OutboundItems[0].BomId);
+
+        // 2. Job-level CNRL -> 251078C only
+        var cnrl78Model = new InventoryLogModel(db, new UserPersonaService("dev-admin", true, activeClient: "CNRL", activeJob: "251078C"));
+        await cnrl78Model.OnGetAsync();
+        Assert.Equal(2, cnrl78Model.TotalUniqueBomCount);
+        Assert.Contains(cnrl78Model.RolledUpItems, r => r.BomId == "CNRL-78-A");
+        Assert.DoesNotContain(cnrl78Model.RolledUpItems, r => r.BomId == "CNRL-82-B");
+        Assert.DoesNotContain(cnrl78Model.RolledUpItems, r => r.BomId == "CEN-73-C");
+
+        // 3. Client-level Cenovus -> 261073C only
+        var cenovusModel = new InventoryLogModel(db, new UserPersonaService("dev-admin", true, activeClient: "Cenovus", activeJob: null));
+        await cenovusModel.OnGetAsync();
+        Assert.Equal(2, cenovusModel.TotalUniqueBomCount);
+        Assert.Contains(cenovusModel.RolledUpItems, r => r.BomId == "CEN-73-C");
+        Assert.DoesNotContain(cenovusModel.RolledUpItems, r => r.BomId == "CNRL-78-A");
+        Assert.Single(cenovusModel.OutboundItems);
+        Assert.Equal("CEN-73-OB", cenovusModel.OutboundItems[0].BomId);
+    }
+
+    [Fact]
+    public async Task InventoryLogModel_ClickableSorting_OrdersRollupAndLedgerViewsAscAndDesc()
+    {
+        await using var db = CreateInMemoryDbContext($"Test_Sorting_{Guid.NewGuid()}");
+
+        db.Materials.AddRange(
+            new MaterialItem { JobNumber = "251078C", BomId = "BOM-10", Dimensions = "4\"", Description = "Bravo Valve", FormNumber = "PS-20", QuantityReceived = 5, YardName = "Shep North", TransactionType = "Rec", ReceivedDate = new DateTime(2026, 10, 2) },
+            new MaterialItem { JobNumber = "251078C", BomId = "BOM-2", Dimensions = "2\"", Description = "Alpha Flange", FormNumber = "PS-3", QuantityReceived = 25, YardName = "Shep North", TransactionType = "Rec", ReceivedDate = new DateTime(2026, 10, 5) },
+            new MaterialItem { JobNumber = "251078C", BomId = "BOM-1", Dimensions = "6\"", Description = "Charlie Pipe", FormNumber = "PS-100", QuantityReceived = 12, YardName = "Shep North", TransactionType = "Rec", ReceivedDate = new DateTime(2026, 10, 1) }
+        );
+        await db.SaveChangesAsync();
+
+        // Rollup view: Natural BOM ID ascending (BOM-1, BOM-2, BOM-10)
+        var rollupAsc = new InventoryLogModel(db, new UserPersonaService("shep-north")) { SelectedTab = "rollup", SortBy = "bom", SortDir = "asc" };
+        await rollupAsc.OnGetAsync();
+        Assert.Equal(new[] { "BOM-1", "BOM-2", "BOM-10" }, rollupAsc.RolledUpItems.Select(r => r.BomId).ToArray());
+        Assert.Equal("▲", rollupAsc.GetSortIndicator("bom"));
+        Assert.Equal("desc", rollupAsc.GetNextSortDir("bom"));
+
+        // Rollup view: Available descending (25, 12, 5)
+        var rollupAvailDesc = new InventoryLogModel(db, new UserPersonaService("shep-north")) { SelectedTab = "rollup", SortBy = "available", SortDir = "desc" };
+        await rollupAvailDesc.OnGetAsync();
+        Assert.Equal(new[] { 25m, 12m, 5m }, rollupAvailDesc.RolledUpItems.Select(r => r.AvailableOnHand).ToArray());
+        Assert.Equal("▼", rollupAvailDesc.GetSortIndicator("available"));
+        Assert.Equal("asc", rollupAvailDesc.GetNextSortDir("available"));
+
+        // Shipment / Ledger view: Form # ascending natural (PS-3, PS-20, PS-100) and descending
+        var ledgerFormAsc = new InventoryLogModel(db, new UserPersonaService("shep-north")) { SelectedTab = "ledger", SortBy = "form", SortDir = "asc" };
+        await ledgerFormAsc.OnGetAsync();
+        Assert.Equal(new[] { "PS-3", "PS-20", "PS-100" }, ledgerFormAsc.LedgerItems.Select(m => m.FormNumber).ToArray());
+
+        var ledgerDateDesc = new InventoryLogModel(db, new UserPersonaService("shep-north")) { SelectedTab = "ledger", SortBy = "date", SortDir = "desc" };
+        await ledgerDateDesc.OnGetAsync();
+        Assert.Equal(new[] { "BOM-2", "BOM-10", "BOM-1" }, ledgerDateDesc.LedgerItems.Select(m => m.BomId).ToArray());
+    }
+
+    [Fact]
+    public async Task IndexModel_PipelineCounts_RespectYardClientAndJobScope()
+    {
+        await using var db = CreateInMemoryDbContext($"Test_PipelineCounts_{Guid.NewGuid()}");
+
+        db.ExpectedOrders.AddRange(
+            new ExpectedOrder { JobNumber = "251078C", PoNumber = "0100", ClientName = "CNRL", DestinationYard = "Shep North", HasLandedInYard = false },
+            new ExpectedOrder { JobNumber = "251078C", PoNumber = "0101", ClientName = "CNRL", OriginYard = "Shep North", DestinationYard = "Shep South", HasLandedInYard = false },
+            new ExpectedOrder { JobNumber = "261073C", PoNumber = "0200", ClientName = "Cenovus", DestinationYard = "Shep North", HasLandedInYard = false }
+        );
+        db.ReceivingLogs.AddRange(
+            new ReceivingLogEntry { JobNumber = "251078C", ClientName = "CNRL", YardName = "Shep North", Status = "Inspecting" },
+            new ReceivingLogEntry { JobNumber = "261073C", ClientName = "Cenovus", YardName = "Shep North", Status = "Pending Admin Approval" }
+        );
+        db.InspectionErrors.AddRange(
+            new InspectionError { JpKey = "251078C0100", JobNumber = "251078C", YardName = "Shep North", IsResolved = false, IsQuarantinedInInventory = true },
+            new InspectionError { JpKey = "261073C0200", JobNumber = "261073C", YardName = "Shep South", IsResolved = false, IsQuarantinedInInventory = false }
+        );
+        db.Materials.AddRange(
+            new MaterialItem { JobNumber = "251078C", BomId = "SN-PIPE", FormNumber = "PS-1", YardName = "Shep North", TransactionType = "Rec", QuantityReceived = 10 },
+            new MaterialItem { JobNumber = "251078C", BomId = "SN-PIPE", FormNumber = "BOL-1", YardName = "Shep North", TransactionType = "Staged", QuantityReceived = 2 },
+            new MaterialItem { JobNumber = "251078C", BomId = "SN-OB", FormNumber = "BOL-2", YardName = "Shep North", OriginYard = "Shep North", DestinationYard = "Shep South", TransactionType = "Outbound", QuantityReceived = 3, IsOutboundCleared = false },
+            new MaterialItem { JobNumber = "261073C", BomId = "CEN-PIPE", FormNumber = "PS-9", YardName = "Shep North", TransactionType = "Rec", QuantityReceived = 4 }
+        );
+        db.BillsOfLading.AddRange(
+            new BillOfLading { BolNumber = "AO26.BOL001", JobNumber = "251078C", OriginYard = "Shep North", Status = "Ready for Driver" },
+            new BillOfLading { BolNumber = "AO26.BOL002", JobNumber = "251078C", OriginYard = "Shep North", DestinationYard = "Shep South", Status = "Signed & Dispatched" },
+            new BillOfLading { BolNumber = "AO26.BOL003", JobNumber = "261073C", OriginYard = "Shep North", Status = "Ready for Driver" }
+        );
+        await db.SaveChangesAsync();
+
+        // Shep North + CNRL + 251078C
+        var snCnrlIndex = new IndexModel(db, new UserPersonaService("shep-north", true, activeClient: "CNRL", activeJob: "251078C"));
+        await snCnrlIndex.OnGetAsync();
+
+        Assert.Equal(1, snCnrlIndex.OrderingActiveCount);
+        Assert.Equal(1, snCnrlIndex.ReceivingQueueCount);
+        Assert.Equal(1, snCnrlIndex.ReceivingInspectingCount);
+        Assert.Equal(1, snCnrlIndex.ErrorOpenCount);
+        Assert.Equal(1, snCnrlIndex.ErrorQuarantinedCount);
+        Assert.Equal(2, snCnrlIndex.InventoryUniqueBomCount); // SN-PIPE + SN-OB
+        Assert.Equal(1, snCnrlIndex.InventoryStagedCount);
+        Assert.Equal(1, snCnrlIndex.InventoryOutboundCount);
+        Assert.Equal(1, snCnrlIndex.ShippingReadyCount);
+        Assert.Equal(1, snCnrlIndex.ShippingDispatchedCount);
+
+        // Shep South + CNRL sees incoming inter-yard Ordering count and Outbound transfer from Shep North
+        var ssCnrlIndex = new IndexModel(db, new UserPersonaService("shep-south", true, activeClient: "CNRL", activeJob: null));
+        await ssCnrlIndex.OnGetAsync();
+        Assert.Equal(1, ssCnrlIndex.OrderingInterYardCount);
+        Assert.Equal(1, ssCnrlIndex.InventoryOutboundCount);
+        Assert.Equal(1, ssCnrlIndex.ShippingInterYardCount);
+
+        // Dev Admin + Cenovus sees only Cenovus 261073C pipeline counts
+        var devCenovusIndex = new IndexModel(db, new UserPersonaService("dev-admin", true, activeClient: "Cenovus", activeJob: null));
+        await devCenovusIndex.OnGetAsync();
+        Assert.Equal(1, devCenovusIndex.OrderingActiveCount);
+        Assert.Equal(1, devCenovusIndex.ReceivingPendingApprovalCount);
+        Assert.Equal(1, devCenovusIndex.ErrorOpenCount);
+        Assert.Equal(1, devCenovusIndex.InventoryUniqueBomCount);
+        Assert.Equal(1, devCenovusIndex.ShippingReadyCount);
+    }
 }

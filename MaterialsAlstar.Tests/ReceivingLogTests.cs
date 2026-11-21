@@ -1172,4 +1172,84 @@ public class ReceivingLogTests
         Assert.Equal("Bay 2", mat.BinLocation);
         Assert.Equal("Fulton", mat.YardName);
     }
+
+    [Fact]
+    public async Task OnGetAsync_ClientAndJobScope_FiltersReceivingQueuesAndKpis()
+    {
+        // Arrange
+        using var db = CreateInMemoryDbContext(Guid.NewGuid().ToString());
+        db.ReceivingLogs.AddRange(
+            new ReceivingLogEntry { Id = 1001, JpKey = "251078C0101", JobNumber = "251078C", ClientName = "CNRL", PoNumber = "0101", VendorName = "V1", PackingSlipNumber = "PS1", BolNumber = "B1", YardName = "Shep North", IsAdminVerified = true, Status = "Landed - Pending Inspection", PalletCount = 2 },
+            new ReceivingLogEntry { Id = 1002, JpKey = "251082C0102", JobNumber = "251082C", ClientName = "CNRL", PoNumber = "0102", VendorName = "V2", PackingSlipNumber = "PS2", BolNumber = "B2", YardName = "Shep North", IsAdminVerified = true, Status = "Pending Admin Approval", PalletCount = 3 },
+            new ReceivingLogEntry { Id = 1003, JpKey = "261073C0103", JobNumber = "261073C", ClientName = "Cenovus", PoNumber = "0103", VendorName = "V3", PackingSlipNumber = "PS3", BolNumber = "B3", YardName = "Shep North", IsAdminVerified = true, Status = "Landed - Pending Inspection", PalletCount = 5 },
+            new ReceivingLogEntry { Id = 1004, JpKey = "261073C0104", JobNumber = "261073C", ClientName = "Cenovus", PoNumber = "0104", VendorName = "V4", PackingSlipNumber = "PS4", BolNumber = "B4", YardName = "Shep North", IsAdminVerified = false, Status = "Pending Admin Verification" }
+        );
+        await db.SaveChangesAsync();
+
+        // Act 1: Client-level scope = CNRL (all CNRL jobs: 251078C + 251082C)
+        var cnrlModel = new ReceivingLogModel(db, null!, new UserPersonaService("dev-admin", true, activeClient: "CNRL", activeJob: null));
+        await cnrlModel.OnGetAsync();
+
+        Assert.Equal(2, cnrlModel.Items.Count);
+        Assert.Equal(2, cnrlModel.TotalLandedCount);
+        Assert.Equal(5, cnrlModel.TotalPalletsCount);
+        Assert.Single(cnrlModel.AdminInspectionApprovalQueue);
+        Assert.Empty(cnrlModel.AdminPendingShipments);
+        Assert.All(cnrlModel.Items, i => Assert.Equal("CNRL", i.ClientName));
+
+        // Act 2: Job-level scope = CNRL -> 251078C only
+        var jobModel = new ReceivingLogModel(db, null!, new UserPersonaService("dev-admin", true, activeClient: "CNRL", activeJob: "251078C"));
+        await jobModel.OnGetAsync();
+
+        Assert.Single(jobModel.Items);
+        Assert.Equal("251078C", jobModel.Items[0].JobNumber);
+        Assert.Equal(1, jobModel.TotalLandedCount);
+        Assert.Equal(2, jobModel.TotalPalletsCount);
+        Assert.Empty(jobModel.AdminInspectionApprovalQueue);
+
+        // Act 3: Client-level scope = Cenovus
+        var cenovusModel = new ReceivingLogModel(db, null!, new UserPersonaService("dev-admin", true, activeClient: "Cenovus", activeJob: null));
+        await cenovusModel.OnGetAsync();
+
+        Assert.Single(cenovusModel.Items);
+        Assert.Equal("261073C", cenovusModel.Items[0].JobNumber);
+        Assert.Single(cenovusModel.AdminPendingShipments);
+    }
+
+    [Fact]
+    public async Task OnGetAsync_ColumnHeaderSorting_TogglesAscAndDescAcrossColumns()
+    {
+        // Arrange
+        using var db = CreateInMemoryDbContext(Guid.NewGuid().ToString());
+        db.ReceivingLogs.AddRange(
+            new ReceivingLogEntry { Id = 1101, JpKey = "251078C0002", JobNumber = "251078C", PoNumber = "0002", VendorName = "Bravo Supply", PackingSlipNumber = "PS-B", BolNumber = "BOL-2", PalletCount = 5, LoadType = "Pipe", StagingLocation = "Walkway", ArrivalDateTime = new DateTime(2026, 10, 2), YardName = "Shep North", IsAdminVerified = true, Status = "Inspecting" },
+            new ReceivingLogEntry { Id = 1102, JpKey = "251078C0001", JobNumber = "251078C", PoNumber = "0001", VendorName = "Charlie Valves", PackingSlipNumber = "PS-C", BolNumber = "BOL-1", PalletCount = 1, LoadType = "Valves", StagingLocation = "Bay 2", ArrivalDateTime = new DateTime(2026, 10, 3), YardName = "Shep North", IsAdminVerified = true, Status = "Landed - Pending Inspection" },
+            new ReceivingLogEntry { Id = 1103, JpKey = "251078C0003", JobNumber = "251078C", PoNumber = "0003", VendorName = "Alpha Pipe", PackingSlipNumber = "PS-A", BolNumber = "BOL-3", PalletCount = 3, LoadType = "SNG", StagingLocation = "Bay 1", ArrivalDateTime = new DateTime(2026, 10, 1), YardName = "Shep North", IsAdminVerified = true, Status = "Pending Admin Approval" }
+        );
+        await db.SaveChangesAsync();
+
+        // Vendor ASC
+        var vendorAsc = new ReceivingLogModel(db, null!, new UserPersonaService("dev-admin")) { SortBy = "vendor", SortDir = "asc" };
+        await vendorAsc.OnGetAsync();
+        Assert.Equal(new[] { "Alpha Pipe", "Bravo Supply", "Charlie Valves" }, vendorAsc.Items.Select(i => i.VendorName).ToArray());
+        Assert.Equal("desc", vendorAsc.GetSortDirFor("vendor"));
+        Assert.Equal(" ▲", vendorAsc.GetSortIndicator("vendor"));
+
+        // Vendor DESC
+        var vendorDesc = new ReceivingLogModel(db, null!, new UserPersonaService("dev-admin")) { SortBy = "vendor", SortDir = "desc" };
+        await vendorDesc.OnGetAsync();
+        Assert.Equal(new[] { "Charlie Valves", "Bravo Supply", "Alpha Pipe" }, vendorDesc.Items.Select(i => i.VendorName).ToArray());
+        Assert.Equal("asc", vendorDesc.GetSortDirFor("vendor"));
+        Assert.Equal(" ▼", vendorDesc.GetSortIndicator("vendor"));
+
+        // Arrival DESC
+        var arrivalDesc = new ReceivingLogModel(db, null!, new UserPersonaService("dev-admin")) { SortBy = "arrival", SortDir = "desc" };
+        await arrivalDesc.OnGetAsync();
+        Assert.Equal(new[] { 1102, 1101, 1103 }, arrivalDesc.Items.Select(i => i.Id).ToArray());
+
+        // Packages ASC
+        var pkgAsc = new ReceivingLogModel(db, null!, new UserPersonaService("dev-admin")) { SortBy = "packages", SortDir = "asc" };
+        await pkgAsc.OnGetAsync();
+        Assert.Equal(new[] { 1, 3, 5 }, pkgAsc.Items.Select(i => i.PalletCount).ToArray());
+    }
 }

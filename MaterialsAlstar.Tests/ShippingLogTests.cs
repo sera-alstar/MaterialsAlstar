@@ -904,4 +904,103 @@ public class ShippingLogTests
         Assert.Single(remaining);
         Assert.Equal(7, remaining[0].AvailableOnHand);
     }
+
+    [Fact]
+    public async Task ClientAndJobScope_FiltersBolQueueAndKpiCounts_Correctly()
+    {
+        var dbName = $"ShippingTest_ClientJobScope_{Guid.NewGuid()}";
+        await using var db = CreateInMemoryDb(dbName);
+
+        db.BillsOfLading.AddRange(
+            new BillOfLading { BolNumber = "AO26.BOL601", JobNumber = "251078C", OriginYard = "Shep North", Priorities = "1", Kitter = "Marcus", Type = "Shiploose", PalletCount = 2, Status = "Ready for Driver" },
+            new BillOfLading { BolNumber = "AO26.BOL602", JobNumber = "251082C", OriginYard = "Shep North", Priorities = "2", Kitter = "Marcus", Type = "Assembly", PalletCount = 3, Status = "Signed & Dispatched" },
+            new BillOfLading { BolNumber = "AO26.BOL603", JobNumber = "261073C", OriginYard = "Shep North", Priorities = "3", Kitter = "Marcus", Type = "Shiploose", PalletCount = 1, Status = "Draft" }
+        );
+        await db.SaveChangesAsync();
+
+        // 1. Client-level view (CNRL -> includes 251078C & 251082C, excludes Cenovus 261073C)
+        var cnrlClientPage = new ShippingModel(db, new UserPersonaService("shep-north", activeClient: "CNRL", activeJob: null));
+        AttachHttpContext(cnrlClientPage);
+        await cnrlClientPage.OnGetAsync();
+
+        Assert.Equal(2, cnrlClientPage.TotalBolsCount);
+        Assert.Equal(5, cnrlClientPage.TotalPalletsCount);
+        Assert.Equal(1, cnrlClientPage.ReadyForDriverCount);
+        Assert.Equal(1, cnrlClientPage.DispatchedCount);
+        Assert.Equal(0, cnrlClientPage.DraftCount);
+        Assert.DoesNotContain(cnrlClientPage.BillsOfLading, b => b.JobNumber == "261073C");
+
+        // 2. Job-level view (CNRL -> 251078C only)
+        var cnrlJobPage = new ShippingModel(db, new UserPersonaService("shep-north", activeClient: "CNRL", activeJob: "251078C"));
+        AttachHttpContext(cnrlJobPage);
+        await cnrlJobPage.OnGetAsync();
+
+        Assert.Single(cnrlJobPage.BillsOfLading);
+        Assert.Equal("AO26.BOL601", cnrlJobPage.BillsOfLading[0].BolNumber);
+        Assert.Equal(1, cnrlJobPage.TotalBolsCount);
+        Assert.Equal(2, cnrlJobPage.TotalPalletsCount);
+
+        // 3. Client-level view (Cenovus -> 261073C only)
+        var cenovusPage = new ShippingModel(db, new UserPersonaService("shep-north", activeClient: "Cenovus", activeJob: null));
+        AttachHttpContext(cenovusPage);
+        await cenovusPage.OnGetAsync();
+
+        Assert.Single(cenovusPage.BillsOfLading);
+        Assert.Equal("AO26.BOL603", cenovusPage.BillsOfLading[0].BolNumber);
+        Assert.Equal(1, cenovusPage.TotalBolsCount);
+        Assert.Equal(1, cenovusPage.DraftCount);
+    }
+
+    [Fact]
+    public async Task ColumnHeaderSorting_TogglesAscAndDescAcrossBolColumns()
+    {
+        var dbName = $"ShippingTest_Sorting_{Guid.NewGuid()}";
+        await using var db = CreateInMemoryDb(dbName);
+
+        db.BillsOfLading.AddRange(
+            new BillOfLading { BolNumber = "AO26.BOL702", JobNumber = "251078C", OriginYard = "Shep North", Priorities = "2", Kitter = "Kris", PalletCount = 5, CrateCount = 1, Status = "Ready for Driver", DateCreated = new DateTime(2026, 11, 2) },
+            new BillOfLading { BolNumber = "AO26.BOL701", JobNumber = "251078C", OriginYard = "Shep North", Priorities = "1", Kitter = "Aaron", PalletCount = 1, CrateCount = 3, Status = "Draft", DateCreated = new DateTime(2026, 11, 1) },
+            new BillOfLading { BolNumber = "AO26.BOL703", JobNumber = "251078C", OriginYard = "Shep North", Priorities = "3", Kitter = "Marcus", PalletCount = 3, CrateCount = 2, Status = "Signed & Dispatched", DateCreated = new DateTime(2026, 11, 3) }
+        );
+        await db.SaveChangesAsync();
+
+        var page = new ShippingModel(db, new UserPersonaService("dev-admin"));
+        AttachHttpContext(page);
+
+        // Sort by BOL Number ascending
+        page.SortBy = "bolnumber";
+        page.SortDir = "asc";
+        await page.OnGetAsync();
+        Assert.Equal(new[] { "AO26.BOL701", "AO26.BOL702", "AO26.BOL703" }, page.BillsOfLading.Select(b => b.BolNumber).ToArray());
+        Assert.Equal("▲", page.SortIndicator("bolnumber"));
+        Assert.Equal("desc", page.NextSortDir("bolnumber"));
+        Assert.Equal("asc", page.NextSortDir("pallets"));
+
+        // Sort by BOL Number descending
+        page.SortDir = "desc";
+        await page.OnGetAsync();
+        Assert.Equal(new[] { "AO26.BOL703", "AO26.BOL702", "AO26.BOL701" }, page.BillsOfLading.Select(b => b.BolNumber).ToArray());
+        Assert.Equal("▼", page.SortIndicator("bolnumber"));
+        Assert.Equal("asc", page.NextSortDir("bolnumber"));
+
+        // Sort by Pallets ascending & descending
+        page.SortBy = "pallets";
+        page.SortDir = "asc";
+        await page.OnGetAsync();
+        Assert.Equal(new[] { 1, 3, 5 }, page.BillsOfLading.Select(b => b.PalletCount).ToArray());
+
+        page.SortDir = "desc";
+        await page.OnGetAsync();
+        Assert.Equal(new[] { 5, 3, 1 }, page.BillsOfLading.Select(b => b.PalletCount).ToArray());
+
+        // Sort by Kitter ascending & descending
+        page.SortBy = "kitter";
+        page.SortDir = "asc";
+        await page.OnGetAsync();
+        Assert.Equal(new[] { "Aaron", "Kris", "Marcus" }, page.BillsOfLading.Select(b => b.Kitter).ToArray());
+
+        page.SortDir = "desc";
+        await page.OnGetAsync();
+        Assert.Equal(new[] { "Marcus", "Kris", "Aaron" }, page.BillsOfLading.Select(b => b.Kitter).ToArray());
+    }
 }

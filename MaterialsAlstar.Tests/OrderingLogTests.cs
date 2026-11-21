@@ -33,17 +33,25 @@ public class OrderingLogTests
         public void SaveTempData(HttpContext context, IDictionary<string, object> values) { }
     }
 
-    private (OrderingLogModel model, AppDbContext db) CreateModel(string dbName, string personaId = "dev-admin")
+    private (OrderingLogModel model, AppDbContext db) CreateModel(
+        string dbName,
+        string personaId = "dev-admin",
+        string? activeClient = null,
+        string? activeJob = null)
     {
         var options = new DbContextOptionsBuilder<AppDbContext>()
             .UseInMemoryDatabase(dbName)
             .Options;
 
         var db = new AppDbContext(options);
-        return CreateModelWithDb(db, personaId);
+        return CreateModelWithDb(db, personaId, activeClient, activeJob);
     }
 
-    private (OrderingLogModel model, AppDbContext db) CreateModelWithDb(AppDbContext db, string personaId = "dev-admin")
+    private (OrderingLogModel model, AppDbContext db) CreateModelWithDb(
+        AppDbContext db,
+        string personaId = "dev-admin",
+        string? activeClient = null,
+        string? activeJob = null)
     {
         var env = new DummyWebHostEnvironment();
 
@@ -58,7 +66,7 @@ public class OrderingLogTests
             ViewData = viewData
         };
 
-        var personaService = new UserPersonaService(personaId);
+        var personaService = new UserPersonaService(personaId, true, activeClient, activeJob);
         var model = new OrderingLogModel(db, env, personaService)
         {
             PageContext = pageContext,
@@ -1127,5 +1135,181 @@ public class OrderingLogTests
 
         unlandedInterYard.HasLandedInYard = true;
         Assert.Equal("In 47d", model.GetOrderRelativeDateBadge(unlandedInterYard));
+    }
+
+    [Fact]
+    public async Task OnGetAsync_ClientAndJobScope_FiltersOrdersAndKpisAtClientAndJobLevels()
+    {
+        var options = new DbContextOptionsBuilder<AppDbContext>()
+            .UseInMemoryDatabase(nameof(OnGetAsync_ClientAndJobScope_FiltersOrdersAndKpisAtClientAndJobLevels))
+            .Options;
+
+        await using var db = new AppDbContext(options);
+
+        db.ExpectedOrders.AddRange(
+            new ExpectedOrder
+            {
+                JobNumber = "251078C",
+                PoNumber = "0100",
+                ClientName = "CNRL",
+                VendorName = "CNRL Job1 Vendor",
+                DestinationYard = "Shep North",
+                ExpectedDate = new DateTime(2026, 10, 5),
+                ReceivingStatus = "Not Received"
+            },
+            new ExpectedOrder
+            {
+                JobNumber = "251082C",
+                PoNumber = "0200",
+                ClientName = "CNRL",
+                VendorName = "CNRL Job2 Vendor",
+                DestinationYard = "Shep North",
+                ExpectedDate = new DateTime(2026, 10, 5),
+                ReceivingStatus = "Not Received"
+            },
+            new ExpectedOrder
+            {
+                JobNumber = "251082C",
+                PoNumber = "0201",
+                ClientName = "CNRL",
+                VendorName = "CNRL Job2 Past Due",
+                DestinationYard = "Shep North",
+                ExpectedDate = new DateTime(2026, 9, 25),
+                ReceivingStatus = "Not Received"
+            },
+            new ExpectedOrder
+            {
+                JobNumber = "261073C",
+                PoNumber = "0300",
+                ClientName = "Cenovus",
+                VendorName = "Cenovus Vendor",
+                DestinationYard = "Shep North",
+                ExpectedDate = new DateTime(2026, 10, 5),
+                ReceivingStatus = "Not Received"
+            }
+        );
+        await db.SaveChangesAsync();
+
+        // 1. Client-level view ("CNRL", all jobs): sees 251078C & 251082C, excludes Cenovus (261073C)
+        var (cnrlModel, _) = CreateModelWithDb(db, "dev-admin", activeClient: "CNRL", activeJob: null);
+        cnrlModel.ReferenceDateStr = "2026-10-05";
+        cnrlModel.ViewMode = "3day";
+        await cnrlModel.OnGetAsync();
+
+        Assert.Equal(3, cnrlModel.TotalOpenOrders);
+        Assert.Equal(2, cnrlModel.TotalWindowOrders);
+        Assert.Equal(1, cnrlModel.PastDueCount);
+        Assert.Equal(2, cnrlModel.Orders.Count);
+        Assert.DoesNotContain(cnrlModel.Orders, o => o.ClientName == "Cenovus");
+
+        // 2. Job-level view ("CNRL" -> "251082C"): sees ONLY 251082C
+        var (jobModel, _) = CreateModelWithDb(db, "dev-admin", activeClient: "CNRL", activeJob: "251082C");
+        jobModel.ReferenceDateStr = "2026-10-05";
+        jobModel.ViewMode = "3day";
+        await jobModel.OnGetAsync();
+
+        Assert.Equal(2, jobModel.TotalOpenOrders);
+        Assert.Equal(1, jobModel.TotalWindowOrders);
+        Assert.Equal(1, jobModel.PastDueCount);
+        Assert.Single(jobModel.Orders);
+        Assert.Equal("0200", jobModel.Orders[0].PoNumber);
+
+        // 3. Cenovus client view: sees ONLY 261073C
+        var (cenovusModel, _) = CreateModelWithDb(db, "dev-admin", activeClient: "Cenovus", activeJob: null);
+        cenovusModel.ReferenceDateStr = "2026-10-05";
+        cenovusModel.ViewMode = "3day";
+        await cenovusModel.OnGetAsync();
+
+        Assert.Equal(1, cenovusModel.TotalOpenOrders);
+        Assert.Single(cenovusModel.Orders);
+        Assert.Equal("0300", cenovusModel.Orders[0].PoNumber);
+    }
+
+    [Fact]
+    public async Task OnGetAsync_ColumnHeaderSorting_TogglesAscAndDescAcrossColumns()
+    {
+        var options = new DbContextOptionsBuilder<AppDbContext>()
+            .UseInMemoryDatabase(nameof(OnGetAsync_ColumnHeaderSorting_TogglesAscAndDescAcrossColumns))
+            .Options;
+
+        await using var db = new AppDbContext(options);
+
+        db.ExpectedOrders.AddRange(
+            new ExpectedOrder
+            {
+                JobNumber = "251078C",
+                PoNumber = "0300",
+                VendorName = "Beta Supplies",
+                PackingSlipNumber = "PS-20",
+                LoadType = "Valves",
+                ExpectedDate = new DateTime(2026, 10, 6),
+                ReceivingStatus = "Pending Inspection",
+                HasLandedInYard = true
+            },
+            new ExpectedOrder
+            {
+                JobNumber = "251078C",
+                PoNumber = "0100",
+                VendorName = "Alpha Pipe",
+                PackingSlipNumber = "PS-30",
+                LoadType = "Pipe",
+                ExpectedDate = new DateTime(2026, 10, 2),
+                ReceivingStatus = "Not Received",
+                HasLandedInYard = false
+            },
+            new ExpectedOrder
+            {
+                JobNumber = "251078C",
+                PoNumber = "0200",
+                VendorName = "Gamma Flanges",
+                PackingSlipNumber = "PS-10",
+                LoadType = "Flanges",
+                ExpectedDate = new DateTime(2026, 10, 5),
+                ReceivingStatus = "Partially Received",
+                HasLandedInYard = false
+            }
+        );
+        await db.SaveChangesAsync();
+
+        // 1. Sort by Vendor Asc
+        var (vendorAsc, _) = CreateModelWithDb(db);
+        vendorAsc.ReferenceDateStr = "2026-10-05";
+        vendorAsc.SortBy = "vendor";
+        vendorAsc.SortDir = "asc";
+        await vendorAsc.OnGetAsync();
+
+        Assert.Equal(new[] { "Alpha Pipe", "Beta Supplies", "Gamma Flanges" }, vendorAsc.Orders.Select(o => o.VendorName).ToArray());
+        Assert.Equal("▲", vendorAsc.SortIndicator("vendor"));
+        Assert.Equal("desc", vendorAsc.NextSortDir("vendor"));
+        Assert.Equal("asc", vendorAsc.NextSortDir("po"));
+
+        // 2. Sort by Vendor Desc
+        var (vendorDesc, _) = CreateModelWithDb(db);
+        vendorDesc.ReferenceDateStr = "2026-10-05";
+        vendorDesc.SortBy = "vendor";
+        vendorDesc.SortDir = "desc";
+        await vendorDesc.OnGetAsync();
+
+        Assert.Equal(new[] { "Gamma Flanges", "Beta Supplies", "Alpha Pipe" }, vendorDesc.Orders.Select(o => o.VendorName).ToArray());
+        Assert.Equal("▼", vendorDesc.SortIndicator("vendor"));
+        Assert.Equal("asc", vendorDesc.NextSortDir("vendor"));
+
+        // 3. Sort by PO Desc
+        var (poDesc, _) = CreateModelWithDb(db);
+        poDesc.ReferenceDateStr = "2026-10-05";
+        poDesc.SortBy = "po";
+        poDesc.SortDir = "desc";
+        await poDesc.OnGetAsync();
+
+        Assert.Equal(new[] { "0300", "0200", "0100" }, poDesc.Orders.Select(o => o.PoNumber).ToArray());
+
+        // 4. Sort by Expected Date Asc
+        var (dateAsc, _) = CreateModelWithDb(db);
+        dateAsc.ReferenceDateStr = "2026-10-05";
+        dateAsc.SortBy = "expected";
+        dateAsc.SortDir = "asc";
+        await dateAsc.OnGetAsync();
+
+        Assert.Equal(new[] { "0100", "0200", "0300" }, dateAsc.Orders.Select(o => o.PoNumber).ToArray());
     }
 }

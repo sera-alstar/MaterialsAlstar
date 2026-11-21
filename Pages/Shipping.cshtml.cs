@@ -43,6 +43,23 @@ public class ShippingModel : PageModel
     [BindProperty(SupportsGet = true)]
     public string YardFilter { get; set; } = "all";
 
+    [BindProperty(SupportsGet = true)]
+    public string? SortBy { get; set; }
+
+    [BindProperty(SupportsGet = true)]
+    public string SortDir { get; set; } = "asc";
+
+    public string NextSortDir(string column) =>
+        string.Equals(SortBy, column, StringComparison.OrdinalIgnoreCase) &&
+        string.Equals(SortDir, "asc", StringComparison.OrdinalIgnoreCase)
+            ? "desc"
+            : "asc";
+
+    public string SortIndicator(string column) =>
+        string.Equals(SortBy, column, StringComparison.OrdinalIgnoreCase)
+            ? (string.Equals(SortDir, "desc", StringComparison.OrdinalIgnoreCase) ? "▼" : "▲")
+            : string.Empty;
+
     public List<BillOfLading> BillsOfLading { get; set; } = new();
     public List<string> JobOptions { get; set; } = new();
     public List<string> KitterOptions { get; set; } = new();
@@ -78,7 +95,9 @@ public class ShippingModel : PageModel
             TypeFilter,
             JobFilter,
             YardFilter,
-            SearchTerm
+            SearchTerm,
+            SortBy,
+            SortDir
         });
     }
 
@@ -152,10 +171,11 @@ public class ShippingModel : PageModel
         // Sequence NextBolNumber across ALL yards so BOL numbers never collide
         NextBolNumber = BillOfLading.GenerateNextBolNumber(allBols.Select(b => b.BolNumber), DateTime.Now);
 
-        // Yard Persona Scoping: outgoing BOLs from accessible yard OR incoming inter-yard BOLs to accessible yard
+        // Yard Persona & Global Client -> Job Scoping
         var scopedBols = allBols.Where(b =>
-            _personaService.CanAccessYard(b.OriginYard) ||
-            (b.IsInterYardTransfer && _personaService.CanAccessYard(b.DestinationYard))).ToList();
+            (_personaService.CanAccessYard(b.OriginYard) ||
+             (b.IsInterYardTransfer && _personaService.CanAccessYard(b.DestinationYard))) &&
+            _personaService.MatchesClientJobScope(null, b.JobNumber)).ToList();
 
         if (IsDevAdmin && !string.IsNullOrWhiteSpace(YardFilter) && YardFilter != "all")
         {
@@ -271,6 +291,30 @@ public class ShippingModel : PageModel
                 (b.CarrierName != null && b.CarrierName.Contains(term, StringComparison.OrdinalIgnoreCase)) ||
                 (b.DriverName != null && b.DriverName.Contains(term, StringComparison.OrdinalIgnoreCase)) ||
                 (b.Notes != null && b.Notes.Contains(term, StringComparison.OrdinalIgnoreCase)));
+        }
+
+        SortDir = string.Equals(SortDir, "desc", StringComparison.OrdinalIgnoreCase) ? "desc" : "asc";
+        if (!string.IsNullOrWhiteSpace(SortBy))
+        {
+            bool desc = SortDir == "desc";
+            query = SortBy.Trim().ToLowerInvariant() switch
+            {
+                "status" => desc ? query.OrderByDescending(b => b.Status).ThenByDescending(b => b.Id) : query.OrderBy(b => b.Status).ThenBy(b => b.Id),
+                "bol" or "bolnumber" => desc ? query.OrderByDescending(b => b.BolNumber, StringComparer.OrdinalIgnoreCase) : query.OrderBy(b => b.BolNumber, StringComparer.OrdinalIgnoreCase),
+                "route" or "destination" => desc
+                    ? query.OrderByDescending(b => b.IsInterYardTransfer ? $"{b.OriginYard}->{b.DestinationYard}" : $"{b.OriginYard}->{b.ShipTo}", StringComparer.OrdinalIgnoreCase)
+                    : query.OrderBy(b => b.IsInterYardTransfer ? $"{b.OriginYard}->{b.DestinationYard}" : $"{b.OriginYard}->{b.ShipTo}", StringComparer.OrdinalIgnoreCase),
+                "job" or "jobnumber" => desc ? query.OrderByDescending(b => b.JobNumber, StringComparer.OrdinalIgnoreCase) : query.OrderBy(b => b.JobNumber, StringComparer.OrdinalIgnoreCase),
+                "priorities" => desc ? query.OrderByDescending(b => b.Priorities, StringComparer.OrdinalIgnoreCase) : query.OrderBy(b => b.Priorities, StringComparer.OrdinalIgnoreCase),
+                "type" => desc ? query.OrderByDescending(b => b.Type, StringComparer.OrdinalIgnoreCase) : query.OrderBy(b => b.Type, StringComparer.OrdinalIgnoreCase),
+                "kitter" => desc ? query.OrderByDescending(b => b.Kitter, StringComparer.OrdinalIgnoreCase) : query.OrderBy(b => b.Kitter, StringComparer.OrdinalIgnoreCase),
+                "pallets" or "palletcount" => desc ? query.OrderByDescending(b => b.PalletCount).ThenByDescending(b => b.Id) : query.OrderBy(b => b.PalletCount).ThenBy(b => b.Id),
+                "crates" or "cratecount" => desc ? query.OrderByDescending(b => b.CrateCount).ThenByDescending(b => b.Id) : query.OrderBy(b => b.CrateCount).ThenBy(b => b.Id),
+                "items" or "itemcount" => desc ? query.OrderByDescending(b => b.LineItems?.Count ?? 0).ThenByDescending(b => b.Id) : query.OrderBy(b => b.LineItems?.Count ?? 0).ThenBy(b => b.Id),
+                "carrier" or "driver" => desc ? query.OrderByDescending(b => b.CarrierName ?? b.DriverName ?? "", StringComparer.OrdinalIgnoreCase) : query.OrderBy(b => b.CarrierName ?? b.DriverName ?? "", StringComparer.OrdinalIgnoreCase),
+                "date" or "datecreated" => desc ? query.OrderByDescending(b => b.DateCreated).ThenByDescending(b => b.Id) : query.OrderBy(b => b.DateCreated).ThenBy(b => b.Id),
+                _ => query
+            };
         }
 
         BillsOfLading = query.ToList();

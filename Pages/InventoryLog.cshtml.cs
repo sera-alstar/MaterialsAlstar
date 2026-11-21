@@ -23,6 +23,8 @@ public class InventoryLogModel : PageModel
     public UserPersona CurrentPersona => _personaService.CurrentPersona;
     public bool IsDevAdmin => CurrentPersona.IsDevAdmin;
     public IReadOnlyList<string> YardOptions => _personaService.Yards;
+    public string? ActiveClient => _personaService.ActiveClient;
+    public string? ActiveJob => _personaService.ActiveJob;
 
     [BindProperty(SupportsGet = true)]
     public string YardFilter { get; set; } = "all";
@@ -31,7 +33,7 @@ public class InventoryLogModel : PageModel
     public string? SearchTerm { get; set; }
 
     [BindProperty(SupportsGet = true)]
-    public string SelectedTab { get; set; } = "rollup"; // "rollup", "ledger", "outbound"
+    public string SelectedTab { get; set; } = "rollup"; // "rollup" (Summed by BOM ID), "ledger" (Itemized by Shipment), "outbound"
 
     [BindProperty(SupportsGet = true)]
     public string TypeFilter { get; set; } = "all";
@@ -54,21 +56,33 @@ public class InventoryLogModel : PageModel
     [BindProperty(SupportsGet = true)]
     public string OutboundStatusFilter { get; set; } = "all"; // "all", "active", "cleared"
 
-    // Tab 1: Rolled-Up Net Quantity Data
+    [BindProperty(SupportsGet = true)]
+    public string? SortBy { get; set; }
+
+    [BindProperty(SupportsGet = true)]
+    public string SortDir { get; set; } = "asc";
+
+    // View 1: Summed by BOM ID
     public List<InventoryRolledUpItem> RolledUpItems { get; set; } = new();
 
-    // Tab 2: Itemized & Kitting Ledger Data
+    // View 2: Itemized by Shipment / Packing Slip
     public List<MaterialItem> LedgerItems { get; set; } = new();
     public int LedgerTotalMatchedCount { get; set; }
 
-    // Tab 3: Outbound Inventory Log Data
+    // View 3: Outbound In-Transit
     public List<MaterialItem> OutboundItems { get; set; } = new();
     public int ActiveOutboundCount { get; set; }
     public int ClearedOutboundCount { get; set; }
 
-    // KPI Metrics (scoped to active yard / YardFilter)
-    public int TotalLedgerTransactionsCount { get; set; }
+    // Actionable Per-SKU / Per-Shipment KPI Metrics (scoped to Yard + Client + Job)
+    public int TotalUniqueBomCount { get; set; }
     public int TotalActiveBomCount { get; set; }
+    public int TotalShipmentsCount { get; set; }
+    public int StagedLinesCount { get; set; }
+    public int QuarantinedLinesCount { get; set; }
+    public int TotalLedgerTransactionsCount { get; set; }
+
+    // Supporting unit totals (for secondary subtitles / internal checks)
     public decimal TotalAvailableOnHand { get; set; }
     public decimal TotalReceivedQty { get; set; }
     public decimal TotalIssuedShippedQty { get; set; }
@@ -94,6 +108,7 @@ public class InventoryLogModel : PageModel
         public string GroupKey { get; set; } = string.Empty;
         public string YardName { get; set; } = "Shep North";
         public string BomId { get; set; } = string.Empty;
+        public string Dimensions { get; set; } = string.Empty;
         public string Description { get; set; } = string.Empty;
         public string Category { get; set; } = string.Empty;
         public string Subcategory { get; set; } = string.Empty;
@@ -120,8 +135,29 @@ public class InventoryLogModel : PageModel
         public string? Notes { get; set; }
     }
 
+    public string GetNextSortDir(string column)
+    {
+        if (string.Equals(SortBy, column, StringComparison.OrdinalIgnoreCase) &&
+            string.Equals(SortDir, "asc", StringComparison.OrdinalIgnoreCase))
+        {
+            return "desc";
+        }
+        return "asc";
+    }
+
+    public string GetSortIndicator(string column)
+    {
+        if (!string.Equals(SortBy, column, StringComparison.OrdinalIgnoreCase))
+        {
+            return string.Empty;
+        }
+        return string.Equals(SortDir, "desc", StringComparison.OrdinalIgnoreCase) ? "▼" : "▲";
+    }
+
     public async Task OnGetAsync()
     {
+        SortDir = string.Equals(SortDir, "desc", StringComparison.OrdinalIgnoreCase) ? "desc" : "asc";
+
         await InventoryImportService.EnsureFullTransactionsLoadedAsync(_context);
 
         var allMaterials = await _context.Materials
@@ -130,52 +166,62 @@ public class InventoryLogModel : PageModel
             .ThenByDescending(m => m.Id)
             .ToListAsync();
 
-        // Scope Tab 1 & Tab 2 strictly by active yard persona (and YardFilter for Dev Admin)
-        var yardScopedMaterials = allMaterials
-            .Where(m => _personaService.CanAccessYard(m.YardName))
+        // Scope by Yard Persona + Global Client->Job Scope + DevAdmin YardFilter
+        var scopedMaterials = allMaterials
+            .Where(m => _personaService.CanAccessYard(m.YardName) &&
+                        _personaService.MatchesClientJobScope(null, m.JobNumber))
             .ToList();
 
         if (IsDevAdmin && !string.IsNullOrWhiteSpace(YardFilter) && !YardFilter.Equals("all", StringComparison.OrdinalIgnoreCase))
         {
-            yardScopedMaterials = yardScopedMaterials
+            scopedMaterials = scopedMaterials
                 .Where(m => string.Equals(NormalizeYardOrDefault(m.YardName), YardFilter.Trim(), StringComparison.OrdinalIgnoreCase))
                 .ToList();
         }
 
-        TotalLedgerTransactionsCount = yardScopedMaterials.Count;
+        TotalLedgerTransactionsCount = scopedMaterials.Count;
 
-        PopulateFilterOptions(yardScopedMaterials);
+        PopulateFilterOptions(scopedMaterials);
 
-        // 1. Build Rolled-Up Net Quantity View (Tab 1)
-        var grouped = yardScopedMaterials
+        // 1. Build Summed by BOM ID View
+        var grouped = scopedMaterials
             .GroupBy(m => GetGroupKey(m), StringComparer.OrdinalIgnoreCase)
             .Select(g => BuildRolledUpItem(g.Key, g.ToList()))
-            .OrderBy(r => r.YardName)
-            .ThenBy(r => r.BomId == "N/A" ? 1 : 0)
-            .ThenBy(r => r.BomId, NaturalComparerInstance)
-            .ThenBy(r => r.Description)
             .ToList();
 
         TotalActiveBomCount = grouped.Count;
+        TotalUniqueBomCount = grouped
+            .Select(g => g.BomId != "N/A" ? g.BomId : g.Description)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Count();
+        TotalShipmentsCount = scopedMaterials
+            .Select(m => (NormalizeYardOrDefault(m.YardName), !string.IsNullOrWhiteSpace(m.FormNumber) ? m.FormNumber.Trim() : m.ReceiverId.Trim()))
+            .Where(pair => !string.IsNullOrWhiteSpace(pair.Item2))
+            .Distinct()
+            .Count();
+
+        StagedLinesCount = scopedMaterials.Count(m => string.Equals(m.TransactionType, "Staged", StringComparison.OrdinalIgnoreCase));
+        QuarantinedLinesCount = scopedMaterials.Count(m => string.Equals(m.TransactionType, "Quarantine", StringComparison.OrdinalIgnoreCase));
+
         TotalAvailableOnHand = grouped.Sum(g => g.AvailableOnHand);
         TotalReceivedQty = grouped.Sum(g => g.TotalReceived);
         TotalIssuedShippedQty = grouped.Sum(g => g.TotalIssuedShipped);
         TotalStagedQty = grouped.Sum(g => g.StagedQty);
         TotalQuarantinedQty = grouped.Sum(g => g.QuarantinedQty);
 
-        RolledUpItems = ApplyRollupFilters(grouped);
+        RolledUpItems = SortRollupItems(ApplyRollupFilters(grouped));
 
-        // 2. Build Itemized & Kitting Ledger View (Tab 2)
-        var filteredLedger = ApplyLedgerFilters(yardScopedMaterials);
+        // 2. Build Itemized by Shipment / Packing Slip View
+        var filteredLedger = SortLedgerItems(ApplyLedgerFilters(scopedMaterials));
         LedgerTotalMatchedCount = filteredLedger.Count;
         LedgerItems = filteredLedger.Take(1000).ToList();
 
-        // 3. Build Outbound Inventory Log View (Tab 3)
-        // Visible whenever persona can access OriginYard OR DestinationYard
+        // 3. Build Outbound In-Transit View (OriginYard OR DestinationYard + Client->Job Scope)
         var outboundAccessible = allMaterials
             .Where(m => string.Equals(m.TransactionType, "Outbound", StringComparison.OrdinalIgnoreCase))
-            .Where(m => _personaService.CanAccessYard(m.OriginYard ?? m.YardName) ||
-                        (!string.IsNullOrWhiteSpace(m.DestinationYard) && _personaService.CanAccessYard(m.DestinationYard)))
+            .Where(m => (_personaService.CanAccessYard(m.OriginYard ?? m.YardName) ||
+                         (!string.IsNullOrWhiteSpace(m.DestinationYard) && _personaService.CanAccessYard(m.DestinationYard))) &&
+                        _personaService.MatchesClientJobScope(null, m.JobNumber))
             .ToList();
 
         if (IsDevAdmin && !string.IsNullOrWhiteSpace(YardFilter) && !YardFilter.Equals("all", StringComparison.OrdinalIgnoreCase))
@@ -191,7 +237,97 @@ public class InventoryLogModel : PageModel
         ClearedOutboundCount = outboundAccessible.Count(m => m.IsOutboundCleared);
         TotalOutboundInTransitQty = outboundAccessible.Where(m => !m.IsOutboundCleared).Sum(GetEffectiveQuantity);
 
-        OutboundItems = ApplyOutboundFilters(outboundAccessible);
+        OutboundItems = SortOutboundItems(ApplyOutboundFilters(outboundAccessible));
+    }
+
+    private List<InventoryRolledUpItem> SortRollupItems(List<InventoryRolledUpItem> items)
+    {
+        bool desc = string.Equals(SortDir, "desc", StringComparison.OrdinalIgnoreCase);
+        var key = (SortBy ?? string.Empty).Trim().ToLowerInvariant();
+
+        if (string.IsNullOrEmpty(key))
+        {
+            return items
+                .OrderBy(r => r.YardName)
+                .ThenBy(r => r.BomId == "N/A" ? 1 : 0)
+                .ThenBy(r => r.BomId, NaturalComparerInstance)
+                .ThenBy(r => r.Description)
+                .ToList();
+        }
+
+        return key switch
+        {
+            "yard" => (desc ? items.OrderByDescending(r => r.YardName) : items.OrderBy(r => r.YardName)).ThenBy(r => r.BomId, NaturalComparerInstance).ToList(),
+            "bom" => (desc ? items.OrderByDescending(r => r.BomId, NaturalComparerInstance) : items.OrderBy(r => r.BomId, NaturalComparerInstance)).ThenBy(r => r.YardName).ToList(),
+            "size" => (desc ? items.OrderByDescending(r => r.Dimensions, NaturalComparerInstance) : items.OrderBy(r => r.Dimensions, NaturalComparerInstance)).ThenBy(r => r.BomId, NaturalComparerInstance).ToList(),
+            "description" => (desc ? items.OrderByDescending(r => r.Description) : items.OrderBy(r => r.Description)).ThenBy(r => r.YardName).ToList(),
+            "available" => (desc ? items.OrderByDescending(r => r.AvailableOnHand) : items.OrderBy(r => r.AvailableOnHand)).ThenBy(r => r.BomId, NaturalComparerInstance).ToList(),
+            "staged" => (desc ? items.OrderByDescending(r => r.StagedQty) : items.OrderBy(r => r.StagedQty)).ThenBy(r => r.BomId, NaturalComparerInstance).ToList(),
+            "received" => (desc ? items.OrderByDescending(r => r.TotalReceived) : items.OrderBy(r => r.TotalReceived)).ThenBy(r => r.BomId, NaturalComparerInstance).ToList(),
+            "heats" => (desc ? items.OrderByDescending(r => r.ActiveHeatNumbers.Count) : items.OrderBy(r => r.ActiveHeatNumbers.Count)).ThenBy(r => r.ActiveHeatNumbers.FirstOrDefault() ?? "", NaturalComparerInstance).ToList(),
+            "locations" => (desc ? items.OrderByDescending(r => r.ActiveLocations.FirstOrDefault() ?? "", NaturalComparerInstance) : items.OrderBy(r => r.ActiveLocations.FirstOrDefault() ?? "", NaturalComparerInstance)).ThenBy(r => r.YardName).ToList(),
+            _ => items
+        };
+    }
+
+    private List<MaterialItem> SortLedgerItems(List<MaterialItem> items)
+    {
+        bool desc = string.Equals(SortDir, "desc", StringComparison.OrdinalIgnoreCase);
+        var key = (SortBy ?? string.Empty).Trim().ToLowerInvariant();
+
+        if (string.IsNullOrEmpty(key))
+        {
+            return items
+                .OrderByDescending(m => m.ReceivedDate ?? DateTime.MinValue)
+                .ThenByDescending(m => m.Id)
+                .ToList();
+        }
+
+        return key switch
+        {
+            "date" => (desc ? items.OrderByDescending(m => m.ReceivedDate ?? DateTime.MinValue) : items.OrderBy(m => m.ReceivedDate ?? DateTime.MinValue)).ThenBy(m => m.Id).ToList(),
+            "yard" => (desc ? items.OrderByDescending(m => m.YardName) : items.OrderBy(m => m.YardName)).ThenByDescending(m => m.ReceivedDate ?? DateTime.MinValue).ToList(),
+            "type" => (desc ? items.OrderByDescending(m => m.TransactionType) : items.OrderBy(m => m.TransactionType)).ThenByDescending(m => m.ReceivedDate ?? DateTime.MinValue).ToList(),
+            "kitting" => (desc ? items.OrderByDescending(m => m.KittingType ?? "").ThenByDescending(m => m.ControlNumber ?? "") : items.OrderBy(m => m.KittingType ?? "").ThenBy(m => m.ControlNumber ?? "")).ToList(),
+            "form" => (desc ? items.OrderByDescending(m => m.FormNumber, NaturalComparerInstance) : items.OrderBy(m => m.FormNumber, NaturalComparerInstance)).ThenBy(m => m.Id).ToList(),
+            "po" => (desc ? items.OrderByDescending(m => m.PoNumber, NaturalComparerInstance) : items.OrderBy(m => m.PoNumber, NaturalComparerInstance)).ThenBy(m => m.Id).ToList(),
+            "bom" => (desc ? items.OrderByDescending(m => m.BomId, NaturalComparerInstance) : items.OrderBy(m => m.BomId, NaturalComparerInstance)).ThenBy(m => m.Id).ToList(),
+            "description" => (desc ? items.OrderByDescending(m => m.Description) : items.OrderBy(m => m.Description)).ThenBy(m => m.Id).ToList(),
+            "qty" => (desc ? items.OrderByDescending(m => m.QuantityReceived) : items.OrderBy(m => m.QuantityReceived)).ThenBy(m => m.Id).ToList(),
+            "heat" => (desc ? items.OrderByDescending(m => m.HeatNumber, NaturalComparerInstance) : items.OrderBy(m => m.HeatNumber, NaturalComparerInstance)).ThenBy(m => m.Id).ToList(),
+            "bin" => (desc ? items.OrderByDescending(m => m.BinLocation, NaturalComparerInstance) : items.OrderBy(m => m.BinLocation, NaturalComparerInstance)).ThenBy(m => m.Id).ToList(),
+            "receiver" => (desc ? items.OrderByDescending(m => m.ReceivedBy) : items.OrderBy(m => m.ReceivedBy)).ThenBy(m => m.Id).ToList(),
+            _ => items
+        };
+    }
+
+    private List<MaterialItem> SortOutboundItems(List<MaterialItem> items)
+    {
+        bool desc = string.Equals(SortDir, "desc", StringComparison.OrdinalIgnoreCase);
+        var key = (SortBy ?? string.Empty).Trim().ToLowerInvariant();
+
+        if (string.IsNullOrEmpty(key))
+        {
+            return items
+                .OrderBy(m => m.IsOutboundCleared)
+                .ThenByDescending(m => m.ReceivedDate ?? DateTime.MinValue)
+                .ThenByDescending(m => m.Id)
+                .ToList();
+        }
+
+        return key switch
+        {
+            "status" => (desc ? items.OrderByDescending(m => m.IsOutboundCleared) : items.OrderBy(m => m.IsOutboundCleared)).ThenByDescending(m => m.ReceivedDate ?? DateTime.MinValue).ToList(),
+            "route" => (desc ? items.OrderByDescending(m => m.OriginYard ?? m.YardName).ThenByDescending(m => m.DestinationYard ?? "") : items.OrderBy(m => m.OriginYard ?? m.YardName).ThenBy(m => m.DestinationYard ?? "")).ToList(),
+            "bol" => (desc ? items.OrderByDescending(m => m.FormNumber, NaturalComparerInstance) : items.OrderBy(m => m.FormNumber, NaturalComparerInstance)).ToList(),
+            "bom" => (desc ? items.OrderByDescending(m => m.BomId, NaturalComparerInstance) : items.OrderBy(m => m.BomId, NaturalComparerInstance)).ToList(),
+            "description" => (desc ? items.OrderByDescending(m => m.Description) : items.OrderBy(m => m.Description)).ToList(),
+            "bin" => (desc ? items.OrderByDescending(m => m.PreviousBinLocation ?? "", NaturalComparerInstance).ThenByDescending(m => m.BinLocation, NaturalComparerInstance) : items.OrderBy(m => m.PreviousBinLocation ?? "", NaturalComparerInstance).ThenBy(m => m.BinLocation, NaturalComparerInstance)).ToList(),
+            "heat" => (desc ? items.OrderByDescending(m => m.HeatNumber, NaturalComparerInstance) : items.OrderBy(m => m.HeatNumber, NaturalComparerInstance)).ToList(),
+            "qty" => (desc ? items.OrderByDescending(m => m.QuantityReceived) : items.OrderBy(m => m.QuantityReceived)).ToList(),
+            "date" => (desc ? items.OrderByDescending(m => m.ReceivedDate ?? DateTime.MinValue) : items.OrderBy(m => m.ReceivedDate ?? DateTime.MinValue)).ToList(),
+            _ => items
+        };
     }
 
     private void PopulateFilterOptions(List<MaterialItem> materials)
@@ -264,6 +400,7 @@ public class InventoryLogModel : PageModel
             query = query.Where(r =>
                 r.YardName.Contains(term, StringComparison.OrdinalIgnoreCase) ||
                 r.BomId.Contains(term, StringComparison.OrdinalIgnoreCase) ||
+                r.Dimensions.Contains(term, StringComparison.OrdinalIgnoreCase) ||
                 r.Description.Contains(term, StringComparison.OrdinalIgnoreCase) ||
                 r.Category.Contains(term, StringComparison.OrdinalIgnoreCase) ||
                 r.Subcategory.Contains(term, StringComparison.OrdinalIgnoreCase) ||
@@ -357,11 +494,7 @@ public class InventoryLogModel : PageModel
                 m.BinLocation.Contains(term, StringComparison.OrdinalIgnoreCase));
         }
 
-        return query
-            .OrderBy(m => m.IsOutboundCleared)
-            .ThenByDescending(m => m.ReceivedDate ?? DateTime.MinValue)
-            .ThenByDescending(m => m.Id)
-            .ToList();
+        return query.ToList();
     }
 
     private static string NormalizeYardOrDefault(string? yardName)
@@ -416,6 +549,7 @@ public class InventoryLogModel : PageModel
         var first = items.FirstOrDefault() ?? new MaterialItem();
         string yardName = NormalizeYardOrDefault(items.FirstOrDefault(i => !string.IsNullOrWhiteSpace(i.YardName))?.YardName ?? first.YardName);
         string bomId = items.FirstOrDefault(i => !string.IsNullOrWhiteSpace(i.BomId) && !i.BomId.Equals("N/A", StringComparison.OrdinalIgnoreCase))?.BomId ?? "N/A";
+        string dims = items.FirstOrDefault(i => !string.IsNullOrWhiteSpace(i.Dimensions))?.Dimensions ?? first.Dimensions;
         string desc = items.FirstOrDefault(i => !string.IsNullOrWhiteSpace(i.Description))?.Description ?? first.Description;
         string cat = items.FirstOrDefault(i => !string.IsNullOrWhiteSpace(i.Category))?.Category ?? first.Category;
         string subcat = items.FirstOrDefault(i => !string.IsNullOrWhiteSpace(i.Subcategory))?.Subcategory ?? first.Subcategory;
@@ -460,6 +594,7 @@ public class InventoryLogModel : PageModel
             GroupKey = key,
             YardName = yardName,
             BomId = bomId,
+            Dimensions = dims,
             Description = desc,
             Category = cat,
             Subcategory = subcat,
@@ -523,14 +658,14 @@ public class InventoryLogModel : PageModel
         if (quantity <= 0)
         {
             SetTempData("WarningMessage", "Kitting quantity must be greater than zero.");
-            return RedirectToPage(new { SelectedTab = targetTab, YardFilter = targetYard });
+            return RedirectToPage(new { SelectedTab = targetTab, YardFilter = targetYard, SortBy, SortDir });
         }
 
         var sourceMat = await _context.Materials.FirstOrDefaultAsync(m => m.Id == sourceMaterialItemId);
         if (sourceMat == null)
         {
             SetTempData("WarningMessage", "Source material item could not be found.");
-            return RedirectToPage(new { SelectedTab = targetTab, YardFilter = targetYard });
+            return RedirectToPage(new { SelectedTab = targetTab, YardFilter = targetYard, SortBy, SortDir });
         }
 
         if (!_personaService.CanAccessYard(sourceMat.YardName))
@@ -541,7 +676,7 @@ public class InventoryLogModel : PageModel
         if (!IsAvailableSourceTransaction(sourceMat.TransactionType))
         {
             SetTempData("WarningMessage", $"Cannot log kitting from a '{sourceMat.TransactionType}' row; select approved 'Rec' or 'Transfer In' inventory.");
-            return RedirectToPage(new { SelectedTab = targetTab, YardFilter = targetYard });
+            return RedirectToPage(new { SelectedTab = targetTab, YardFilter = targetYard, SortBy, SortDir });
         }
 
         string effectiveYard = NormalizeYardOrDefault(sourceMat.YardName);
@@ -549,7 +684,7 @@ public class InventoryLogModel : PageModel
         if (quantity > availableOnHand)
         {
             SetTempData("WarningMessage", $"Cannot kit {quantity:N0} {sourceMat.Unit} of {sourceMat.BomId} in {effectiveYard}: only {availableOnHand:N0} available on hand.");
-            return RedirectToPage(new { SelectedTab = targetTab, YardFilter = targetYard });
+            return RedirectToPage(new { SelectedTab = targetTab, YardFilter = targetYard, SortBy, SortDir });
         }
 
         string normalizedKittingType = kittingType?.Trim().ToLowerInvariant() switch
@@ -611,7 +746,7 @@ public class InventoryLogModel : PageModel
         await _context.SaveChangesAsync();
 
         SetTempData("SuccessMessage", $"Logged {quantity:N0} {kittingEntry.Unit} of {kittingEntry.BomId} to {normalizedKittingType} ({effectiveYard}).");
-        return RedirectToPage(new { SelectedTab = targetTab, YardFilter = targetYard });
+        return RedirectToPage(new { SelectedTab = targetTab, YardFilter = targetYard, SortBy, SortDir });
     }
 
     /// <summary>
@@ -643,7 +778,7 @@ public class InventoryLogModel : PageModel
         if (selectionList.Count == 0)
         {
             SetTempData("WarningMessage", "Please select at least one inventory item to create a Bill of Lading.");
-            return RedirectToPage(new { SelectedTab = targetTab, YardFilter = targetYard });
+            return RedirectToPage(new { SelectedTab = targetTab, YardFilter = targetYard, SortBy, SortDir });
         }
 
         var targetIds = selectionList.Select(s => s.ItemId).Distinct().ToList();
@@ -654,7 +789,7 @@ public class InventoryLogModel : PageModel
         if (materials.Count == 0)
         {
             SetTempData("WarningMessage", "Selected items could not be found in the inventory database.");
-            return RedirectToPage(new { SelectedTab = targetTab, YardFilter = targetYard });
+            return RedirectToPage(new { SelectedTab = targetTab, YardFilter = targetYard, SortBy, SortDir });
         }
 
         if (materials.Any(m => !_personaService.CanAccessYard(m.YardName)))
@@ -670,12 +805,11 @@ public class InventoryLogModel : PageModel
         if (distinctSourceYards.Count > 1)
         {
             SetTempData("WarningMessage", $"Cannot mix items from multiple yards ({string.Join(", ", distinctSourceYards)}) into a single Bill of Lading.");
-            return RedirectToPage(new { SelectedTab = targetTab, YardFilter = targetYard });
+            return RedirectToPage(new { SelectedTab = targetTab, YardFilter = targetYard, SortBy, SortDir });
         }
 
         string originYard = distinctSourceYards[0];
 
-        // Aggregate requested quantities per (YardName, GroupKey) and validate against AvailableOnHand
         var requestedByGroup = new Dictionary<string, (decimal RequestedQty, string BomId)>(StringComparer.OrdinalIgnoreCase);
         var resolvedSelections = new List<(BolItemSelectionDto Sel, MaterialItem Mat, string PkgLoc)>();
 
@@ -685,19 +819,19 @@ public class InventoryLogModel : PageModel
             if (mat == null)
             {
                 SetTempData("WarningMessage", $"Material item #{sel.ItemId} could not be found.");
-                return RedirectToPage(new { SelectedTab = targetTab, YardFilter = targetYard });
+                return RedirectToPage(new { SelectedTab = targetTab, YardFilter = targetYard, SortBy, SortDir });
             }
 
             if (sel.Quantity <= 0)
             {
                 SetTempData("WarningMessage", $"Requested quantity for {mat.BomId} must be greater than zero.");
-                return RedirectToPage(new { SelectedTab = targetTab, YardFilter = targetYard });
+                return RedirectToPage(new { SelectedTab = targetTab, YardFilter = targetYard, SortBy, SortDir });
             }
 
             if (!IsAvailableSourceTransaction(mat.TransactionType))
             {
                 SetTempData("WarningMessage", $"Cannot stage from a '{mat.TransactionType}' row ({mat.BomId}); select approved 'Rec' or 'Transfer In' inventory.");
-                return RedirectToPage(new { SelectedTab = targetTab, YardFilter = targetYard });
+                return RedirectToPage(new { SelectedTab = targetTab, YardFilter = targetYard, SortBy, SortDir });
             }
 
             string groupKey = GetGroupKey(mat);
@@ -720,7 +854,7 @@ public class InventoryLogModel : PageModel
             if (kvp.Value.RequestedQty > availableOnHand)
             {
                 SetTempData("WarningMessage", $"Cannot stage {kvp.Value.RequestedQty:N0} of {kvp.Value.BomId} in {originYard}: only {availableOnHand:N0} available on hand.");
-                return RedirectToPage(new { SelectedTab = targetTab, YardFilter = targetYard });
+                return RedirectToPage(new { SelectedTab = targetTab, YardFilter = targetYard, SortBy, SortDir });
             }
         }
 
@@ -768,7 +902,6 @@ public class InventoryLogModel : PageModel
         _context.BillsOfLading.Add(newBol);
         await _context.SaveChangesAsync();
 
-        // Save BolLineItems first so each Staged MaterialItem can stamp SourceBolLineItemId = line.Id
         var linePairs = new List<(BolItemSelectionDto Sel, MaterialItem Mat, BolLineItem Line, string PkgLoc)>();
         foreach (var (sel, mat, pkgLoc) in resolvedSelections)
         {

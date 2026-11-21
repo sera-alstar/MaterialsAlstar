@@ -348,6 +348,8 @@
 <!-- Toolbar: Search & Filters -->
 <div class="hs-toolbar px-3 py-2 mt-3">
     <form method="get" class="d-flex flex-column align-items-start gap-2 w-100">
+        <input type="hidden" name="SortBy" value="@Model.SortBy" />
+        <input type="hidden" name="SortDir" value="@Model.SortDir" />
         <div class="d-flex flex-wrap align-items-center gap-2 w-100">
             <!-- Search Input -->
             <div class="hs-search-box position-relative" style="min-width: 320px;">
@@ -406,7 +408,7 @@
                 <i class="bi bi-funnel"></i> Apply
             </button>
 
-            @if (!string.IsNullOrEmpty(Model.SearchTerm) || !string.IsNullOrEmpty(Model.StagingFilter) || !string.IsNullOrEmpty(Model.LoadTypeFilter) || !string.IsNullOrEmpty(Model.EntryStatusFilter) || (!string.IsNullOrEmpty(Model.YardFilter) && Model.YardFilter != "all"))
+            @if (!string.IsNullOrEmpty(Model.SearchTerm) || !string.IsNullOrEmpty(Model.StagingFilter) || !string.IsNullOrEmpty(Model.LoadTypeFilter) || !string.IsNullOrEmpty(Model.EntryStatusFilter) || (!string.IsNullOrEmpty(Model.YardFilter) && Model.YardFilter != "all") || !string.IsNullOrEmpty(Model.SortBy))
             {
                 <a asp-page="/ReceivingLog" class="text-decoration-none text-danger small ms-1">
                     <i class="bi bi-x-circle"></i> Clear
@@ -416,7 +418,14 @@
 
         <div class="d-flex align-items-center gap-2">
             <span class="text-muted small text-start w-100" id="toolbarSortNotice">
-                Default order: <strong class="text-dark">JP Key &rarr; Job # &rarr; Staging Location</strong>
+                @if (!string.IsNullOrWhiteSpace(Model.SortBy))
+                {
+                    <span>Sorted by: <strong class="text-dark">@Model.SortBy (@Model.SortDir.ToUpperInvariant())</strong></span>
+                }
+                else
+                {
+                    <span>Default order: <strong class="text-dark">JP Key &rarr; Job # &rarr; Staging Location</strong> (click any column header to sort)</span>
+                }
             </span>
         </div>
     </form>
@@ -442,67 +451,65 @@
                 <table class="hs-table align-middle mb-0" id="receivingLogTable">
                     <thead>
                         <tr>
-                            <th style="width: 140px;" class="sortable-col" data-sort-key="jpkey" title="Click to sort: Unsorted &rarr; Ascending &rarr; Descending">
-                                <div class="d-flex align-items-center justify-content-between">
-                                    <span>JP Key</span>
-                                    <i class="bi bi-arrow-down-up sort-icon text-muted opacity-50 ms-1"></i>
-                                </div>
+                            <th style="width: 140px;" class="sortable-header">
+                                <a href="@Url.Page("/ReceivingLog", new { SortBy = "jpkey", SortDir = Model.GetSortDirFor("jpkey"), GroupBy = Model.GroupBy, SearchTerm = Model.SearchTerm, StagingFilter = Model.StagingFilter, LoadTypeFilter = Model.LoadTypeFilter, EntryStatusFilter = Model.EntryStatusFilter, StatusFilter = Model.StatusFilter, YardFilter = Model.YardFilter })">
+                                    <span>JP Key</span><span class="text-primary">@Model.GetSortIndicator("jpkey")</span>
+                                </a>
                             </th>
-                            <th style="width: 105px;" class="sortable-col" data-sort-key="job" title="Click to sort: Unsorted &rarr; Ascending &rarr; Descending">
-                                <div class="d-flex align-items-center justify-content-between">
-                                    <span>Job #</span>
-                                    <i class="bi bi-arrow-down-up sort-icon text-muted opacity-50 ms-1"></i>
-                                </div>
+                            <th style="width: 105px;" class="sortable-header">
+                                <a href="@Url.Page("/ReceivingLog", new { SortBy = "job", SortDir = Model.GetSortDirFor("job"), GroupBy = Model.GroupBy, SearchTerm = Model.SearchTerm, StagingFilter = Model.StagingFilter, LoadTypeFilter = Model.LoadTypeFilter, EntryStatusFilter = Model.EntryStatusFilter, StatusFilter = Model.StatusFilter, YardFilter = Model.YardFilter })">
+                                    <span>Job #</span><span class="text-primary">@Model.GetSortIndicator("job")</span>
+                                </a>
                             </th>
-                            <th style="width: 105px;" class="sortable-col" data-sort-key="po" title="Click to sort: Unsorted &rarr; Ascending &rarr; Descending">
-                                <div class="d-flex align-items-center justify-content-between">
-                                    <span>PO #</span>
-                                    <i class="bi bi-arrow-down-up sort-icon text-muted opacity-50 ms-1"></i>
-                                </div>
+                            <th style="width: 105px;" class="sortable-header">
+                                <a href="@Url.Page("/ReceivingLog", new { SortBy = "po", SortDir = Model.GetSortDirFor("po"), GroupBy = Model.GroupBy, SearchTerm = Model.SearchTerm, StagingFilter = Model.StagingFilter, LoadTypeFilter = Model.LoadTypeFilter, EntryStatusFilter = Model.EntryStatusFilter, StatusFilter = Model.StatusFilter, YardFilter = Model.YardFilter })">
+                                    <span>PO #</span><span class="text-primary">@Model.GetSortIndicator("po")</span>
+                                </a>
                             </th>
-                            <th class="sortable-col" data-sort-key="vendor" title="Click to sort: Unsorted &rarr; Ascending &rarr; Descending">
-                                <div class="d-flex align-items-center justify-content-between">
-                                    <span>Vendor</span>
-                                    <i class="bi bi-arrow-down-up sort-icon text-muted opacity-50 ms-1"></i>
-                                </div>
+                            <th class="sortable-header">
+                                <a href="@Url.Page("/ReceivingLog", new { SortBy = "vendor", SortDir = Model.GetSortDirFor("vendor"), GroupBy = Model.GroupBy, SearchTerm = Model.SearchTerm, StagingFilter = Model.StagingFilter, LoadTypeFilter = Model.LoadTypeFilter, EntryStatusFilter = Model.EntryStatusFilter, StatusFilter = Model.StatusFilter, YardFilter = Model.YardFilter })">
+                                    <span>Vendor</span><span class="text-primary">@Model.GetSortIndicator("vendor")</span>
+                                </a>
                             </th>
-                            <th class="sortable-col" data-sort-key="slip" title="Click to sort: Unsorted &rarr; Ascending &rarr; Descending">
-                                <div class="d-flex align-items-center justify-content-between">
-                                    <span>Packing Slip #</span>
-                                    <i class="bi bi-arrow-down-up sort-icon text-muted opacity-50 ms-1"></i>
-                                </div>
+                            <th class="sortable-header">
+                                <a href="@Url.Page("/ReceivingLog", new { SortBy = "slip", SortDir = Model.GetSortDirFor("slip"), GroupBy = Model.GroupBy, SearchTerm = Model.SearchTerm, StagingFilter = Model.StagingFilter, LoadTypeFilter = Model.LoadTypeFilter, EntryStatusFilter = Model.EntryStatusFilter, StatusFilter = Model.StatusFilter, YardFilter = Model.YardFilter })">
+                                    <span>Packing Slip #</span><span class="text-primary">@Model.GetSortIndicator("slip")</span>
+                                </a>
                             </th>
-                            <th class="sortable-col" data-sort-key="bol" title="Click to sort: Unsorted &rarr; Ascending &rarr; Descending">
-                                <div class="d-flex align-items-center justify-content-between">
-                                    <span>BOL #</span>
-                                    <i class="bi bi-arrow-down-up sort-icon text-muted opacity-50 ms-1"></i>
-                                </div>
+                            <th class="sortable-header">
+                                <a href="@Url.Page("/ReceivingLog", new { SortBy = "bol", SortDir = Model.GetSortDirFor("bol"), GroupBy = Model.GroupBy, SearchTerm = Model.SearchTerm, StagingFilter = Model.StagingFilter, LoadTypeFilter = Model.LoadTypeFilter, EntryStatusFilter = Model.EntryStatusFilter, StatusFilter = Model.StatusFilter, YardFilter = Model.YardFilter })">
+                                    <span>BOL #</span><span class="text-primary">@Model.GetSortIndicator("bol")</span>
+                                </a>
                             </th>
-                            <th>Packages</th>
-                            <th class="sortable-col" data-sort-key="loadtype" title="Click to sort: Unsorted &rarr; Ascending &rarr; Descending">
-                                <div class="d-flex align-items-center justify-content-between">
-                                    <span>Load Type</span>
-                                    <i class="bi bi-arrow-down-up sort-icon text-muted opacity-50 ms-1"></i>
-                                </div>
+                            <th class="sortable-header">
+                                <a href="@Url.Page("/ReceivingLog", new { SortBy = "packages", SortDir = Model.GetSortDirFor("packages"), GroupBy = Model.GroupBy, SearchTerm = Model.SearchTerm, StagingFilter = Model.StagingFilter, LoadTypeFilter = Model.LoadTypeFilter, EntryStatusFilter = Model.EntryStatusFilter, StatusFilter = Model.StatusFilter, YardFilter = Model.YardFilter })">
+                                    <span>Packages</span><span class="text-primary">@Model.GetSortIndicator("packages")</span>
+                                </a>
                             </th>
-                            <th style="width: 175px;" class="sortable-col" data-sort-key="staging" title="Click to sort: Unsorted &rarr; Ascending &rarr; Descending">
-                                <div class="d-flex align-items-center justify-content-between">
-                                    <span>Staging Location</span>
-                                    <i class="bi bi-arrow-down-up sort-icon text-muted opacity-50 ms-1"></i>
-                                </div>
+                            <th class="sortable-header">
+                                <a href="@Url.Page("/ReceivingLog", new { SortBy = "loadtype", SortDir = Model.GetSortDirFor("loadtype"), GroupBy = Model.GroupBy, SearchTerm = Model.SearchTerm, StagingFilter = Model.StagingFilter, LoadTypeFilter = Model.LoadTypeFilter, EntryStatusFilter = Model.EntryStatusFilter, StatusFilter = Model.StatusFilter, YardFilter = Model.YardFilter })">
+                                    <span>Load Type</span><span class="text-primary">@Model.GetSortIndicator("loadtype")</span>
+                                </a>
                             </th>
-                            <th style="width: 145px;" class="sortable-col" data-sort-key="arrival" title="Click to sort: Unsorted &rarr; Ascending &rarr; Descending">
-                                <div class="d-flex align-items-center justify-content-between">
-                                    <span>Landed Time</span>
-                                    <i class="bi bi-arrow-down-up sort-icon text-muted opacity-50 ms-1"></i>
-                                </div>
+                            <th style="width: 175px;" class="sortable-header">
+                                <a href="@Url.Page("/ReceivingLog", new { SortBy = "staging", SortDir = Model.GetSortDirFor("staging"), GroupBy = Model.GroupBy, SearchTerm = Model.SearchTerm, StagingFilter = Model.StagingFilter, LoadTypeFilter = Model.LoadTypeFilter, EntryStatusFilter = Model.EntryStatusFilter, StatusFilter = Model.StatusFilter, YardFilter = Model.YardFilter })">
+                                    <span>Staging Location</span><span class="text-primary">@Model.GetSortIndicator("staging")</span>
+                                </a>
                             </th>
-                            <th style="width: 65px;">Photo</th>
-                            <th style="width: 140px;" class="sortable-col" data-sort-key="status" title="Click to sort: Unsorted &rarr; Ascending &rarr; Descending">
-                                <div class="d-flex align-items-center justify-content-between">
-                                    <span>Status</span>
-                                    <i class="bi bi-arrow-down-up sort-icon text-muted opacity-50 ms-1"></i>
-                                </div>
+                            <th style="width: 145px;" class="sortable-header">
+                                <a href="@Url.Page("/ReceivingLog", new { SortBy = "arrival", SortDir = Model.GetSortDirFor("arrival"), GroupBy = Model.GroupBy, SearchTerm = Model.SearchTerm, StagingFilter = Model.StagingFilter, LoadTypeFilter = Model.LoadTypeFilter, EntryStatusFilter = Model.EntryStatusFilter, StatusFilter = Model.StatusFilter, YardFilter = Model.YardFilter })">
+                                    <span>Landed Time</span><span class="text-primary">@Model.GetSortIndicator("arrival")</span>
+                                </a>
+                            </th>
+                            <th style="width: 65px;" class="sortable-header">
+                                <a href="@Url.Page("/ReceivingLog", new { SortBy = "photo", SortDir = Model.GetSortDirFor("photo"), GroupBy = Model.GroupBy, SearchTerm = Model.SearchTerm, StagingFilter = Model.StagingFilter, LoadTypeFilter = Model.LoadTypeFilter, EntryStatusFilter = Model.EntryStatusFilter, StatusFilter = Model.StatusFilter, YardFilter = Model.YardFilter })">
+                                    <span>Photo</span><span class="text-primary">@Model.GetSortIndicator("photo")</span>
+                                </a>
+                            </th>
+                            <th style="width: 140px;" class="sortable-header">
+                                <a href="@Url.Page("/ReceivingLog", new { SortBy = "status", SortDir = Model.GetSortDirFor("status"), GroupBy = Model.GroupBy, SearchTerm = Model.SearchTerm, StagingFilter = Model.StagingFilter, LoadTypeFilter = Model.LoadTypeFilter, EntryStatusFilter = Model.EntryStatusFilter, StatusFilter = Model.StatusFilter, YardFilter = Model.YardFilter })">
+                                    <span>Status</span><span class="text-primary">@Model.GetSortIndicator("status")</span>
+                                </a>
                             </th>
                             <th style="width: 120px; text-align: right;">Action</th>
                         </tr>
@@ -1860,8 +1867,15 @@
 
     document.addEventListener('DOMContentLoaded', function() {
         initJobSearchableDropdown();
-        initTableSorting();
     });
+
+    function safeCsvCell(raw) {
+        var val = (raw || '').replace(/(\r\n|\n|\r)/gm, ' ').trim();
+        if (/^[=+\-@@\t\r]/.test(val)) {
+            val = "'" + val;
+        }
+        return '"' + val.replace(/"/g, '""') + '"';
+    }
 
     function exportReceivingLogToCsv() {
         var tables = document.querySelectorAll('.hs-table');
@@ -1874,18 +1888,17 @@
                 var cols = row.querySelectorAll('td');
                 if (cols.length >= 12) {
                     var r = [];
-                    // Extract clean text from relevant columns
-                    r.push('"' + cols[0].innerText.replace(/(\r\n|\n|\r)/gm, ' ').replace(/"/g, '""').trim() + '"');
-                    r.push('"' + cols[1].innerText.replace(/(\r\n|\n|\r)/gm, ' ').replace(/"/g, '""').trim() + '"');
-                    r.push('"' + cols[2].innerText.replace(/(\r\n|\n|\r)/gm, ' ').replace(/"/g, '""').trim() + '"');
-                    r.push('"' + cols[3].innerText.replace(/(\r\n|\n|\r)/gm, ' ').replace(/"/g, '""').trim() + '"');
-                    r.push('"' + cols[4].innerText.replace(/(\r\n|\n|\r)/gm, ' ').replace(/"/g, '""').trim() + '"');
-                    r.push('"' + cols[5].innerText.replace(/(\r\n|\n|\r)/gm, ' ').replace(/"/g, '""').trim() + '"');
-                    r.push('"' + cols[6].innerText.replace(/(\r\n|\n|\r)/gm, ' ').replace(/"/g, '""').trim() + '"');
-                    r.push('"' + cols[7].innerText.replace(/(\r\n|\n|\r)/gm, ' ').replace(/"/g, '""').trim() + '"');
-                    r.push('"' + cols[8].innerText.replace(/(\r\n|\n|\r)/gm, ' ').replace(/"/g, '""').trim() + '"');
-                    r.push('"' + cols[9].innerText.replace(/(\r\n|\n|\r)/gm, ' ').replace(/"/g, '""').trim() + '"');
-                    r.push('"' + cols[11].innerText.replace(/(\r\n|\n|\r)/gm, ' ').replace(/"/g, '""').trim() + '"');
+                    r.push(safeCsvCell(cols[0].innerText));
+                    r.push(safeCsvCell(cols[1].innerText));
+                    r.push(safeCsvCell(cols[2].innerText));
+                    r.push(safeCsvCell(cols[3].innerText));
+                    r.push(safeCsvCell(cols[4].innerText));
+                    r.push(safeCsvCell(cols[5].innerText));
+                    r.push(safeCsvCell(cols[6].innerText));
+                    r.push(safeCsvCell(cols[7].innerText));
+                    r.push(safeCsvCell(cols[8].innerText));
+                    r.push(safeCsvCell(cols[9].innerText));
+                    r.push(safeCsvCell(cols[11].innerText));
                     csv.push(r.join(','));
                 }
             });
