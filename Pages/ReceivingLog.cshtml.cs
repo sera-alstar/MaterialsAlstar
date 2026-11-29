@@ -581,6 +581,11 @@ public class ReceivingLogModel : PageModel
         {
             entry.JobNumber = jobNumber.Trim();
             entry.JpKey = $"{jobNumber.Trim()}{entry.PoNumber}";
+            if (string.IsNullOrWhiteSpace(entry.ClientName))
+            {
+                entry.ClientName = ActiveJobsCatalog.FindByJob(entry.JobNumber)?.ClientName
+                    ?? UserPersonaService.InferClientForJob(entry.JobNumber);
+            }
         }
 
         if (!string.IsNullOrWhiteSpace(assignedLoadType))
@@ -835,6 +840,7 @@ public class ReceivingLogModel : PageModel
             id = entry.Id,
             jpKey = entry.JpKey,
             jobNumber = entry.JobNumber ?? "251078",
+            clientName = entry.ClientName ?? ActiveJobsCatalog.FindByJob(entry.JobNumber)?.ClientName ?? string.Empty,
             poNumber = entry.PoNumber,
             vendorName = entry.VendorName,
             packingSlipNumber = entry.PackingSlipNumber,
