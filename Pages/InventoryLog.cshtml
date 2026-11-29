@@ -279,6 +279,7 @@
                                         <input type="checkbox"
                                                class="form-check-input item-select-checkbox"
                                                data-id="@item.PrimaryMaterialItemId"
+                                               data-job="@item.PrimaryJobNumber"
                                                data-yard="@item.YardName"
                                                data-bom="@item.BomId"
                                                data-desc="@item.Description"
@@ -345,8 +346,9 @@
                                             }
                                             @if (item.OutboundQty > 0)
                                             {
-                                                <span class="badge badge-outbound font-mono" title="Outbound Inter-Yard Transfer">
-                                                    <i class="bi bi-truck me-1"></i>Out: @item.OutboundQty.ToString("N0")
+                                                <span class="badge badge-outbound font-mono"
+                                                      title="Included in Total Issued &amp; Shipped (-@item.TotalIssuedShipped.ToString("N0")); currently in transit to destination yard">
+                                                    <i class="bi bi-truck me-1"></i>In-Transit: @item.OutboundQty.ToString("N0")
                                                 </span>
                                             }
                                             @if (item.QuarantinedQty > 0)
@@ -437,6 +439,7 @@
                                             <button type="button"
                                                     class="btn btn-outline-primary btn-sm py-0 px-2"
                                                     data-id="@item.PrimaryMaterialItemId"
+                                                    data-job="@item.PrimaryJobNumber"
                                                     data-yard="@item.YardName"
                                                     data-bom="@item.BomId"
                                                     data-desc="@item.Description"
@@ -612,11 +615,14 @@
                                 };
                                 var parsedHeats = MaterialsAlstar.Pages.InventoryLogModel.ExtractHeatNumbers(item.HeatNumber);
                                 var firstHeat = parsedHeats.FirstOrDefault();
+                                string displayType = string.Equals(item.TransactionType, "Outbound", StringComparison.OrdinalIgnoreCase)
+                                    ? (item.IsOutboundCleared ? "Shipped (Delivered)" : "Shipped (In-Transit)")
+                                    : item.TransactionType;
 
                                 <tr>
                                     <td class="text-nowrap font-mono" data-label="Date">@(item.ReceivedDate?.ToString("yyyy-MM-dd") ?? "-")</td>
                                     <td data-label="Yard"><span class="yard-badge @GetYardBadgeClass(item.YardName)">@item.YardName</span></td>
-                                    <td data-label="Type"><span class="badge @badgeClass">@item.TransactionType</span></td>
+                                    <td data-label="Type"><span class="badge @badgeClass">@displayType</span></td>
                                     <td data-label="Kitting / Control">
                                         @if (!string.IsNullOrWhiteSpace(item.KittingType))
                                         {
@@ -906,7 +912,7 @@
                     <div class="row g-3 mb-3 inv-filter-bar p-3">
                         <div class="col-md-2">
                             <label class="form-label small fw-bold">Job Number</label>
-                            <input type="text" name="JobNumber" class="form-control form-control-sm" value="@(Model.ActiveJob ?? "251078C")" required />
+                            <input type="text" name="JobNumber" id="bolJobNumber" class="form-control form-control-sm" value="@(Model.ActiveJob ?? "251078C")" required />
                         </div>
                         <div class="col-md-3">
                             <label class="form-label small fw-bold">Transfer Destination Yard</label>
@@ -1093,6 +1099,7 @@
             const id = parseInt(cb.getAttribute('data-id'), 10);
             selectedItems.set(id, {
                 itemId: id,
+                jobNumber: cb.getAttribute('data-job') || '',
                 yard: cb.getAttribute('data-yard') || 'Shep North',
                 bomId: cb.getAttribute('data-bom') || 'N/A',
                 description: cb.getAttribute('data-desc') || '',
@@ -1134,6 +1141,7 @@
         selectedItems.clear();
         selectedItems.set(itemId, {
             itemId: itemId,
+            jobNumber: d.job || '',
             yard: d.yard || 'Shep North',
             bomId: d.bom || 'N/A',
             description: d.desc || '',
@@ -1150,6 +1158,12 @@
         if (selectedItems.size === 0) {
             alert('No items selected.');
             return;
+        }
+
+        const firstItem = selectedItems.values().next().value;
+        const jobInput = document.getElementById('bolJobNumber');
+        if (jobInput && firstItem && firstItem.jobNumber) {
+            jobInput.value = firstItem.jobNumber;
         }
 
         selectedItems.forEach((item) => {

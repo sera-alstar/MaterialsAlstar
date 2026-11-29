@@ -198,11 +198,11 @@ public class InventoryLogTests
         var rollup = InventoryLogModel.BuildRolledUpItem(key, items);
 
         // TotalReceived = 15 + 2 = 17
-        // TotalIssuedShipped = 3 + 1 + 1 = 5
+        // TotalIssuedShipped = 3 + 1 + 1 + 1 (active Outbound) = 6
         // StagedQty = 2, OutboundQty = 1, QuarantinedQty = 2
-        // AvailableOnHand = 17 - 5 - 2 - 1 = 9
+        // AvailableOnHand = 17 - 6 - 2 = 9
         Assert.Equal(17, rollup.TotalReceived);
-        Assert.Equal(5, rollup.TotalIssuedShipped);
+        Assert.Equal(6, rollup.TotalIssuedShipped);
         Assert.Equal(2, rollup.StagedQty);
         Assert.Equal(1, rollup.OutboundQty);
         Assert.Equal(2, rollup.QuarantinedQty);
@@ -892,5 +892,239 @@ public class InventoryLogTests
         Assert.Equal(1, devCenovusIndex.ErrorOpenCount);
         Assert.Equal(1, devCenovusIndex.InventoryUniqueBomCount);
         Assert.Equal(1, devCenovusIndex.ShippingReadyCount);
+    }
+
+    [Fact]
+    public async Task InterYardTransferRollup_Tracks_64_To_54_Shipped10_AcrossLifecycle()
+    {
+        await using var db = CreateInMemoryDbContext($"Test_64_54_10_{Guid.NewGuid()}");
+
+        var recItem = new MaterialItem
+        {
+            JobNumber = "261037C",
+            PoNumber = "261037C5100",
+            BomId = "FLG2-1RFWNST350",
+            Description = "2\" 150# RF Weld Neck Flange Std A350-LF2 CL.1",
+            Category = "Flange",
+            QuantityReceived = 64m,
+            Unit = "EA",
+            HeatNumber = "HT-261037C-01",
+            BinLocation = "1A11",
+            YardName = "Shep North",
+            TransactionType = "Rec",
+            FormNumber = "PS-261037C-5100"
+        };
+        db.Materials.Add(recItem);
+        await db.SaveChangesAsync();
+
+        var snModel = new InventoryLogModel(db, new UserPersonaService("shep-north", true, activeClient: "CONOCO", activeJob: "261037C"));
+
+        // Step 1: Initial 64 Rec -> Avail 64, Staged 0, Shipped 0, OutboundQty 0
+        await snModel.OnGetAsync();
+        var step1 = snModel.RolledUpItems.Single(r => r.BomId == "FLG2-1RFWNST350");
+        Assert.Equal("261037C", step1.PrimaryJobNumber);
+        Assert.Equal(64m, step1.AvailableOnHand);
+        Assert.Equal(0m, step1.StagedQty);
+        Assert.Equal(0m, step1.TotalIssuedShipped);
+        Assert.Equal(0m, step1.OutboundQty);
+
+        // Step 2: Stage 10 for Inter-Yard BOL (Shep North -> Shep South) -> Avail 54, Staged 10, Shipped 0
+        var payload = JsonSerializer.Serialize(new[] { new { ItemId = recItem.Id, Quantity = 10m, Location = "Pallet 1" } });
+        await snModel.OnPostCreateBolFromSelectionAsync(
+            selectedItemsJson: payload,
+            jobNumber: "261037C",
+            shipTo: null,
+            kitter: "Marcus Vance",
+            type: "Shiploose",
+            notes: "Inter-yard shuttle",
+            itemIds: null,
+            quantities: null,
+            locations: null,
+            destinationYard: "Shep South",
+            stagingLocation: "Walkway");
+
+        await snModel.OnGetAsync();
+        var step2 = snModel.RolledUpItems.Single(r => r.BomId == "FLG2-1RFWNST350");
+        Assert.Equal(54m, step2.AvailableOnHand);
+        Assert.Equal(10m, step2.StagedQty);
+        Assert.Equal(0m, step2.TotalIssuedShipped);
+        Assert.Equal(0m, step2.OutboundQty);
+
+        // Step 3: Driver signs BOL -> Staged transitions in-place to Outbound (IsOutboundCleared = false)
+        // Avail stays 54, Staged drops to 0, TotalIssuedShipped = 10, OutboundQty = 10
+        var stagedRow = await db.Materials.SingleAsync(m => m.TransactionType == "Staged");
+        stagedRow.TransactionType = "Outbound";
+        stagedRow.Status = "Outbound - In Transit";
+        stagedRow.IsOutboundCleared = false;
+        await db.SaveChangesAsync();
+
+        await snModel.OnGetAsync();
+        var step3 = snModel.RolledUpItems.Single(r => r.BomId == "FLG2-1RFWNST350");
+        Assert.Equal(54m, step3.AvailableOnHand);
+        Assert.Equal(0m, step3.StagedQty);
+        Assert.Equal(10m, step3.TotalIssuedShipped);
+        Assert.Equal(10m, step3.OutboundQty);
+        Assert.Single(snModel.OutboundItems);
+        Assert.False(snModel.OutboundItems[0].IsOutboundCleared);
+
+        // Step 4: Destination yard (Shep South) receives & clears Outbound -> Transfer In = 10
+        stagedRow.IsOutboundCleared = true;
+        stagedRow.Status = "Delivered to Shep South";
+        db.Materials.Add(new MaterialItem
+        {
+            JobNumber = "261037C",
+            PoNumber = stagedRow.FormNumber,
+            BomId = "FLG2-1RFWNST350",
+            Description = recItem.Description,
+            Category = "Flange",
+            QuantityReceived = 10m,
+            Unit = "EA",
+            HeatNumber = "HT-261037C-01",
+            BinLocation = "2B14",
+            YardName = "Shep South",
+            OriginYard = "Shep North",
+            TransactionType = "Transfer In",
+            FormNumber = stagedRow.FormNumber,
+            Status = "Received"
+        });
+        await db.SaveChangesAsync();
+
+        // Origin yard (Shep North): Avail stays 54, TotalIssuedShipped stays 10, OutboundQty drops to 0
+        await snModel.OnGetAsync();
+        var step4Origin = snModel.RolledUpItems.Single(r => r.BomId == "FLG2-1RFWNST350");
+        Assert.Equal(54m, step4Origin.AvailableOnHand);
+        Assert.Equal(0m, step4Origin.StagedQty);
+        Assert.Equal(10m, step4Origin.TotalIssuedShipped);
+        Assert.Equal(0m, step4Origin.OutboundQty);
+        Assert.Single(snModel.OutboundItems);
+        Assert.True(snModel.OutboundItems[0].IsOutboundCleared);
+
+        // Destination yard (Shep South): sees 10 EA Transfer In on hand and cleared outbound record
+        var ssModel = new InventoryLogModel(db, new UserPersonaService("shep-south", true, activeClient: "CONOCO", activeJob: "261037C"));
+        await ssModel.OnGetAsync();
+        var step4Dest = ssModel.RolledUpItems.Single(r => r.BomId == "FLG2-1RFWNST350");
+        Assert.Equal(10m, step4Dest.TotalReceived);
+        Assert.Equal(10m, step4Dest.AvailableOnHand);
+        Assert.Single(ssModel.OutboundItems);
+        Assert.True(ssModel.OutboundItems[0].IsOutboundCleared);
+    }
+
+    [Fact]
+    public async Task InventoryMockDataSeeder_BuildActiveJobsMockMaterials_CoversAll25JobsAnd4YardsWithPositiveAvailable()
+    {
+        var now = new DateTime(2026, 11, 29, 10, 0, 0);
+        string yy = (now.Year % 100).ToString("00");
+        var templates = ActiveJobsCatalog.GetInterYardTransferTemplates(yy);
+
+        var seededBols = templates.Select((tpl, idx) => new BillOfLading
+        {
+            Id = idx + 1,
+            BolNumber = tpl.BolNumber,
+            JobNumber = tpl.JobNumber,
+            OriginYard = tpl.OriginYard,
+            DestinationYard = tpl.DestinationYard,
+            Status = "Signed & Dispatched",
+            InventoryStaged = true,
+            InventoryDeducted = true,
+            Kitter = "Marcus Vance",
+            Priorities = tpl.Priority,
+            LineItems =
+            {
+                new BolLineItem
+                {
+                    Id = idx + 100,
+                    BillOfLadingId = idx + 1,
+                    BolNumber = tpl.BolNumber,
+                    BomId = tpl.BomId,
+                    Description = tpl.Description,
+                    Category = tpl.Category,
+                    Quantity = tpl.Quantity,
+                    Unit = tpl.Unit,
+                    HeatNumber = tpl.HeatNumber,
+                    SourceLocation = tpl.SourceLocation,
+                    KittedLocation = "Pallet 1"
+                }
+            }
+        }).ToList();
+
+        // Also add a Ready for Driver external BOL for staging coverage
+        seededBols.Add(new BillOfLading
+        {
+            Id = 99,
+            BolNumber = $"AO{yy}.BOL199",
+            JobNumber = "251078C",
+            OriginYard = "Leduc",
+            DestinationYard = null,
+            Status = "Ready for Driver",
+            InventoryStaged = true,
+            InventoryDeducted = false,
+            Kitter = "Tasha Sterling",
+            Priorities = "101",
+            LineItems =
+            {
+                new BolLineItem
+                {
+                    Id = 199,
+                    BillOfLadingId = 99,
+                    BolNumber = $"AO{yy}.BOL199",
+                    BomId = "ELB3-90LRSTD-Y52-J07",
+                    Description = "3\" 90 Deg LR Elbow STD WPHY-52",
+                    Category = "Fittings",
+                    Quantity = 4m,
+                    Unit = "EA",
+                    HeatNumber = "HT-251078C-08-01",
+                    SourceLocation = "Pipeyard",
+                    KittedLocation = "Pallet 1"
+                }
+            }
+        });
+
+        var materials = InventoryMockDataSeeder.BuildActiveJobsMockMaterials(seededBols, now);
+        Assert.NotEmpty(materials);
+
+        await using var db = CreateInMemoryDbContext($"Test_MockSeeder_{Guid.NewGuid()}");
+        db.Materials.AddRange(materials);
+        await db.SaveChangesAsync();
+
+        var devModel = new InventoryLogModel(db, new UserPersonaService("dev-admin"));
+        await devModel.OnGetAsync();
+
+        // All 25 jobs must be represented and maintain AvailableOnHand > 0
+        foreach (var job in ActiveJobsCatalog.Jobs)
+        {
+            var jobRollups = devModel.RolledUpItems.Where(r => string.Equals(r.PrimaryJobNumber, job.JobNumber, StringComparison.OrdinalIgnoreCase)).ToList();
+            Assert.NotEmpty(jobRollups);
+            Assert.All(jobRollups, r => Assert.True(r.AvailableOnHand > 0, $"Job {job.JobNumber} ({r.BomId}) had AvailableOnHand={r.AvailableOnHand}"));
+        }
+
+        // Verify 261037C at Shep North shows exact 64 -> 54 -> Outbound 10
+        var conocoRollup = devModel.RolledUpItems.Single(r => r.YardName == "Shep North" && r.BomId == "FLG2-1RFWNST350");
+        Assert.Equal(64m, conocoRollup.TotalReceived);
+        Assert.Equal(10m, conocoRollup.TotalIssuedShipped);
+        Assert.Equal(10m, conocoRollup.OutboundQty);
+        Assert.Equal(54m, conocoRollup.AvailableOnHand);
+
+        // Verify all 4 yards have stock + quarantine rows + kitting exits across Fab/Assm/Shiploose
+        foreach (var yard in UserPersonaService.AllYards)
+        {
+            Assert.Contains(materials, m => m.YardName == yard && m.TransactionType == "Rec");
+            Assert.Contains(materials, m => m.YardName == yard && m.TransactionType == "Quarantine");
+        }
+        Assert.Contains(materials, m => m.TransactionType == "Kitted // Issued" && m.KittingType == "Fabrication");
+        Assert.Contains(materials, m => m.TransactionType == "Kitted // Issued" && m.KittingType == "Assembly");
+        Assert.Contains(materials, m => m.TransactionType == "Kitted // Issued" && m.KittingType == "Shiploose");
+        Assert.Contains(materials, m => m.TransactionType == "Staged");
+        Assert.Contains(materials, m => m.TransactionType == "Outbound" && !m.IsOutboundCleared);
+        Assert.Contains(materials, m => m.TransactionType == "Outbound" && m.IsOutboundCleared);
+        Assert.Contains(materials, m => m.TransactionType == "Transfer In");
+
+        // Verify multi-client filtering across new ActiveJobsCatalog clients (e.g. CONOCO, Enbridge)
+        var conocoFilterModel = new InventoryLogModel(db, new UserPersonaService("dev-admin", true, activeClient: "CONOCO", activeJob: null));
+        await conocoFilterModel.OnGetAsync();
+        Assert.All(conocoFilterModel.RolledUpItems, r => Assert.Contains(r.PrimaryJobNumber, new[] { "261037C", "261008C", "261099C" }));
+
+        var enbridgeFilterModel = new InventoryLogModel(db, new UserPersonaService("dev-admin", true, activeClient: "Enbridge", activeJob: null));
+        await enbridgeFilterModel.OnGetAsync();
+        Assert.All(enbridgeFilterModel.RolledUpItems, r => Assert.Equal("261030C", r.PrimaryJobNumber));
     }
 }

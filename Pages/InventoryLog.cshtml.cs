@@ -123,6 +123,7 @@ public class InventoryLogModel : PageModel
         public List<string> ActiveLocations { get; set; } = new();
         public List<int> SourceMaterialItemIds { get; set; } = new();
         public int PrimaryMaterialItemId { get; set; }
+        public string PrimaryJobNumber { get; set; } = string.Empty;
         public string PrimaryPo { get; set; } = string.Empty;
         public string PrimaryForm { get; set; } = string.Empty;
     }
@@ -566,12 +567,13 @@ public class InventoryLogModel : PageModel
         decimal shipped = items.Where(i => string.Equals(i.TransactionType, "Shipped", StringComparison.OrdinalIgnoreCase)).Sum(GetEffectiveQuantity);
 
         decimal staged = items.Where(i => string.Equals(i.TransactionType, "Staged", StringComparison.OrdinalIgnoreCase)).Sum(GetEffectiveQuantity);
-        decimal outbound = items.Where(i => string.Equals(i.TransactionType, "Outbound", StringComparison.OrdinalIgnoreCase)).Sum(GetEffectiveQuantity);
+        decimal activeOutbound = items.Where(i => string.Equals(i.TransactionType, "Outbound", StringComparison.OrdinalIgnoreCase) && !i.IsOutboundCleared).Sum(GetEffectiveQuantity);
+        decimal clearedOutbound = items.Where(i => string.Equals(i.TransactionType, "Outbound", StringComparison.OrdinalIgnoreCase) && i.IsOutboundCleared).Sum(GetEffectiveQuantity);
         decimal quarantine = items.Where(i => string.Equals(i.TransactionType, "Quarantine", StringComparison.OrdinalIgnoreCase)).Sum(GetEffectiveQuantity);
 
         decimal totalReceived = rec + transferIn;
-        decimal totalIssuedShipped = kitted + transferOut + surplus + shipped;
-        decimal available = totalReceived - totalIssuedShipped - staged - outbound;
+        decimal totalIssuedShipped = kitted + transferOut + surplus + shipped + activeOutbound + clearedOutbound;
+        decimal available = totalReceived - totalIssuedShipped - staged;
 
         var allHeats = items
             .SelectMany(i => ExtractHeatNumbers(i.HeatNumber))
@@ -588,6 +590,9 @@ public class InventoryLogModel : PageModel
             .ToList();
 
         var primaryItem = items.FirstOrDefault(i => IsAvailableSourceTransaction(i.TransactionType)) ?? first;
+        string primaryJob = !string.IsNullOrWhiteSpace(primaryItem.JobNumber)
+            ? primaryItem.JobNumber
+            : (items.FirstOrDefault(i => !string.IsNullOrWhiteSpace(i.JobNumber))?.JobNumber ?? string.Empty);
 
         return new InventoryRolledUpItem
         {
@@ -602,13 +607,14 @@ public class InventoryLogModel : PageModel
             TotalReceived = totalReceived,
             TotalIssuedShipped = totalIssuedShipped,
             StagedQty = staged,
-            OutboundQty = outbound,
+            OutboundQty = activeOutbound,
             QuarantinedQty = quarantine,
             AvailableOnHand = available,
             ActiveHeatNumbers = allHeats,
             ActiveLocations = allLocs,
             SourceMaterialItemIds = items.Select(i => i.Id).ToList(),
             PrimaryMaterialItemId = primaryItem.Id,
+            PrimaryJobNumber = primaryJob,
             PrimaryPo = po,
             PrimaryForm = form
         };
