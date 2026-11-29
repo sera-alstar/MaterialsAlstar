@@ -123,6 +123,7 @@ public class InventoryLogModel : PageModel
         public List<string> ActiveLocations { get; set; } = new();
         public List<int> SourceMaterialItemIds { get; set; } = new();
         public int PrimaryMaterialItemId { get; set; }
+        public string PrimaryJobNumber { get; set; } = string.Empty;
         public string PrimaryPo { get; set; } = string.Empty;
         public string PrimaryForm { get; set; } = string.Empty;
     }
@@ -528,20 +529,22 @@ public class InventoryLogModel : PageModel
     }
 
     /// <summary>
-    /// Groups rolled-up rows by (YardName, BomId/Description) so identical bin names
-    /// across yards (e.g. "1A11", "Walkway", "Pipeyard") never collide.
+    /// Groups rolled-up rows by (YardName, NormalizedJobBase, BomId/Description) so identical bin names
+    /// across yards (e.g. "1A11", "Walkway", "Pipeyard") and identical BOM IDs across jobs never collide.
     /// </summary>
     public static string GetGroupKey(MaterialItem m)
     {
         string yard = NormalizeYardOrDefault(m.YardName).ToUpperInvariant();
+        string jobBase = UserPersonaService.NormalizeJobBase(m.JobNumber);
+        string jobPart = string.IsNullOrEmpty(jobBase) ? string.Empty : $"|{jobBase}";
 
         if (!string.IsNullOrWhiteSpace(m.BomId) && !m.BomId.Equals("N/A", StringComparison.OrdinalIgnoreCase))
         {
-            return $"{yard}|BOM:{m.BomId.Trim().ToUpperInvariant()}";
+            return $"{yard}{jobPart}|BOM:{m.BomId.Trim().ToUpperInvariant()}";
         }
 
         var normalizedDesc = (m.Description ?? string.Empty).Trim().ToLowerInvariant();
-        return $"{yard}|DESC:{normalizedDesc}";
+        return $"{yard}{jobPart}|DESC:{normalizedDesc}";
     }
 
     public static InventoryRolledUpItem BuildRolledUpItem(string key, List<MaterialItem> items)
@@ -566,12 +569,13 @@ public class InventoryLogModel : PageModel
         decimal shipped = items.Where(i => string.Equals(i.TransactionType, "Shipped", StringComparison.OrdinalIgnoreCase)).Sum(GetEffectiveQuantity);
 
         decimal staged = items.Where(i => string.Equals(i.TransactionType, "Staged", StringComparison.OrdinalIgnoreCase)).Sum(GetEffectiveQuantity);
-        decimal outbound = items.Where(i => string.Equals(i.TransactionType, "Outbound", StringComparison.OrdinalIgnoreCase)).Sum(GetEffectiveQuantity);
+        decimal activeOutbound = items.Where(i => string.Equals(i.TransactionType, "Outbound", StringComparison.OrdinalIgnoreCase) && !i.IsOutboundCleared).Sum(GetEffectiveQuantity);
+        decimal clearedOutbound = items.Where(i => string.Equals(i.TransactionType, "Outbound", StringComparison.OrdinalIgnoreCase) && i.IsOutboundCleared).Sum(GetEffectiveQuantity);
         decimal quarantine = items.Where(i => string.Equals(i.TransactionType, "Quarantine", StringComparison.OrdinalIgnoreCase)).Sum(GetEffectiveQuantity);
 
         decimal totalReceived = rec + transferIn;
-        decimal totalIssuedShipped = kitted + transferOut + surplus + shipped;
-        decimal available = totalReceived - totalIssuedShipped - staged - outbound;
+        decimal totalIssuedShipped = kitted + transferOut + surplus + shipped + activeOutbound + clearedOutbound;
+        decimal available = totalReceived - totalIssuedShipped - staged;
 
         var allHeats = items
             .SelectMany(i => ExtractHeatNumbers(i.HeatNumber))
@@ -579,7 +583,9 @@ public class InventoryLogModel : PageModel
             .OrderBy(h => h, NaturalComparerInstance)
             .ToList();
 
-        var allLocs = items
+        var physicalLocs = items
+            .Where(i => !string.Equals(i.TransactionType, "Outbound", StringComparison.OrdinalIgnoreCase) &&
+                        !string.Equals(i.TransactionType, "Shipped", StringComparison.OrdinalIgnoreCase))
             .Select(i => i.BinLocation)
             .Where(b => !string.IsNullOrWhiteSpace(b) && !NonPhysicalLocations.Contains(b.Trim()))
             .Select(b => b.Trim())
@@ -587,7 +593,20 @@ public class InventoryLogModel : PageModel
             .OrderBy(b => b, NaturalComparerInstance)
             .ToList();
 
+        var allLocs = physicalLocs.Count > 0
+            ? physicalLocs
+            : items
+                .Select(i => i.BinLocation)
+                .Where(b => !string.IsNullOrWhiteSpace(b) && !NonPhysicalLocations.Contains(b.Trim()))
+                .Select(b => b.Trim())
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .OrderBy(b => b, NaturalComparerInstance)
+                .ToList();
+
         var primaryItem = items.FirstOrDefault(i => IsAvailableSourceTransaction(i.TransactionType)) ?? first;
+        string primaryJob = !string.IsNullOrWhiteSpace(primaryItem.JobNumber)
+            ? primaryItem.JobNumber
+            : (items.FirstOrDefault(i => !string.IsNullOrWhiteSpace(i.JobNumber))?.JobNumber ?? string.Empty);
 
         return new InventoryRolledUpItem
         {
@@ -602,13 +621,14 @@ public class InventoryLogModel : PageModel
             TotalReceived = totalReceived,
             TotalIssuedShipped = totalIssuedShipped,
             StagedQty = staged,
-            OutboundQty = outbound,
+            OutboundQty = activeOutbound,
             QuarantinedQty = quarantine,
             AvailableOnHand = available,
             ActiveHeatNumbers = allHeats,
             ActiveLocations = allLocs,
             SourceMaterialItemIds = items.Select(i => i.Id).ToList(),
             PrimaryMaterialItemId = primaryItem.Id,
+            PrimaryJobNumber = primaryJob,
             PrimaryPo = po,
             PrimaryForm = form
         };

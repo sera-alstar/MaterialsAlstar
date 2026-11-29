@@ -1018,4 +1018,403 @@ public class ErrorLogTests
         await statusDesc.OnGetAsync();
         Assert.Equal(new[] { "Resolved", "In Review", "Open" }, statusDesc.Errors.Select(e => e.Status).ToArray());
     }
+
+    [Fact]
+    public async Task MockDataSeeder_CoversAllNonBaselineJobs_AllYards_AllBallInCourtStages_AndLinksQuarantine()
+    {
+        var dbName = $"Seeder_Coverage_{Guid.NewGuid()}";
+        await using var db = CreateInMemoryDbContext(dbName);
+        var now = new DateTime(2026, 11, 29, 10, 0, 0);
+
+        var rec251078 = new ReceivingLogEntry
+        {
+            JpKey = "251078C0435",
+            JobNumber = "251078C",
+            PoNumber = "0435",
+            VendorName = "Baseline Vendor",
+            PackingSlipNumber = "PS-BASE",
+            YardName = "Shep North",
+            Status = "In Inspection",
+            Notes = "Baseline error should not be duplicated by seeder"
+        };
+        var recConoco = new ReceivingLogEntry
+        {
+            JpKey = "261037C5100",
+            JobNumber = "261037C",
+            PoNumber = "5100",
+            VendorName = "Comco Pipe and Supply Company",
+            PackingSlipNumber = "PS-CONOCO-5100",
+            LoadType = "Flanges & Fittings",
+            YardName = "Shep North",
+            Status = "Pending Admin Approval",
+            InspectionNotes = "Failed chem check on flange heat"
+        };
+        var recEnbridge = new ReceivingLogEntry
+        {
+            JpKey = "261030C5101",
+            JobNumber = "261030C",
+            PoNumber = "5101",
+            VendorName = "Master Flo Valve",
+            PackingSlipNumber = "PS-ENB-5101",
+            LoadType = "Valves",
+            YardName = "Shep South",
+            Status = "In Inspection",
+            Notes = "Physical valve body damage reported"
+        };
+        db.ReceivingLogs.AddRange(rec251078, recConoco, recEnbridge);
+
+        var qConoco = new MaterialItem
+        {
+            JobNumber = "261037C",
+            PoNumber = "5100",
+            FormNumber = "PS-CONOCO-5100",
+            BomId = "FLG2-1RFWNST350",
+            Description = "2\" 150# RF Weld Neck Flange",
+            HeatNumber = "HT-261037C-01-Q",
+            YardName = "Shep North",
+            BinLocation = "Quarantine",
+            TransactionType = "Quarantine",
+            Status = "Quarantine",
+            QuantityReceived = 4m
+        };
+        var qEnbridge = new MaterialItem
+        {
+            JobNumber = "261030C",
+            PoNumber = "5101",
+            FormNumber = "PS-ENB-5101",
+            BomId = "VLV3-600BALL-WCB-J01",
+            Description = "3\" 600# Ball Valve",
+            HeatNumber = "HT-261030C-02-Q",
+            YardName = "Shep South",
+            BinLocation = "Quarantine",
+            TransactionType = "Quarantine",
+            Status = "Quarantine",
+            QuantityReceived = 2m
+        };
+        var qLeducXfer = new MaterialItem
+        {
+            JobNumber = "251048C",
+            PoNumber = "251048CQ103",
+            FormNumber = "PS-ALG-Q103",
+            BomId = "TEE6-STDWPHY52-J09",
+            Description = "6\" STD Seamless Tee WPHY-52",
+            HeatNumber = "HT-251048C-10-Q1",
+            YardName = "Leduc",
+            OriginYard = "Shep South",
+            BinLocation = "Quarantine",
+            TransactionType = "Quarantine",
+            Status = "Quarantine",
+            QuantityReceived = 2m
+        };
+        db.Materials.AddRange(qConoco, qEnbridge, qLeducXfer);
+        await db.SaveChangesAsync();
+
+        var seededErrors = ErrorLogMockDataSeeder.BuildActiveJobsMockErrors(
+            await db.ReceivingLogs.ToListAsync(),
+            await db.Materials.ToListAsync(),
+            now);
+
+        Assert.NotEmpty(seededErrors);
+
+        // 1. Must NOT duplicate baseline 251078C errors
+        Assert.DoesNotContain(seededErrors, e => string.Equals(e.JobNumber, "251078C", StringComparison.OrdinalIgnoreCase));
+
+        // 2. Every other ActiveJobsCatalog job is represented
+        var expectedNonBaselineJobs = ActiveJobsCatalog.Jobs
+            .Where(j => !string.Equals(j.JobNumber, "251078C", StringComparison.OrdinalIgnoreCase))
+            .Select(j => j.JobNumber)
+            .ToList();
+        foreach (var jobNum in expectedNonBaselineJobs)
+        {
+            Assert.Contains(seededErrors, e => string.Equals(e.JobNumber, jobNum, StringComparison.OrdinalIgnoreCase));
+        }
+
+        // 3. Dynamically linked to ReceivingLogEntry + Quarantine MaterialItem + Line "2" fallback
+        var conocoErr = seededErrors.Single(e => e.JpKey == "261037C5100");
+        Assert.Equal(recConoco.Id, conocoErr.ReceivingLogEntryId);
+        Assert.Equal("2", conocoErr.AffectedLineNumber);
+        Assert.True(conocoErr.IsQuarantinedInInventory);
+        Assert.Equal(qConoco.Id, conocoErr.QuarantineMaterialItemId);
+        Assert.Equal("HT-261037C-01-Q", conocoErr.HeatNumber);
+
+        // 4. All 6 BallInCourt stages represented with valid RoutingHistoryJson
+        foreach (var stage in new[] { "Recognized", "Materials / QA Admin", "Project Manager", "Vendor", "Client", "Resolved" })
+        {
+            Assert.Contains(seededErrors, e => string.Equals(e.BallInCourt, stage, StringComparison.OrdinalIgnoreCase));
+        }
+        Assert.All(seededErrors, e => Assert.False(string.IsNullOrWhiteSpace(e.RoutingHistoryJson)));
+
+        // 5. All 4 yards represented, landed inter-yard transfers present, and ZERO premature errors on unlanded BOL101..BOL104
+        foreach (var yard in UserPersonaService.AllYards)
+        {
+            Assert.Contains(seededErrors, e => string.Equals(e.YardName, yard, StringComparison.OrdinalIgnoreCase));
+        }
+        var interYardErrors = seededErrors.Where(e => !string.IsNullOrWhiteSpace(e.OriginYard) && e.OriginYard != e.YardName && !e.IsResolved).ToList();
+        Assert.Contains(interYardErrors, e => e.OriginYard == "Fulton" && e.YardName == "Shep North"); // Landed BOL105
+        Assert.Contains(interYardErrors, e => e.OriginYard == "Shep South" && e.YardName == "Leduc"); // Landed PS-ALG-Q103
+        Assert.DoesNotContain(seededErrors, e => e.PoNumber.EndsWith(".BOL101") || e.PoNumber.EndsWith(".BOL102") || e.PoNumber.EndsWith(".BOL103") || e.PoNumber.EndsWith(".BOL104"));
+    }
+
+    [Fact]
+    public async Task ActiveJobsCatalog_MultiClientAndJobFiltering_AcrossAllSevenClients()
+    {
+        var dbName = $"ActiveJobs_ClientFilter_{Guid.NewGuid()}";
+        await using var db = CreateInMemoryDbContext(dbName);
+        var service = new ErrorLogService(db);
+
+        var mockErrors = ErrorLogMockDataSeeder.BuildActiveJobsMockErrors(
+            Array.Empty<ReceivingLogEntry>(),
+            Array.Empty<MaterialItem>(),
+            new DateTime(2026, 11, 29, 10, 0, 0));
+        db.InspectionErrors.AddRange(mockErrors);
+        await db.SaveChangesAsync();
+
+        foreach (var client in new[] { "CONOCO", "Enbridge", "Cenovus", "AltaGas", "AOC", "Suncor" })
+        {
+            var clientJobs = ActiveJobsCatalog.GetJobsForClient(client)
+                .Select(j => j.JobNumber)
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+            var clientPage = new ErrorLogModel(db, service, new UserPersonaService("dev-admin", true, activeClient: client, activeJob: null));
+            await clientPage.OnGetAsync();
+
+            Assert.NotEmpty(clientPage.Errors);
+            Assert.Equal(clientPage.TotalErrorsCount, clientPage.Errors.Count);
+            Assert.All(clientPage.Errors, e => Assert.Contains(e.JobNumber!, clientJobs));
+
+            // Also verify job-level drilldown for the first job of this client
+            var firstJob = clientJobs.First();
+            var jobPage = new ErrorLogModel(db, service, new UserPersonaService("dev-admin", true, activeClient: client, activeJob: firstJob));
+            await jobPage.OnGetAsync();
+            Assert.NotEmpty(jobPage.Errors);
+            Assert.All(jobPage.Errors, e => Assert.Equal(firstJob, e.JobNumber, StringComparer.OrdinalIgnoreCase));
+        }
+    }
+
+    [Fact]
+    public async Task ActiveJobsCatalog_BiDirectionalInterYardRouting_AndQuarantineReleaseVsTransferOut()
+    {
+        var dbName = $"ActiveJobs_InterYard_And_Disposal_{Guid.NewGuid()}";
+        await using var db = CreateInMemoryDbContext(dbName);
+        var service = new ErrorLogService(db);
+
+        var now = new DateTime(2026, 11, 29, 10, 0, 0);
+        var qLeduc = new MaterialItem
+        {
+            JobNumber = "251048C",
+            PoNumber = "251048CQ103",
+            FormNumber = "PS-ALG-Q103",
+            BomId = "TEE6-STDWPHY52-J09",
+            Description = "6\" STD Seamless Tee WPHY-52",
+            HeatNumber = "HT-251048C-10-Q1",
+            YardName = "Leduc",
+            OriginYard = "Shep South",
+            BinLocation = "Quarantine",
+            TransactionType = "Quarantine",
+            Status = "Quarantine",
+            QuantityReceived = 2m
+        };
+        var qFulton = new MaterialItem
+        {
+            JobNumber = "261072C",
+            PoNumber = "261072CQ104",
+            FormNumber = "PS-CEN-Q104",
+            BomId = "ELB3-90LRSTD-Y52-J15",
+            Description = "3\" 90 Deg LR Elbow STD WPHY-52",
+            HeatNumber = "HT-261072C-16-Q1",
+            YardName = "Fulton",
+            BinLocation = "Quarantine",
+            TransactionType = "Quarantine",
+            Status = "Quarantine",
+            QuantityReceived = 1m
+        };
+        db.Materials.AddRange(qLeduc, qFulton);
+        await db.SaveChangesAsync();
+
+        var seeded = ErrorLogMockDataSeeder.BuildActiveJobsMockErrors(
+            Array.Empty<ReceivingLogEntry>(),
+            await db.Materials.ToListAsync(),
+            now);
+        db.InspectionErrors.AddRange(seeded);
+        await db.SaveChangesAsync();
+
+        // 1. Shep South (OriginYard) -> Leduc (YardName) AltaGas 251048C landed inter-yard quarantine error
+        var algXfer = await db.InspectionErrors.SingleAsync(e =>
+            e.JobNumber == "251048C" && e.OriginYard == "Shep South" && e.YardName == "Leduc");
+
+        // Shep South persona sees it & can route horizontally, but gets Forbid() resolving Leduc's quarantine
+        var shepSouthPage = new ErrorLogModel(db, service, new UserPersonaService("shep-south"));
+        await shepSouthPage.OnGetAsync();
+        Assert.Contains(shepSouthPage.Errors, e => e.Id == algXfer.Id);
+
+        var routeRes = await shepSouthPage.OnPostRouteErrorAsync(algXfer.Id, "Client", "Elena Rostova", "Escalating AltaGas inter-yard damage to Client");
+        Assert.IsType<RedirectToPageResult>(routeRes);
+        Assert.Equal("Client", (await db.InspectionErrors.FindAsync(algXfer.Id))!.BallInCourt);
+
+        var forbidResolve = await shepSouthPage.OnPostResolveErrorAsync(
+            algXfer.Id, "Approved for Use", "Unauthorized", "Elena Rostova", true, null, false, null, null, "Walkway");
+        Assert.IsType<ForbidResult>(forbidResolve);
+
+        // Leduc (receiving yard) resolves as "Approved for Use" -> releases Quarantine back to Rec inside Leduc
+        var leducPage = new ErrorLogModel(db, service, new UserPersonaService("leduc"));
+        await leducPage.OnPostResolveErrorAsync(
+            algXfer.Id, "Approved for Use", "AltaGas client approved re-machined threads", "Tasha Sterling",
+            true, "QA released", false, null, null, "Rack B2");
+
+        var leducReleased = await db.Materials.FindAsync(qLeduc.Id);
+        Assert.NotNull(leducReleased);
+        Assert.Equal("Rec", leducReleased!.TransactionType);
+        Assert.Equal("Released from Quarantine", leducReleased.Status);
+        Assert.Equal("Leduc", leducReleased.YardName);
+        Assert.Equal("Rack B2", leducReleased.BinLocation);
+
+        // 2. Fulton Cenovus 261072C quarantine error disposed via RMA -> Transfer Out
+        var cenovusErr = await db.InspectionErrors.SingleAsync(e =>
+            e.JobNumber == "261072C" && e.QuarantineMaterialItemId == qFulton.Id);
+        var fultonPage = new ErrorLogModel(db, service, new UserPersonaService("fulton"));
+
+        await fultonPage.OnPostResolveErrorAsync(
+            cenovusErr.Id, "Return to Vendor (RMA)", "RMA #CNV-4410", "Devon Brooks",
+            true, null, true, now, "SCM RMA", null);
+
+        var fultonRetired = await db.Materials.FindAsync(qFulton.Id);
+        Assert.NotNull(fultonRetired);
+        Assert.Equal("Transfer Out", fultonRetired!.TransactionType);
+        Assert.Equal("Return to Vendor (RMA)", fultonRetired.Status);
+        Assert.False((await db.InspectionErrors.FindAsync(cenovusErr.Id))!.IsQuarantinedInInventory);
+    }
+
+    [Fact]
+    public async Task CarbonAudit_FirstGetErrorLog_WithReceivingAndInventorySeeders_CreatesZeroDuplicateErrors_AndClaimsAllQuarantines()
+    {
+        var dbName = $"Audit_NoDupes_{Guid.NewGuid()}";
+        await using var db = CreateInMemoryDbContext(dbName);
+        var service = new ErrorLogService(db);
+        var now = new DateTime(2026, 11, 29, 10, 0, 0);
+
+        // 1. Seed BOLs + Inventory (including all 4 Quarantine showcases) + Receiving bundles
+        var bols = ShippingMockDataSeeder.BuildActiveJobsMockBols(now);
+        db.BillsOfLading.AddRange(bols);
+        await db.SaveChangesAsync();
+
+        var materials = InventoryMockDataSeeder.BuildActiveJobsMockMaterials(bols, now);
+        db.Materials.AddRange(materials);
+        await db.SaveChangesAsync();
+
+        var recBundles = ReceivingMockDataSeeder.BuildActiveJobsMockReceiving(now);
+        db.ReceivingLogs.AddRange(recBundles.Select(b => b.Entry));
+        await db.SaveChangesAsync();
+
+        foreach (var b in recBundles)
+        {
+            foreach (var l in b.Lines)
+            {
+                l.Id = 0;
+                l.ReceivingLogEntryId = b.Entry.Id;
+            }
+            db.InspectionLines.AddRange(b.Lines);
+        }
+        await db.SaveChangesAsync();
+
+        // 2. Seed ErrorLogMockDataSeeder (excluding baseline 251078C lines which DbInitializer handles separately)
+        var nonBaselineEntries = await db.ReceivingLogs.Where(r => r.JobNumber != "251078C").ToListAsync();
+        var quarantineMats = await db.Materials.Where(m => m.TransactionType == "Quarantine").ToListAsync();
+
+        var seededErrors = ErrorLogMockDataSeeder.BuildActiveJobsMockErrors(nonBaselineEntries, quarantineMats, now);
+        db.InspectionErrors.AddRange(seededErrors);
+        await db.SaveChangesAsync();
+
+        // Remove 251078C HasError line so OnGetAsync reconcile tests only the non-baseline ReceivingMockDataSeeder entries
+        var baselineLines = await db.InspectionLines.Where(l => l.JpKey.StartsWith("251078C")).ToListAsync();
+        db.InspectionLines.RemoveRange(baselineLines);
+        await db.SaveChangesAsync();
+
+        int countBeforeGet = await db.InspectionErrors.CountAsync();
+
+        // 3. First GET /ErrorLog runs ReconcileErrorsWithInspectionLinesAsync
+        var page = new ErrorLogModel(db, service, new UserPersonaService("dev-admin"));
+        await page.OnGetAsync();
+
+        int countAfterGet = await db.InspectionErrors.CountAsync();
+        Assert.Equal(countBeforeGet, countAfterGet);
+
+        // 4. Verify ALL seeded Quarantine MaterialItem rows are claimed by an InspectionError
+        var linkedQuarantineIds = await db.InspectionErrors
+            .Where(e => e.QuarantineMaterialItemId.HasValue)
+            .Select(e => e.QuarantineMaterialItemId!.Value)
+            .ToListAsync();
+        foreach (var q in quarantineMats)
+        {
+            Assert.Contains(q.Id, linkedQuarantineIds);
+        }
+    }
+
+    [Fact]
+    public async Task CarbonAudit_ReopenJobA_DoesNotBorrowAvailableStockFromJobB_SharingSameBomAndYard()
+    {
+        var dbName = $"Audit_JobScopedAvailable_{Guid.NewGuid()}";
+        await using var db = CreateInMemoryDbContext(dbName);
+        var service = new ErrorLogService(db);
+        var page = new ErrorLogModel(db, service, new UserPersonaService("shep-north"));
+
+        // Seed Job B (261037C) with 50 EA plenty of stock for the exact same BomId in Shep North
+        db.Materials.Add(new MaterialItem
+        {
+            JobNumber = "261037C",
+            PoNumber = "5100",
+            BomId = "SHARED-FLG-100",
+            Description = "2\" 150# RF Flange",
+            YardName = "Shep North",
+            TransactionType = "Rec",
+            QuantityReceived = 50m,
+            BinLocation = "1A11"
+        });
+
+        // Seed Job A (251078C) error with 5 EA quarantined -> resolved -> then 3 EA kitted (leaving only 2 EA on Job A!)
+        var jobAError = new InspectionError
+        {
+            JpKey = "251078C0801",
+            JobNumber = "251078C",
+            PoNumber = "0801",
+            VendorName = "Comco",
+            PackingSlipNumber = "PS-801",
+            ErrorType = "Missing MTR / Paperwork",
+            ErrorDescription = "Missing MTR",
+            YardName = "Shep North",
+            BomId = "SHARED-FLG-100",
+            ItemDescription = "2\" 150# RF Flange",
+            QuantityReceived = 5m
+        };
+        db.InspectionErrors.Add(jobAError);
+        await db.SaveChangesAsync();
+
+        await service.SyncQuarantineInventoryAsync(jobAError);
+        await page.OnPostResolveErrorAsync(
+            jobAError.Id, "Approved for Use", "MTR received", "Marcus Vance",
+            true, null, false, null, null, "Walkway");
+
+        db.Materials.Add(new MaterialItem
+        {
+            JobNumber = "251078C",
+            PoNumber = "0801",
+            BomId = "SHARED-FLG-100",
+            Description = "2\" 150# RF Flange",
+            YardName = "Shep North",
+            TransactionType = "Kitted // Issued",
+            QuantityReceived = 3m,
+            BinLocation = "Walkway"
+        });
+        await db.SaveChangesAsync();
+
+        // Reopen Job A's error: AvailableOnHand for Job A is 2 < 5, so MUST NOT borrow Job B's 50 EA or re-quarantine!
+        await page.OnPostReopenErrorAsync(jobAError.Id, "Re-audit");
+
+        var reopened = await db.InspectionErrors.FindAsync(jobAError.Id);
+        Assert.NotNull(reopened);
+        Assert.False(reopened!.IsQuarantinedInInventory);
+        Assert.Contains("cannot re-quarantine", reopened.ResolutionNotes, StringComparison.OrdinalIgnoreCase);
+
+        var jobAMat = await db.Materials.FindAsync(reopened.QuarantineMaterialItemId!.Value);
+        Assert.Equal("Rec", jobAMat!.TransactionType);
+    }
 }

@@ -1712,7 +1712,7 @@ Calgary, AB T3S 0A2</textarea>
                             '<td>' + escapePrintHtml(item.description) + '</td>' +
                             '<td class="font-monospace">' + escapePrintHtml(item.heatNumber || '-') + '</td>' +
                             '<td class="text-end fw-bold text-primary">' + item.availableOnHand + ' ' + escapePrintHtml(item.unit) + '</td>' +
-                            '<td><span class="badge bg-light text-dark border">' + escapePrintHtml(item.yardName) + '</span> ' + escapePrintHtml(item.binLocation || '-') + '</td>' +
+                            '<td><span class="badge bg-light text-dark border">' + escapePrintHtml(item.yardName) + '</span> ' + (item.jobNumber ? ('<span class="badge bg-secondary-subtle text-dark border font-monospace">' + escapePrintHtml(item.jobNumber) + '</span> ') : '') + escapePrintHtml(item.binLocation || '-') + '</td>' +
                             '<td><button type="button" class="btn btn-xs btn-primary py-0 px-2" onclick="addStockItemToManifest(' + jsonStr + ')"><i class="bi bi-plus"></i> Add</button></td>' +
                             '</tr>';
                     });

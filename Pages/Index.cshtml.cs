@@ -98,10 +98,13 @@ public class IndexModel : PageModel
 
         var activeRecQueue = scopedRecLogs
             .Where(r => !string.Equals(r.Status, "Approved", StringComparison.OrdinalIgnoreCase) &&
+                        !string.Equals(r.Status, "Approved - Pending QA", StringComparison.OrdinalIgnoreCase) &&
                         !string.Equals(r.Status, "Complete", StringComparison.OrdinalIgnoreCase))
             .ToList();
         ReceivingQueueCount = activeRecQueue.Count;
-        ReceivingInspectingCount = activeRecQueue.Count(r => string.Equals(r.Status, "Inspecting", StringComparison.OrdinalIgnoreCase));
+        ReceivingInspectingCount = activeRecQueue.Count(r =>
+            string.Equals(r.Status, "In Inspection", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(r.Status, "Inspecting", StringComparison.OrdinalIgnoreCase));
         ReceivingPendingApprovalCount = activeRecQueue.Count(r => string.Equals(r.Status, "Pending Admin Approval", StringComparison.OrdinalIgnoreCase));
 
         // 3. Error Log scoped counts
@@ -128,7 +131,10 @@ public class IndexModel : PageModel
             .ToList();
 
         InventoryUniqueBomCount = Materials
-            .Select(InventoryLogModel.GetGroupKey)
+            .Select(m => (!string.IsNullOrWhiteSpace(m.BomId) && !m.BomId.Equals("N/A", StringComparison.OrdinalIgnoreCase))
+                ? m.BomId.Trim()
+                : (m.Description ?? string.Empty).Trim())
+            .Where(x => !string.IsNullOrEmpty(x))
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .Count();
 

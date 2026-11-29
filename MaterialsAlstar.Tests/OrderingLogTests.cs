@@ -1312,4 +1312,223 @@ public class OrderingLogTests
 
         Assert.Equal(new[] { "0100", "0200", "0300" }, dateAsc.Orders.Select(o => o.PoNumber).ToArray());
     }
+
+    [Fact]
+    public void OrderingMockDataSeeder_CoversAll25Jobs4YardsAndActiveInterYardBols()
+    {
+        var refDate = new DateTime(2026, 10, 5);
+        var templates = ActiveJobsCatalog.GetInterYardTransferTemplates("26");
+
+        var seededBols = new List<BillOfLading>();
+        int nextBolId = 100;
+        foreach (var tpl in templates)
+        {
+            seededBols.Add(new BillOfLading
+            {
+                Id = nextBolId++,
+                BolNumber = tpl.BolNumber,
+                JobNumber = tpl.JobNumber,
+                OriginYard = tpl.OriginYard,
+                DestinationYard = tpl.DestinationYard,
+                Type = "Shiploose",
+                Status = "Signed & Dispatched",
+                PalletCount = 1,
+                CrateCount = 0,
+                DateCreated = refDate
+            });
+        }
+
+        // Draft / Ready-for-Driver / External BOLs MUST NOT generate incoming ExpectedOrders
+        seededBols.Add(new BillOfLading
+        {
+            Id = 901,
+            BolNumber = "AO26.BOL199",
+            JobNumber = "261037C",
+            OriginYard = "Shep North",
+            DestinationYard = "Shep South",
+            Status = "Ready for Driver",
+            DateCreated = refDate
+        });
+        seededBols.Add(new BillOfLading
+        {
+            Id = 902,
+            BolNumber = "AO26.BOL198",
+            JobNumber = "261037C",
+            OriginYard = "Shep North",
+            DestinationYard = null,
+            ShipTo = "CONOCO",
+            Status = "Signed & Dispatched",
+            DateCreated = refDate
+        });
+
+        var orders = OrderingMockDataSeeder.BuildActiveJobsMockOrders(seededBols, refDate);
+
+        Assert.All(orders, o =>
+        {
+            Assert.Equal(0, o.Id);
+            Assert.False(o.IsStructural);
+        });
+
+        // All 25 ActiveJobsCatalog jobs covered
+        var seededJobs = orders.Select(o => o.JobNumber).Distinct(StringComparer.OrdinalIgnoreCase).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        Assert.All(ActiveJobsCatalog.Jobs, j => Assert.Contains(j.JobNumber, seededJobs));
+
+        // All 4 yards covered
+        foreach (var yard in UserPersonaService.AllYards)
+        {
+            Assert.Contains(orders, o => string.Equals(o.DestinationYard, yard, StringComparison.OrdinalIgnoreCase));
+        }
+
+        // Mix of statuses across vendor orders
+        Assert.Contains(orders, o => !o.IsInterYardTransfer && !o.HasLandedInYard && o.ExpectedDate == refDate);
+        Assert.Contains(orders, o => !o.IsInterYardTransfer && !o.HasLandedInYard && o.ExpectedDate < refDate.AddDays(-3));
+        Assert.Contains(orders, o => !o.IsInterYardTransfer && !o.HasLandedInYard && o.ExpectedDate > refDate.AddDays(4));
+        Assert.Contains(orders, o => !o.IsInterYardTransfer && o.HasLandedInYard && o.ReceivingStatus == "Pending Inspection");
+        Assert.Contains(orders, o => !o.IsInterYardTransfer && o.HasLandedInYard && o.ReceivingStatus == "OS&D / Backorder");
+
+        // Inter-yard BOLs: BOL101..BOL104 active In Transit, BOL105 Received, Draft/Ready/External excluded
+        var interYardOrders = orders.Where(o => o.IsInterYardTransfer).ToList();
+        Assert.Equal(5, interYardOrders.Count);
+        Assert.DoesNotContain(interYardOrders, o => o.BolNumber == "AO26.BOL199");
+        Assert.DoesNotContain(interYardOrders, o => o.BolNumber == "AO26.BOL198");
+
+        var bol101Order = interYardOrders.Single(o => o.BolNumber == "AO26.BOL101");
+        Assert.False(bol101Order.HasLandedInYard);
+        Assert.Equal("Not Received", bol101Order.ReceivingStatus);
+        Assert.Equal("CONOCO", bol101Order.ClientName);
+        Assert.Equal("Shep North", bol101Order.OriginYard);
+        Assert.Equal("Shep South", bol101Order.DestinationYard);
+
+        var bol105Order = interYardOrders.Single(o => o.BolNumber == "AO26.BOL105");
+        Assert.True(bol105Order.HasLandedInYard);
+        Assert.Equal("Landed in Yard", bol105Order.YardStatus);
+        Assert.Equal("Received", bol105Order.ReceivingStatus);
+        Assert.Equal("Suncor", bol105Order.ClientName);
+    }
+
+    [Fact]
+    public async Task OnGetAsync_FiltersAcrossAll7ClientsAndAll4YardPersonas()
+    {
+        var options = new DbContextOptionsBuilder<AppDbContext>()
+            .UseInMemoryDatabase(nameof(OnGetAsync_FiltersAcrossAll7ClientsAndAll4YardPersonas))
+            .Options;
+
+        await using var db = new AppDbContext(options);
+
+        var refDate = new DateTime(2026, 10, 5);
+        var orders = OrderingMockDataSeeder.BuildActiveJobsMockOrders(Array.Empty<BillOfLading>(), refDate);
+        db.ExpectedOrders.AddRange(orders);
+        await db.SaveChangesAsync();
+
+        // Verify all 7 clients filter strictly to their jobs
+        var expectedClients = new[] { "CONOCO", "Enbridge", "CNRL", "Cenovus", "AltaGas", "AOC", "Suncor" };
+        foreach (var client in expectedClients)
+        {
+            var (clientModel, _) = CreateModelWithDb(db, "dev-admin", activeClient: client, activeJob: null);
+            clientModel.ReferenceDateStr = "2026-10-05";
+            clientModel.ViewMode = "all";
+            await clientModel.OnGetAsync();
+
+            Assert.NotEmpty(clientModel.Orders);
+            Assert.All(clientModel.Orders, o => Assert.Equal(client, o.ClientName, ignoreCase: true));
+        }
+
+        // Verify all 4 yard personas isolate to their own DestinationYard
+        var personaYards = new (string PersonaId, string Yard)[]
+        {
+            ("shep-north", "Shep North"),
+            ("shep-south", "Shep South"),
+            ("fulton", "Fulton"),
+            ("leduc", "Leduc")
+        };
+
+        foreach (var (personaId, yard) in personaYards)
+        {
+            var (yardModel, _) = CreateModelWithDb(db, personaId);
+            yardModel.ReferenceDateStr = "2026-10-05";
+            yardModel.ViewMode = "all";
+            await yardModel.OnGetAsync();
+
+            Assert.NotEmpty(yardModel.Orders);
+            Assert.All(yardModel.Orders, o => Assert.Equal(yard, o.DestinationYard, ignoreCase: true));
+        }
+    }
+
+    [Fact]
+    public async Task OnPostAcceptShipmentAsync_NonCnrlConocoInterYardTransfer_CreatesReceivingEntryAndHydratesLines()
+    {
+        var (model, db) = CreateModel(
+            nameof(OnPostAcceptShipmentAsync_NonCnrlConocoInterYardTransfer_CreatesReceivingEntryAndHydratesLines),
+            "shep-south");
+        await using var _ = db;
+
+        var refDate = new DateTime(2026, 10, 5);
+        var conocoTpl = ActiveJobsCatalog.GetInterYardTransferTemplates("26")
+            .First(t => t.JobNumber == "261037C" && t.ClientName == "CONOCO");
+
+        var bol = new BillOfLading
+        {
+            BolNumber = conocoTpl.BolNumber,
+            JobNumber = conocoTpl.JobNumber,
+            OriginYard = conocoTpl.OriginYard,
+            DestinationYard = conocoTpl.DestinationYard,
+            Type = "Shiploose",
+            Status = "Signed & Dispatched",
+            PalletCount = 1,
+            CrateCount = 0,
+            DateCreated = refDate,
+            LineItems =
+            {
+                new BolLineItem
+                {
+                    BolNumber = conocoTpl.BolNumber,
+                    BomId = conocoTpl.BomId,
+                    Description = conocoTpl.Description,
+                    Category = conocoTpl.Category,
+                    Quantity = conocoTpl.Quantity,
+                    Unit = conocoTpl.Unit,
+                    HeatNumber = conocoTpl.HeatNumber,
+                    SourceLocation = conocoTpl.SourceLocation
+                }
+            }
+        };
+        db.BillsOfLading.Add(bol);
+        await db.SaveChangesAsync();
+
+        var seededOrders = OrderingMockDataSeeder.BuildActiveJobsMockOrders(new[] { bol }, refDate);
+        var conocoOrder = seededOrders.Single(o => o.IsInterYardTransfer && o.SourceBolId == bol.Id);
+        db.ExpectedOrders.Add(conocoOrder);
+        await db.SaveChangesAsync();
+
+        var bolLine = await db.BolLineItems.SingleAsync(li => li.BillOfLadingId == bol.Id);
+
+        var result = await model.OnPostAcceptShipmentAsync(
+            expectedOrderId: conocoOrder.Id,
+            packingSlipNumber: conocoTpl.BolNumber,
+            bolNumber: conocoTpl.BolNumber,
+            palletCount: 1,
+            crateCount: 0,
+            boxCount: 0,
+            selectedLoadType: "Shiploose",
+            stagingLocation: "Walkway",
+            shipmentPhoto: null,
+            checkInNotes: "CONOCO shuttle arrived at Shep South");
+
+        Assert.IsType<RedirectToPageResult>(result);
+
+        var recEntry = await db.ReceivingLogs.SingleAsync(r => r.ExpectedOrderId == conocoOrder.Id);
+        Assert.Equal("CONOCO", recEntry.ClientName);
+        Assert.Equal("261037C", recEntry.JobNumber);
+        Assert.Equal("Shep North", recEntry.OriginYard);
+        Assert.Equal("Shep South", recEntry.YardName);
+        Assert.Equal(bol.Id, recEntry.SourceBolId);
+        Assert.Equal("Landed - Pending Inspection", recEntry.Status);
+
+        var line = await db.InspectionLines.SingleAsync(il => il.ReceivingLogEntryId == recEntry.Id);
+        Assert.Equal(conocoTpl.BomId, line.BomId);
+        Assert.Equal(conocoTpl.HeatNumber, line.HeatNumber);
+        Assert.Equal(conocoTpl.Quantity, line.QuantityOrdered);
+        Assert.Equal(conocoTpl.Quantity, line.QuantityDue);
+        Assert.Equal(bolLine.Id, line.SourceBolLineItemId);
+    }
 }

@@ -1252,4 +1252,464 @@ public class ReceivingLogTests
         await pkgAsc.OnGetAsync();
         Assert.Equal(new[] { 1, 3, 5 }, pkgAsc.Items.Select(i => i.PalletCount).ToArray());
     }
+
+    [Fact]
+    public async Task OnPostApproveQaMtrAsync_TransitionsApprovedPendingQaToComplete_AndUpgradesInventoryRows()
+    {
+        // Arrange
+        using var db = CreateInMemoryDbContext(Guid.NewGuid().ToString());
+        db.ReceivingLogs.Add(new ReceivingLogEntry
+        {
+            Id = 1201,
+            JpKey = "251078C1201",
+            JobNumber = "251078C",
+            PoNumber = "1201",
+            VendorName = "Comco Pipe & Supply",
+            PackingSlipNumber = "PS-1201",
+            BolNumber = "BOL-1201",
+            RecId = "REC-1201",
+            YardName = "Shep North",
+            Status = "Approved - Pending QA",
+            QcMtrCheck = "Pending",
+            MaterialsMtrCheck = "Pending"
+        });
+        db.Materials.AddRange(
+            new MaterialItem
+            {
+                Id = 12011,
+                JobNumber = "251078C",
+                PoNumber = "1201",
+                FormNumber = "PS-1201",
+                ReceiverId = "REC-1201",
+                Description = "2\" Gate Valve",
+                YardName = "Shep North",
+                Status = "Received - Pending QA",
+                TransactionType = "Rec"
+            },
+            new MaterialItem
+            {
+                Id = 12012,
+                JobNumber = "251078C",
+                PoNumber = "1201",
+                FormNumber = "PS-OTHER",
+                ReceiverId = "REC-OTHER",
+                Description = "Other Receipt Same PO",
+                YardName = "Shep North",
+                Status = "Received - Pending QA",
+                TransactionType = "Rec"
+            },
+            new MaterialItem
+            {
+                Id = 12013,
+                JobNumber = "251078C",
+                PoNumber = "1201",
+                FormNumber = "PS-1201",
+                ReceiverId = "REC-1201",
+                Description = "Different Yard Same Slip",
+                YardName = "Shep South",
+                Status = "Received - Pending QA",
+                TransactionType = "Rec"
+            });
+        await db.SaveChangesAsync();
+
+        var model = new ReceivingLogModel(db, null!, new UserPersonaService("shep-north"))
+        {
+            TempData = new TempDataDictionary(new DefaultHttpContext(), new DummyTempDataProvider())
+        };
+
+        // Act
+        var result = await model.OnPostApproveQaMtrAsync(1201, "MRR-251078-01");
+
+        // Assert
+        Assert.IsType<RedirectToPageResult>(result);
+        var updatedEntry = await db.ReceivingLogs.FindAsync(1201);
+        Assert.NotNull(updatedEntry);
+        Assert.Equal("Complete", updatedEntry.Status);
+        Assert.Equal("Complete", updatedEntry.QcMtrCheck);
+        Assert.Equal("Complete", updatedEntry.MaterialsMtrCheck);
+        Assert.Equal("MRR-251078-01", updatedEntry.MrrNumber);
+
+        Assert.Equal("Received", (await db.Materials.FindAsync(12011))!.Status);
+        Assert.Equal("Received - Pending QA", (await db.Materials.FindAsync(12012))!.Status);
+        Assert.Equal("Received - Pending QA", (await db.Materials.FindAsync(12013))!.Status);
+    }
+
+    [Fact]
+    public async Task OnPostApproveQaMtrAsync_CrossYardReturnsForbid_AndNonPendingQaReturnsWarning()
+    {
+        // Arrange
+        using var db = CreateInMemoryDbContext(Guid.NewGuid().ToString());
+        db.ReceivingLogs.AddRange(
+            new ReceivingLogEntry
+            {
+                Id = 1251,
+                JpKey = "251078C1251",
+                PoNumber = "1251",
+                PackingSlipNumber = "PS-1251",
+                YardName = "Shep North",
+                Status = "Approved - Pending QA"
+            },
+            new ReceivingLogEntry
+            {
+                Id = 1252,
+                JpKey = "251078C1252",
+                PoNumber = "1252",
+                PackingSlipNumber = "PS-1252",
+                YardName = "Shep South",
+                Status = "Complete"
+            });
+        await db.SaveChangesAsync();
+
+        var southModel = new ReceivingLogModel(db, null!, new UserPersonaService("shep-south"))
+        {
+            TempData = new TempDataDictionary(new DefaultHttpContext(), new DummyTempDataProvider())
+        };
+
+        // Cross-yard attempt returns ForbidResult
+        Assert.IsType<ForbidResult>(await southModel.OnPostApproveQaMtrAsync(1251, "MRR-X"));
+
+        // Already Complete entry sets WarningMessage and redirects cleanly
+        var res = await southModel.OnPostApproveQaMtrAsync(1252, "MRR-Y");
+        Assert.IsType<RedirectToPageResult>(res);
+        Assert.NotNull(southModel.TempData["WarningMessage"]);
+    }
+
+    [Fact]
+    public void ReceivingMockDataSeeder_CoversAll25ActiveJobs_AndAllFourYardsAcrossAllStatuses()
+    {
+        // Act
+        var now = new DateTime(2026, 11, 29, 12, 0, 0);
+        var bundles = ReceivingMockDataSeeder.BuildActiveJobsMockReceiving(now);
+
+        // Assert: All 25 jobs covered + completed inter-yard BOL105 receipt
+        Assert.Equal(ActiveJobsCatalog.Jobs.Count + 1, bundles.Count);
+        var seededJobs = bundles.Select(b => b.Entry.JobNumber).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach (var job in ActiveJobsCatalog.Jobs)
+        {
+            Assert.Contains(job.JobNumber, seededJobs);
+        }
+
+        // Verify completed BOL105 inter-yard receipt bundle
+        var completedTpl = ActiveJobsCatalog.GetInterYardTransferTemplates(now.ToString("yy")).First(t => t.IsCompleted);
+        var bol105Bundle = Assert.Single(bundles, b => b.Entry.BolNumber == completedTpl.BolNumber);
+        Assert.Equal("Suncor", bol105Bundle.Entry.ClientName);
+        Assert.Equal("251071C", bol105Bundle.Entry.JobNumber);
+        Assert.Equal("Fulton", bol105Bundle.Entry.OriginYard);
+        Assert.Equal("Shep North", bol105Bundle.Entry.YardName);
+        Assert.Equal($"Alstar Yard Transfer ({completedTpl.OriginYard})", bol105Bundle.Entry.VendorName);
+        Assert.Equal("Complete", bol105Bundle.Entry.Status);
+        Assert.True(bol105Bundle.Entry.IsAdminVerified);
+        Assert.Equal("Complete", bol105Bundle.Entry.MaterialsMtrCheck);
+        Assert.Equal("Complete", bol105Bundle.Entry.QcMtrCheck);
+        var bol105Line = Assert.Single(bol105Bundle.Lines);
+        Assert.Equal(completedTpl.Quantity, bol105Line.QuantityOrdered);
+        Assert.Equal(completedTpl.Quantity, bol105Line.QuantityPreviouslyReceived);
+        Assert.Equal(0m, bol105Line.QuantityDue);
+        Assert.Equal(completedTpl.Quantity, bol105Line.QuantityReceivedThisShipment);
+        Assert.False(bol105Line.HasError);
+
+        // Unset PK/FKs on seeded bundles so EF DbInitializer inserts cleanly
+        Assert.All(bundles, b =>
+        {
+            Assert.Equal(0, b.Entry.Id);
+            Assert.NotEmpty(b.Lines);
+            Assert.All(b.Lines, l =>
+            {
+                Assert.Equal(0, l.Id);
+                Assert.Equal(0, l.ReceivingLogEntryId);
+            });
+        });
+
+        // Every yard has all 6 lifecycle statuses including mid-count In Inspection discrepancies with InspectionDraftJson
+        var requiredStatuses = new[]
+        {
+            "Landed - Pending Inspection",
+            "In Inspection",
+            "Pending Admin Approval",
+            "Approved - Pending QA",
+            "Pending Admin Verification",
+            "Complete"
+        };
+
+        foreach (var yard in UserPersonaService.AllYards)
+        {
+            var yardBundles = bundles.Where(b => b.Entry.YardName == yard).ToList();
+            foreach (var status in requiredStatuses)
+            {
+                Assert.Contains(yardBundles, b => b.Entry.Status == status);
+            }
+
+            var inInsp = yardBundles.First(b => b.Entry.Status == "In Inspection");
+            Assert.False(string.IsNullOrWhiteSpace(inInsp.Entry.InspectionDraftJson));
+            Assert.Contains(inInsp.Lines, l => l.HasError);
+
+            var pendingApproval = yardBundles.First(b => b.Entry.Status == "Pending Admin Approval");
+            Assert.Contains(pendingApproval.Lines, l => l.HasError);
+        }
+    }
+
+    [Fact]
+    public async Task EndToEndWorkflow_SubmitApproveAndQaRelease_PreservesJobNumberAcrossActiveJobsAndAllFourYards()
+    {
+        // Arrange: 4 clients x 4 yards from ActiveJobsCatalog
+        var scenarios = new[]
+        {
+            (EntryId: 2001, Persona: "shep-north", Yard: "Shep North", Client: "CNRL", Job: "251078C", Po: "5107", UseShortage: true),
+            (EntryId: 2002, Persona: "shep-south", Yard: "Shep South", Client: "Cenovus", Job: "251079C", Po: "5104", UseShortage: false),
+            (EntryId: 2003, Persona: "fulton", Yard: "Fulton", Client: "Enbridge", Job: "261030C", Po: "5101", UseShortage: true),
+            (EntryId: 2004, Persona: "leduc", Yard: "Leduc", Client: "AltaGas", Job: "251048C", Po: "5109", UseShortage: false)
+        };
+
+        using var db = CreateInMemoryDbContext(Guid.NewGuid().ToString());
+        foreach (var s in scenarios)
+        {
+            db.ReceivingLogs.Add(new ReceivingLogEntry
+            {
+                Id = s.EntryId,
+                JpKey = $"{s.Job}{s.Po}",
+                JobNumber = s.Job,
+                ClientName = s.Client,
+                PoNumber = s.Po,
+                VendorName = "Master Flo Valve",
+                PackingSlipNumber = $"PS-{s.Job}-{s.Po}",
+                BolNumber = $"BOL-{s.Po}",
+                LoadType = "Valves",
+                YardName = s.Yard,
+                StagingLocation = "Bay 1",
+                Status = "Landed - Pending Inspection",
+                IsAdminVerified = true
+            });
+        }
+        await db.SaveChangesAsync();
+
+        // Act & Assert per yard/client/job
+        foreach (var s in scenarios)
+        {
+            var model = new ReceivingLogModel(db, null!, new UserPersonaService(s.Persona, true, s.Client, s.Job))
+            {
+                TempData = new TempDataDictionary(new DefaultHttpContext(), new DummyTempDataProvider())
+            };
+
+            // 1. Read-only GET check preserves JobNumber and ClientName
+            var getRes = await model.OnGetInspectionDataAsync(s.EntryId, "Inspector");
+            var jsonGet = Assert.IsType<JsonResult>(getRes);
+            using (var doc = JsonDocument.Parse(JsonSerializer.Serialize(jsonGet.Value)))
+            {
+                Assert.Equal(s.Job, doc.RootElement.GetProperty("jobNumber").GetString());
+                Assert.Equal(s.Client, doc.RootElement.GetProperty("clientName").GetString());
+            }
+
+            // 2. Save draft + Submit with Line 1 clean and Line 2 flagged (shortage or damaged)
+            var lines = new List<InspectionLineDto>
+            {
+                new()
+                {
+                    PoLineNumber = "1",
+                    BomId = $"BOM-{s.Job}-1",
+                    ItemDescription = "3\" 600# Ball Valve",
+                    QuantityOrdered = 10,
+                    QuantityDue = 10,
+                    QuantityReceivedThisShipment = 10,
+                    IsDescriptionMatched = true,
+                    HeatNumber = $"HT-{s.Job}-1",
+                    StorageLocation = "2B14",
+                    HasError = false
+                },
+                new()
+                {
+                    PoLineNumber = "2",
+                    BomId = $"BOM-{s.Job}-2",
+                    ItemDescription = "3\" Spiral Wound Gasket",
+                    QuantityOrdered = 10,
+                    QuantityDue = 10,
+                    QuantityReceivedThisShipment = s.UseShortage ? 8 : 10,
+                    IsDescriptionMatched = true,
+                    HeatNumber = $"HT-{s.Job}-2",
+                    StorageLocation = s.UseShortage ? "1A11" : "Quarantine",
+                    HasError = true,
+                    Notes = s.UseShortage ? "Short 2 EA" : "Damaged sealing ring"
+                }
+            };
+
+            await model.OnPostSaveInspectionDraftAsync(new InspectionDraftRequest
+            {
+                EntryId = s.EntryId,
+                ReceiverName = "Yard Receiver",
+                Lines = lines
+            });
+
+            await model.OnPostSubmitInspectionAsync(new InspectionSubmitRequest
+            {
+                EntryId = s.EntryId,
+                ReceiverName = "Yard Receiver",
+                Lines = lines
+            });
+
+            // 3. Admin audit approve
+            await model.OnPostApproveInspectionAsync(s.EntryId, "Admin approved");
+
+            // 4. QA MTR Release
+            await model.OnPostApproveQaMtrAsync(s.EntryId, $"MRR-{s.Job}");
+
+            var finalEntry = await db.ReceivingLogs.FindAsync(s.EntryId);
+            Assert.NotNull(finalEntry);
+            Assert.Equal("Complete", finalEntry.Status);
+            Assert.Equal(s.Job, finalEntry.JobNumber);
+            Assert.Equal(s.Client, finalEntry.ClientName);
+
+            var err = await db.InspectionErrors.SingleAsync(e => e.ReceivingLogEntryId == s.EntryId);
+            Assert.Equal(s.Job, err.JobNumber);
+            Assert.Equal(s.Yard, err.YardName);
+
+            var yardMats = await db.Materials.Where(m => m.PoNumber == s.Po && m.YardName == s.Yard).ToListAsync();
+            Assert.All(yardMats, m => Assert.Equal(s.Job, m.JobNumber));
+
+            if (s.UseShortage)
+            {
+                // Pure shortage: both clean line (10) and shortage line good pieces (8) posted to Rec -> Received
+                Assert.Equal(2, yardMats.Count(m => m.TransactionType == "Rec" && m.Status == "Received"));
+                Assert.DoesNotContain(yardMats, m => m.TransactionType == "Quarantine");
+            }
+            else
+            {
+                // Damaged line: clean line in Rec -> Received, damaged line in Quarantine
+                Assert.Single(yardMats, m => m.TransactionType == "Rec" && m.Status == "Received");
+                Assert.Single(yardMats, m => m.TransactionType == "Quarantine" && m.BinLocation == "Quarantine");
+            }
+        }
+    }
+
+    [Fact]
+    public async Task EndToEndInterYardWorkflow_ConocoAndEnbridge_PreservesJobNumber_AndClearsOutboundCleanly()
+    {
+        // Arrange: CONOCO (261037C, Shep North -> Shep South, full 10/10) + Enbridge (261030C, Fulton -> Leduc, partial 4/6)
+        using var db = CreateInMemoryDbContext(Guid.NewGuid().ToString());
+        db.Materials.AddRange(
+            new MaterialItem
+            {
+                Id = 3001,
+                JobNumber = "261037C",
+                PoNumber = "AO26.BOL101",
+                BomId = "FLG2-1RFWNST350",
+                Description = "2\" 150# RF Weld Neck Flange",
+                QuantityShipped = 10,
+                QuantityReceived = 10,
+                TransactionType = "Outbound",
+                Status = "In Transit",
+                YardName = "Shep North",
+                OriginYard = "Shep North",
+                DestinationYard = "Shep South",
+                LinkedBolId = 901,
+                SourceBolLineItemId = 9001,
+                IsOutboundCleared = false
+            },
+            new MaterialItem
+            {
+                Id = 3002,
+                JobNumber = "261030C",
+                PoNumber = "AO26.BOL102",
+                BomId = "VLV3-600BALL-WCB-J01",
+                Description = "3\" 600# Ball Valve",
+                QuantityShipped = 6,
+                QuantityReceived = 6,
+                TransactionType = "Outbound",
+                Status = "In Transit",
+                YardName = "Fulton",
+                OriginYard = "Fulton",
+                DestinationYard = "Leduc",
+                LinkedBolId = 902,
+                SourceBolLineItemId = 9002,
+                IsOutboundCleared = false
+            });
+
+        db.ReceivingLogs.AddRange(
+            new ReceivingLogEntry
+            {
+                Id = 2101,
+                JpKey = "261037CAO26.BOL101",
+                JobNumber = "261037C",
+                ClientName = "CONOCO",
+                PoNumber = "AO26.BOL101",
+                VendorName = "Alstar Group - Shep North",
+                PackingSlipNumber = "AO26.BOL101",
+                BolNumber = "AO26.BOL101",
+                YardName = "Shep South",
+                OriginYard = "Shep North",
+                SourceBolId = 901,
+                StagingLocation = "Pipeyard",
+                Status = "Pending Admin Approval"
+            },
+            new ReceivingLogEntry
+            {
+                Id = 2102,
+                JpKey = "261030CAO26.BOL102",
+                JobNumber = "261030C",
+                ClientName = "Enbridge",
+                PoNumber = "AO26.BOL102",
+                VendorName = "Alstar Group - Fulton",
+                PackingSlipNumber = "AO26.BOL102",
+                BolNumber = "AO26.BOL102",
+                YardName = "Leduc",
+                OriginYard = "Fulton",
+                SourceBolId = 902,
+                StagingLocation = "Bay 2",
+                Status = "Pending Admin Approval"
+            });
+
+        db.InspectionLines.AddRange(
+            new InspectionLineItem
+            {
+                ReceivingLogEntryId = 2101,
+                PoLineNumber = "1",
+                BomId = "FLG2-1RFWNST350",
+                ItemDescription = "2\" 150# RF Weld Neck Flange",
+                QuantityOrdered = 10,
+                QuantityDue = 10,
+                QuantityReceivedThisShipment = 10,
+                StorageLocation = "Pipeyard",
+                SourceBolLineItemId = 9001,
+                HasError = false
+            },
+            new InspectionLineItem
+            {
+                ReceivingLogEntryId = 2102,
+                PoLineNumber = "1",
+                BomId = "VLV3-600BALL-WCB-J01",
+                ItemDescription = "3\" 600# Ball Valve",
+                QuantityOrdered = 6,
+                QuantityDue = 6,
+                QuantityReceivedThisShipment = 4,
+                StorageLocation = "Bay 2",
+                SourceBolLineItemId = 9002,
+                HasError = false
+            });
+        await db.SaveChangesAsync();
+
+        var southModel = new ReceivingLogModel(db, null!, new UserPersonaService("shep-south", true, "CONOCO", "261037C"));
+        var leducModel = new ReceivingLogModel(db, null!, new UserPersonaService("leduc", true, "Enbridge", "261030C"));
+
+        // Act
+        await southModel.OnPostApproveInspectionAsync(2101, "CONOCO full shuttle");
+        await leducModel.OnPostApproveInspectionAsync(2102, "Enbridge partial shuttle");
+
+        // Assert CONOCO full receipt
+        var conocoOutbound = await db.Materials.FindAsync(3001);
+        Assert.NotNull(conocoOutbound);
+        Assert.True(conocoOutbound.IsOutboundCleared);
+        Assert.Equal("261037C", conocoOutbound.JobNumber);
+
+        var conocoTransferIn = await db.Materials.SingleAsync(m => m.TransactionType == "Transfer In" && m.JobNumber == "261037C");
+        Assert.Equal("Shep South", conocoTransferIn.YardName);
+        Assert.Equal(10, conocoTransferIn.QuantityReceived);
+
+        // Assert Enbridge partial receipt (4 cleared + 2 active in-transit)
+        var enbridgeOutbounds = await db.Materials.Where(m => m.TransactionType == "Outbound" && m.JobNumber == "261030C").ToListAsync();
+        Assert.Equal(2, enbridgeOutbounds.Count);
+        Assert.Single(enbridgeOutbounds, m => !m.IsOutboundCleared && m.QuantityReceived == 2);
+        Assert.Single(enbridgeOutbounds, m => m.IsOutboundCleared && m.QuantityReceived == 4);
+
+        var enbridgeTransferIn = await db.Materials.SingleAsync(m => m.TransactionType == "Transfer In" && m.JobNumber == "261030C");
+        Assert.Equal("Leduc", enbridgeTransferIn.YardName);
+        Assert.Equal(4, enbridgeTransferIn.QuantityReceived);
+    }
 }
