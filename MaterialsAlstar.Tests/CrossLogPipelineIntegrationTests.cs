@@ -737,4 +737,299 @@ public class CrossLogPipelineIntegrationTests
         await northInv.OnGetAsync();
         Assert.Equal(14m, northInv.RolledUpItems.Single(r => r.BomId == "FLG2-PARTIAL-350").AvailableOnHand);
     }
+
+    [Fact]
+    public async Task EndToEnd_UserReportedBug_64To54_Stage10_DriverSignShipped10_ReceiveAtOtherYard_AcrossAllViewsAndPersonas()
+    {
+        var options = new DbContextOptionsBuilder<AppDbContext>()
+            .UseInMemoryDatabase($"Transfer64to54_{Guid.NewGuid()}")
+            .Options;
+
+        await using var db = new AppDbContext(options);
+        var env = new StubWebHostEnvironment();
+
+        var devAdmin = new UserPersonaService("dev-admin", activeClient: "CONOCO", activeJob: "261037C");
+        var shepNorthConoco = new UserPersonaService("shep-north", activeClient: "CONOCO", activeJob: "261037C");
+        var shepSouthConoco = new UserPersonaService("shep-south", activeClient: "CONOCO", activeJob: "261037C");
+        var fultonConoco = new UserPersonaService("fulton", activeClient: "CONOCO", activeJob: "261037C");
+        var shepNorthCnrlOnly = new UserPersonaService("shep-north", activeClient: "CNRL", activeJob: null);
+
+        // Seed 64 EA on CONOCO Job 261037C at Shep North (bin 1A11)
+        var northStock = new MaterialItem
+        {
+            JobNumber = "261037C",
+            PoNumber = "261037C5100",
+            VendorName = "Comco Pipe and Supply Company",
+            Description = "2\" 150# RF Weld Neck Flange Std A350-LF2 CL.1",
+            BomId = "FLG2-CONOCO-64",
+            QuantityShipped = 64,
+            QuantityReceived = 64,
+            Unit = "EA",
+            HeatNumber = "HT-261037C-01",
+            BinLocation = "1A11",
+            YardName = "Shep North",
+            TransactionType = "Rec",
+            Status = "Received",
+            Category = "Flange"
+        };
+        db.Materials.Add(northStock);
+        await db.SaveChangesAsync();
+
+        // STEP 1: Initial Check (64 Available, 0 Shipped, 0 Outbound) across Rollup, Ledger, Outbound & Index
+        var northRollup = new InventoryLogModel(db, shepNorthConoco) { SelectedTab = "rollup" };
+        AttachHttpContext(northRollup);
+        await northRollup.OnGetAsync();
+        var item0 = northRollup.RolledUpItems.Single(r => r.BomId == "FLG2-CONOCO-64");
+        Assert.Equal(64m, item0.AvailableOnHand);
+        Assert.Equal(0m, item0.StagedQty);
+        Assert.Equal(0m, item0.TotalIssuedShipped);
+        Assert.Equal(0m, item0.OutboundQty);
+
+        // CNRL client persona must NOT see CONOCO stock
+        var cnrlRollup = new InventoryLogModel(db, shepNorthCnrlOnly) { SelectedTab = "rollup" };
+        AttachHttpContext(cnrlRollup);
+        await cnrlRollup.OnGetAsync();
+        Assert.Empty(cnrlRollup.RolledUpItems);
+
+        // STEP 2: Stage 10 EA onto Inter-Yard BOL (Shep North -> Shep South)
+        await northRollup.OnPostCreateBolFromSelectionAsync(
+            selectedItemsJson: JsonSerializer.Serialize(new[] { new { ItemId = northStock.Id, Quantity = 10m, Location = "Pallet 1" } }),
+            jobNumber: "261037C",
+            shipTo: null,
+            kitter: "Marcus Vance",
+            type: "Shiploose",
+            notes: "Transfer 10 EA CONOCO to Shep South",
+            itemIds: null,
+            quantities: null,
+            locations: null,
+            destinationYard: "Shep South",
+            stagingLocation: "Walkway");
+
+        var bol = await db.BillsOfLading.Include(b => b.LineItems).SingleAsync();
+
+        await northRollup.OnGetAsync();
+        var stagedState = northRollup.RolledUpItems.Single(r => r.BomId == "FLG2-CONOCO-64");
+        Assert.Equal(54m, stagedState.AvailableOnHand);
+        Assert.Equal(10m, stagedState.StagedQty);
+        Assert.Equal(0m, stagedState.TotalIssuedShipped);
+        Assert.Equal(0m, stagedState.OutboundQty);
+        Assert.Equal(0, northRollup.ActiveOutboundCount);
+
+        // Shep South Ordering Log has 0 incoming loads before driver signs
+        var southOrderPage = new OrderingLogModel(db, env, shepSouthConoco);
+        AttachHttpContext(southOrderPage);
+        await southOrderPage.OnGetAsync();
+        Assert.Empty(southOrderPage.Orders);
+
+        // STEP 3: Driver Signs BOL -> Staged(10) moves immediately into TotalIssuedShipped(10) + Active Outbound(10)!
+        var northShip = new ShippingModel(db, shepNorthConoco);
+        AttachHttpContext(northShip);
+        await northShip.OnPostSignAndDispatchAsync(
+            bol.Id, bol.BolNumber, "R. Henderson", "Alstar Shuttle", "SH-12", "Marcus Vance",
+            "data:image/png;base64,iVBORw0KGgo=", null);
+
+        await northRollup.OnGetAsync();
+        var inTransitState = northRollup.RolledUpItems.Single(r => r.BomId == "FLG2-CONOCO-64");
+        Assert.Equal(54m, inTransitState.AvailableOnHand);
+        Assert.Equal(0m, inTransitState.StagedQty);
+        Assert.Equal(10m, inTransitState.TotalIssuedShipped); // Immediately Shipped 10!
+        Assert.Equal(10m, inTransitState.OutboundQty);        // Currently In-Transit 10!
+        Assert.Equal(1, northRollup.ActiveOutboundCount);
+        Assert.Contains("1A11", inTransitState.ActiveLocations);
+        Assert.DoesNotContain("Walkway", inTransitState.ActiveLocations);
+
+        // Verify Pipeline Home, Ordering Log & Outbound Tab across Personas while In Transit
+        var northIndex = new IndexModel(db, shepNorthConoco);
+        AttachHttpContext(northIndex);
+        await northIndex.OnGetAsync();
+        Assert.Equal(1, northIndex.InventoryOutboundCount);
+
+        var southOutbound = new InventoryLogModel(db, shepSouthConoco) { SelectedTab = "outbound" };
+        AttachHttpContext(southOutbound);
+        await southOutbound.OnGetAsync();
+        Assert.Equal(1, southOutbound.ActiveOutboundCount);
+        Assert.Equal(10m, Assert.Single(southOutbound.OutboundItems).QuantityReceived);
+
+        var fultonOutbound = new InventoryLogModel(db, fultonConoco) { SelectedTab = "outbound" };
+        AttachHttpContext(fultonOutbound);
+        await fultonOutbound.OnGetAsync();
+        Assert.Empty(fultonOutbound.OutboundItems);
+
+        // Incoming ExpectedOrder carries ClientName = CONOCO (not hardcoded CNRL!)
+        await southOrderPage.OnGetAsync();
+        var incomingOrder = Assert.Single(southOrderPage.Orders);
+        Assert.Equal("CONOCO", incomingOrder.ClientName);
+        Assert.Equal("261037C", incomingOrder.JobNumber);
+
+        // STEP 4: Shep South accepts arrival -> submits inspection -> approves -> QA MTR releases
+        await southOrderPage.OnPostAcceptShipmentAsync(
+            incomingOrder.Id, bol.BolNumber, bol.BolNumber, 1, 0, 0, "Shiploose", "Walkway", null, "Arrived cleanly");
+
+        var recEntry = await db.ReceivingLogs.SingleAsync(r => r.SourceBolId == bol.Id);
+        Assert.Equal("CONOCO", recEntry.ClientName);
+        Assert.Equal("261037C", recEntry.JobNumber);
+        var lineItem = await db.InspectionLines.SingleAsync(l => l.ReceivingLogEntryId == recEntry.Id);
+
+        var southRec = new ReceivingLogModel(db, env, shepSouthConoco);
+        AttachHttpContext(southRec);
+        await southRec.OnPostSubmitInspectionAsync(new ReceivingLogModel.InspectionSubmitRequest
+        {
+            EntryId = recEntry.Id,
+            ReceiverName = "Elena Rostova",
+            InspectionNotes = "All 10 EA verified",
+            Lines =
+            {
+                new ReceivingLogModel.InspectionLineDto
+                {
+                    PoLineNumber = lineItem.PoLineNumber,
+                    BomId = lineItem.BomId,
+                    ItemDescription = lineItem.ItemDescription,
+                    QuantityOrdered = 10,
+                    QuantityDue = 10,
+                    QuantityReceivedThisShipment = 10,
+                    UnitOfMeasure = "EA",
+                    IsDescriptionMatched = true,
+                    HeatNumber = "HT-261037C-01",
+                    StorageLocation = "2B14",
+                    HasError = false,
+                    SourceBolLineItemId = lineItem.SourceBolLineItemId
+                }
+            }
+        });
+
+        await southRec.OnPostApproveInspectionAsync(recEntry.Id, "Clean inter-yard receipt approved");
+        await southRec.OnPostApproveQaMtrAsync(recEntry.Id, "MRR-CONOCO-01");
+
+        // STEP 5: Final Verification after Destination Yard completes receiving
+        await northRollup.OnGetAsync();
+        var finalNorth = northRollup.RolledUpItems.Single(r => r.BomId == "FLG2-CONOCO-64");
+        Assert.Equal(54m, finalNorth.AvailableOnHand);
+        Assert.Equal(10m, finalNorth.TotalIssuedShipped); // Shipped stays 10!
+        Assert.Equal(0m, finalNorth.OutboundQty);         // In-Transit Outbound is now 0!
+        Assert.Equal(0, northRollup.ActiveOutboundCount);
+        Assert.Equal(1, northRollup.ClearedOutboundCount);
+
+        // Ledger view shows Delivered state cleanly
+        var northLedger = new InventoryLogModel(db, shepNorthConoco) { SelectedTab = "ledger" };
+        AttachHttpContext(northLedger);
+        await northLedger.OnGetAsync();
+        var deliveredRow = northLedger.LedgerItems.Single(m => m.TransactionType == "Outbound");
+        Assert.True(deliveredRow.IsOutboundCleared);
+
+        // Dev Admin Global view sees BOTH Shep North (54 avail, 10 shipped, 0 outbound) and Shep South (10 avail in 2B14)
+        var devInv = new InventoryLogModel(db, devAdmin) { SelectedTab = "rollup" };
+        AttachHttpContext(devInv);
+        await devInv.OnGetAsync();
+        var southFinal = devInv.RolledUpItems.Single(r => r.YardName == "Shep South" && r.BomId == "FLG2-CONOCO-64");
+        Assert.Equal(10m, southFinal.TotalReceived);
+        Assert.Equal(10m, southFinal.AvailableOnHand);
+        Assert.Contains("2B14", southFinal.ActiveLocations);
+        Assert.Equal(0, devInv.ActiveOutboundCount);
+    }
+
+    [Fact]
+    public async Task DbInitializer_FullMockData_All25ActiveJobs_All7Clients_All4Yards_ConservationOfMassAndInProgressQueues()
+    {
+        var options = new DbContextOptionsBuilder<AppDbContext>()
+            .UseInMemoryDatabase($"FullSeedAudit_{Guid.NewGuid()}")
+            .Options;
+
+        await using var db = new AppDbContext(options);
+        DbInitializer.Initialize(db);
+        var env = new StubWebHostEnvironment();
+
+        // 1. All 25 jobs from MTS - Active Jobs.csv & all 7 clients exist across logs with zero Structural Steel
+        Assert.Equal(25, ActiveJobsCatalog.Jobs.Count);
+        var expectedJobs = ActiveJobsCatalog.Jobs.Select(j => j.JobNumber).ToList();
+
+        Assert.DoesNotContain(db.ExpectedOrders, o => o.IsStructural);
+        Assert.DoesNotContain(db.Materials, m => string.Equals(m.Category, "Structural", StringComparison.OrdinalIgnoreCase));
+
+        foreach (var jobNumber in expectedJobs)
+        {
+            Assert.Contains(db.ExpectedOrders, o => o.JobNumber == jobNumber);
+            Assert.Contains(db.ReceivingLogs, r => r.JobNumber == jobNumber);
+            Assert.Contains(db.Materials, m => m.JobNumber == jobNumber);
+            bool hasErrorOrBaseline = db.InspectionErrors.Any(e => e.JobNumber == jobNumber) ||
+                                      string.Equals(jobNumber, "251078C", StringComparison.OrdinalIgnoreCase);
+            Assert.True(hasErrorOrBaseline, $"Job {jobNumber} missing Error Log records.");
+        }
+
+        // 2. Global Conservation of Mass: EVERY (Yard, BOM ID) rollup group must have AvailableOnHand >= 0
+        var devAdmin = new UserPersonaService("dev-admin");
+        var devInv = new InventoryLogModel(db, devAdmin) { SelectedTab = "rollup" };
+        AttachHttpContext(devInv);
+        await devInv.OnGetAsync();
+
+        Assert.All(devInv.RolledUpItems, r =>
+            Assert.True(r.AvailableOnHand >= 0m,
+                $"Negative AvailableOnHand detected at {r.YardName} for {r.BomId} ({r.Description}): {r.AvailableOnHand}"));
+
+        // Specifically verify CONOCO 261037C at Shep North reflects 64 - 10 Outbound = 54 Available, Shipped 10, Outbound 10
+        var devConoco = new InventoryLogModel(db, new UserPersonaService("dev-admin", activeClient: "CONOCO", activeJob: "261037C"))
+        {
+            SelectedTab = "rollup"
+        };
+        AttachHttpContext(devConoco);
+        await devConoco.OnGetAsync();
+        var conocoRollup = devConoco.RolledUpItems.Single(r => r.YardName == "Shep North" && r.BomId == "FLG2-1RFWNST350");
+        Assert.Equal(64m, conocoRollup.TotalReceived);
+        Assert.Equal(54m, conocoRollup.AvailableOnHand);
+        Assert.Equal(10m, conocoRollup.TotalIssuedShipped);
+        Assert.Equal(10m, conocoRollup.OutboundQty);
+
+        // Completed transfer Suncor AOxx.BOL105 (Fulton -> Shep North) shows Shipped (10 transfer + 4 kitted = 14) and OutboundQty 0 at Origin, plus 10 Transfer In at Shep North
+        var devSuncor = new InventoryLogModel(db, new UserPersonaService("dev-admin", activeClient: "Suncor", activeJob: "251071C"))
+        {
+            SelectedTab = "rollup"
+        };
+        AttachHttpContext(devSuncor);
+        await devSuncor.OnGetAsync();
+        var suncorFulton = devSuncor.RolledUpItems.Single(r => r.YardName == "Fulton");
+        Assert.Equal(14m, suncorFulton.TotalIssuedShipped);
+        Assert.Equal(0m, suncorFulton.OutboundQty);
+        var suncorShepNorth = devSuncor.RolledUpItems.Single(r => r.YardName == "Shep North");
+        Assert.Equal(10m, suncorShepNorth.TotalReceived);
+        Assert.Equal(10m, suncorShepNorth.AvailableOnHand);
+
+        // 3. Multi-Persona Audit across ALL 4 yard leads + ALL 7 clients
+        foreach (var personaId in new[] { "shep-north", "shep-south", "fulton", "leduc" })
+        {
+            var personaSvc = new UserPersonaService(personaId);
+            var yardName = personaSvc.CurrentPersona.AssignedYard!;
+
+            var ordPage = new OrderingLogModel(db, env, personaSvc) { ViewMode = "all" };
+            AttachHttpContext(ordPage);
+            await ordPage.OnGetAsync();
+            Assert.NotEmpty(ordPage.Orders);
+            Assert.All(ordPage.Orders, o => Assert.Equal(yardName, o.DestinationYard));
+
+            var recPage = new ReceivingLogModel(db, env, personaSvc) { StatusFilter = "all" };
+            AttachHttpContext(recPage);
+            await recPage.OnGetAsync();
+            Assert.NotEmpty(recPage.Items);
+            Assert.All(recPage.Items, r => Assert.Equal(yardName, r.YardName));
+            Assert.True(recPage.TotalAdminInspectionCount > 0 || recPage.TotalInInspectionCount > 0 || recPage.TotalAdminPendingCount > 0,
+                $"Yard {yardName} has no active in-progress receiving queues.");
+
+            var errPage = new ErrorLogModel(db, new ErrorLogService(db), personaSvc);
+            AttachHttpContext(errPage);
+            await errPage.OnGetAsync();
+            Assert.NotEmpty(errPage.Errors);
+            Assert.All(errPage.Errors, e => Assert.True(
+                string.Equals(e.YardName, yardName, StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(e.OriginYard, yardName, StringComparison.OrdinalIgnoreCase)));
+            Assert.Contains(errPage.Errors, e => !e.IsResolved);
+
+            var invPage = new InventoryLogModel(db, personaSvc) { SelectedTab = "outbound" };
+            AttachHttpContext(invPage);
+            await invPage.OnGetAsync();
+            Assert.True(invPage.ActiveOutboundCount >= 1, $"Yard {yardName} should see at least 1 active inter-yard shuttle.");
+
+            var shipPage = new ShippingModel(db, personaSvc);
+            AttachHttpContext(shipPage);
+            await shipPage.OnGetAsync();
+            Assert.NotEmpty(shipPage.BillsOfLading);
+        }
+    }
 }

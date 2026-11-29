@@ -16,6 +16,7 @@ public static class DbInitializer
         bool isInMemory = string.Equals(context.Database.ProviderName, "Microsoft.EntityFrameworkCore.InMemory", StringComparison.OrdinalIgnoreCase);
         BillOfLading? bol001 = null;
         BillOfLading? interYardOutboundBol = null;
+        var shippingMockBolNumbers = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         if (!context.BillsOfLading.Any())
         {
             var persistedBols = isInMemory ? null : BillOfLading.LoadPersistedBols();
@@ -37,7 +38,8 @@ public static class DbInitializer
                 context.BillsOfLading.AddRange(persistedBols);
                 context.SaveChanges();
                 bol001 = context.BillsOfLading.FirstOrDefault(b => b.BolNumber.EndsWith(".BOL001", StringComparison.OrdinalIgnoreCase));
-                interYardOutboundBol = context.BillsOfLading.FirstOrDefault(b => !string.IsNullOrWhiteSpace(b.DestinationYard));
+                interYardOutboundBol = context.BillsOfLading.FirstOrDefault(b => b.BolNumber.EndsWith(".BOL004", StringComparison.OrdinalIgnoreCase))
+                    ?? context.BillsOfLading.FirstOrDefault(b => !string.IsNullOrWhiteSpace(b.DestinationYard));
             }
             else
             {
@@ -168,10 +170,20 @@ public static class DbInitializer
                     }
                 };
 
+                var shippingMockBols = ShippingMockDataSeeder.BuildActiveJobsMockBols(DateTime.Now);
+                foreach (var mb in shippingMockBols)
+                {
+                    if (!seedBols.Any(sb => string.Equals(sb.BolNumber, mb.BolNumber, StringComparison.OrdinalIgnoreCase)))
+                    {
+                        seedBols.Add(mb);
+                        shippingMockBolNumbers.Add(mb.BolNumber);
+                    }
+                }
+
                 context.BillsOfLading.AddRange(seedBols);
                 context.SaveChanges();
                 bol001 = seedBols[0];
-                interYardOutboundBol = seedBols.Last();
+                interYardOutboundBol = seedBols.FirstOrDefault(b => b.BolNumber.EndsWith(".BOL004", StringComparison.OrdinalIgnoreCase));
                 if (!isInMemory)
                 {
                     BillOfLading.SavePersistedBols(context.BillsOfLading.ToList());
@@ -440,6 +452,20 @@ public static class DbInitializer
                 }
             });
 
+            // Seed mock ledger items (Rec, Kitting exits, Staged, Outbound, Transfer In, Quarantine) across all 25 active jobs & 4 yards
+            var mockSavedBols = shippingMockBolNumbers.Count > 0
+                ? context.BillsOfLading.Where(b => shippingMockBolNumbers.Contains(b.BolNumber)).ToList()
+                : context.BillsOfLading.Where(b => !b.BolNumber.EndsWith(".BOL001") && !b.BolNumber.EndsWith(".BOL002") && !b.BolNumber.EndsWith(".BOL003") && !b.BolNumber.EndsWith(".BOL004")).ToList();
+            foreach (var bol in mockSavedBols)
+            {
+                bol.LineItems = context.BolLineItems.Where(li => li.BillOfLadingId == bol.Id).ToList();
+            }
+            var activeJobsMaterials = InventoryMockDataSeeder.BuildActiveJobsMockMaterials(mockSavedBols, DateTime.Now);
+            if (activeJobsMaterials.Count > 0)
+            {
+                context.Materials.AddRange(activeJobsMaterials);
+            }
+
             context.SaveChanges();
         }
 
@@ -555,10 +581,20 @@ public static class DbInitializer
                 }
             });
 
+            // Seed expected deliveries across all 25 active jobs + active inter-yard transfers (excluding BOL004 already seeded above)
+            var mockSavedBolsForOrders = shippingMockBolNumbers.Count > 0
+                ? context.BillsOfLading.Where(b => shippingMockBolNumbers.Contains(b.BolNumber)).ToList()
+                : context.BillsOfLading.Where(b => !b.BolNumber.EndsWith(".BOL004")).ToList();
+            var activeJobOrders = OrderingMockDataSeeder.BuildActiveJobsMockOrders(mockSavedBolsForOrders, refDate);
+            if (activeJobOrders.Count > 0)
+            {
+                context.ExpectedOrders.AddRange(activeJobOrders);
+            }
+
             context.SaveChanges();
         }
 
-        // 4. Seed Receiving Logs across all 4 Yards
+        // 4. Seed Receiving Logs across all 4 Yards + all 25 Active Jobs (with in-progress inspection lists & lines)
         if (!context.ReceivingLogs.Any())
         {
             var importService = new ShipmentImportService();
@@ -573,15 +609,39 @@ public static class DbInitializer
                 context.ReceivingLogs.AddRange(recLogs);
                 context.SaveChanges();
             }
+
+            var mockBundles = ReceivingMockDataSeeder.BuildActiveJobsMockReceiving(DateTime.Now);
+            if (mockBundles.Count > 0)
+            {
+                var mockEntries = mockBundles.Select(b => { b.Entry.Id = 0; return b.Entry; }).ToList();
+                context.ReceivingLogs.AddRange(mockEntries);
+                context.SaveChanges();
+
+                var allBundleLines = new List<InspectionLineItem>();
+                foreach (var bundle in mockBundles)
+                {
+                    foreach (var line in bundle.Lines)
+                    {
+                        line.Id = 0;
+                        line.ReceivingLogEntryId = bundle.Entry.Id;
+                        allBundleLines.Add(line);
+                    }
+                }
+                if (allBundleLines.Count > 0)
+                {
+                    context.InspectionLines.AddRange(allBundleLines);
+                    context.SaveChanges();
+                }
+            }
         }
 
-        // 5. Seed Inspection Lines
-        if (!context.InspectionLines.Any())
+        // 5. Seed Inspection Lines for baseline CSV 0270 & 0438 entries
+        if (context.ReceivingLogs.Any())
         {
             var importService = new ShipmentImportService();
 
             var pendingApprovalEntry = context.ReceivingLogs.FirstOrDefault(r => r.JpKey == "251078C0270" || r.PoNumber == "0270");
-            if (pendingApprovalEntry != null)
+            if (pendingApprovalEntry != null && !context.InspectionLines.Any(l => l.ReceivingLogEntryId == pendingApprovalEntry.Id))
             {
                 var lines = importService.LoadVistaBomForPo("0270", "251078C0270", pendingApprovalEntry.Id);
                 if (lines.Count > 0)
@@ -596,7 +656,7 @@ public static class DbInitializer
             }
 
             var inspectingEntry = context.ReceivingLogs.FirstOrDefault(r => r.JpKey == "251078C0438" || r.PoNumber == "0438");
-            if (inspectingEntry != null)
+            if (inspectingEntry != null && !context.InspectionLines.Any(l => l.ReceivingLogEntryId == inspectingEntry.Id))
             {
                 var lines = importService.LoadVistaBomForPo("0438", "251078C0438", inspectingEntry.Id);
                 if (lines.Count > 0)
@@ -613,14 +673,24 @@ public static class DbInitializer
             context.SaveChanges();
         }
 
-        // 6. Seed Inspection Errors including a shared Inter-Yard Transfer Error (Shep North -> Shep South)
+        // 6. Seed Inspection Errors including baseline 251078C errors + all 25 active jobs / 4 yards / inter-yard discrepancies
         if (!context.InspectionErrors.Any())
         {
-            var errorLines = context.InspectionLines.Where(l => l.HasError).ToList();
-            var recLogsById = context.ReceivingLogs.ToDictionary(r => r.Id);
+            var allRecEntries = context.ReceivingLogs.ToList();
+            var recLogsById = allRecEntries.ToDictionary(r => r.Id);
+            var quarantineMats = context.Materials.Where(m => m.TransactionType == "Quarantine").ToList();
 
+            var activeJobErrors = ErrorLogMockDataSeeder.BuildActiveJobsMockErrors(allRecEntries, quarantineMats, DateTime.Now);
+            var coveredReceivingIds = activeJobErrors
+                .Where(e => e.ReceivingLogEntryId > 0)
+                .Select(e => e.ReceivingLogEntryId)
+                .ToHashSet();
+
+            var errorLines = context.InspectionLines.Where(l => l.HasError).ToList();
             foreach (var line in errorLines)
             {
+                if (coveredReceivingIds.Contains(line.ReceivingLogEntryId))
+                    continue;
                 if (!recLogsById.TryGetValue(line.ReceivingLogEntryId, out var entry))
                     continue;
 
@@ -671,6 +741,11 @@ public static class DbInitializer
                     SourceBolId = entry.SourceBolId,
                     CreatedAt = DateTime.Now.AddHours(-2)
                 });
+            }
+
+            if (activeJobErrors.Count > 0)
+            {
+                context.InspectionErrors.AddRange(activeJobErrors);
             }
 
             // Shared Inter-Yard Transit Discrepancy (from prior shuttle BOL000) visible in BOTH Shep North and Shep South Error Logs

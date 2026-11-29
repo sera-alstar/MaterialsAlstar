@@ -581,13 +581,25 @@ public class InventoryLogModel : PageModel
             .OrderBy(h => h, NaturalComparerInstance)
             .ToList();
 
-        var allLocs = items
+        var physicalLocs = items
+            .Where(i => !string.Equals(i.TransactionType, "Outbound", StringComparison.OrdinalIgnoreCase) &&
+                        !string.Equals(i.TransactionType, "Shipped", StringComparison.OrdinalIgnoreCase))
             .Select(i => i.BinLocation)
             .Where(b => !string.IsNullOrWhiteSpace(b) && !NonPhysicalLocations.Contains(b.Trim()))
             .Select(b => b.Trim())
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .OrderBy(b => b, NaturalComparerInstance)
             .ToList();
+
+        var allLocs = physicalLocs.Count > 0
+            ? physicalLocs
+            : items
+                .Select(i => i.BinLocation)
+                .Where(b => !string.IsNullOrWhiteSpace(b) && !NonPhysicalLocations.Contains(b.Trim()))
+                .Select(b => b.Trim())
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .OrderBy(b => b, NaturalComparerInstance)
+                .ToList();
 
         var primaryItem = items.FirstOrDefault(i => IsAvailableSourceTransaction(i.TransactionType)) ?? first;
         string primaryJob = !string.IsNullOrWhiteSpace(primaryItem.JobNumber)
