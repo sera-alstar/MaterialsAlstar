@@ -950,10 +950,19 @@ public class CrossLogPipelineIntegrationTests
             Assert.Contains(db.ExpectedOrders, o => o.JobNumber == jobNumber);
             Assert.Contains(db.ReceivingLogs, r => r.JobNumber == jobNumber);
             Assert.Contains(db.Materials, m => m.JobNumber == jobNumber);
+            Assert.Contains(db.BillsOfLading, b => b.JobNumber == jobNumber);
             bool hasErrorOrBaseline = db.InspectionErrors.Any(e => e.JobNumber == jobNumber) ||
                                       string.Equals(jobNumber, "251078C", StringComparison.OrdinalIgnoreCase);
             Assert.True(hasErrorOrBaseline, $"Job {jobNumber} missing Error Log records.");
         }
+
+        // Verify bidirectional QuarantineMaterialItemId <-> LinkedErrorId linkage and zero unlinked orphans
+        var quarantinedMats = db.Materials.Where(m => m.TransactionType == "Quarantine").ToList();
+        Assert.NotEmpty(quarantinedMats);
+        Assert.All(quarantinedMats, qm => Assert.True(qm.LinkedErrorId.HasValue && qm.LinkedErrorId.Value > 0, $"Quarantine row {qm.Id} ({qm.JobNumber}) missing LinkedErrorId."));
+
+        // Verify completed shuttle AOxx.BOL105 has a completed ReceivingLogEntry
+        Assert.Contains(db.ReceivingLogs, r => r.JobNumber == "251071C" && r.Status == "Complete" && r.OriginYard == "Fulton");
 
         // 2. Global Conservation of Mass: EVERY (Yard, BOM ID) rollup group must have AvailableOnHand >= 0
         var devAdmin = new UserPersonaService("dev-admin");
@@ -972,7 +981,7 @@ public class CrossLogPipelineIntegrationTests
         };
         AttachHttpContext(devConoco);
         await devConoco.OnGetAsync();
-        var conocoRollup = devConoco.RolledUpItems.Single(r => r.YardName == "Shep North" && r.BomId == "FLG2-1RFWNST350");
+        var conocoRollup = devConoco.RolledUpItems.Single(r => r.YardName == "Shep North" && r.BomId == "FLG2-1RFWNST350-J00");
         Assert.Equal(64m, conocoRollup.TotalReceived);
         Assert.Equal(54m, conocoRollup.AvailableOnHand);
         Assert.Equal(10m, conocoRollup.TotalIssuedShipped);

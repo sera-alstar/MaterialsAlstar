@@ -245,10 +245,17 @@ app.MapGet("/api/traceability", async (
         return Results.BadRequest(new { error = "Provide heat or bomId." });
     }
 
+    static bool ContainsHeat(string? heatStr, string needle)
+    {
+        if (string.IsNullOrWhiteSpace(heatStr) || string.IsNullOrWhiteSpace(needle)) return false;
+        return heatStr.Split(new[] { '\r', '\n', ',', ';' }, StringSplitOptions.RemoveEmptyEntries)
+            .Any(tok => string.Equals(tok.Trim(), needle, StringComparison.OrdinalIgnoreCase));
+    }
+
     var matchedMaterials = (await db.Materials.AsNoTracking().ToListAsync())
         .Where(m => persona.CanAccessYard(m.YardName)
             && persona.MatchesClientJobScope(null, m.JobNumber)
-            && ((!string.IsNullOrEmpty(heatTerm) && string.Equals(m.HeatNumber, heatTerm, StringComparison.OrdinalIgnoreCase))
+            && ((!string.IsNullOrEmpty(heatTerm) && ContainsHeat(m.HeatNumber, heatTerm))
                 || (!string.IsNullOrEmpty(bomTerm) && string.Equals(m.BomId, bomTerm, StringComparison.OrdinalIgnoreCase))))
         .ToList();
 
@@ -260,21 +267,26 @@ app.MapGet("/api/traceability", async (
 
     var matchedErrors = (await db.InspectionErrors.AsNoTracking().ToListAsync())
         .Where(e => persona.CanAccessError(e.YardName, e.OriginYard)
-            && ((!string.IsNullOrEmpty(heatTerm) && string.Equals(e.HeatNumber, heatTerm, StringComparison.OrdinalIgnoreCase))
+            && persona.MatchesClientJobScope(null, e.JobNumber)
+            && ((!string.IsNullOrEmpty(heatTerm) && ContainsHeat(e.HeatNumber, heatTerm))
                 || (!string.IsNullOrEmpty(bomTerm) && string.Equals(e.BomId, bomTerm, StringComparison.OrdinalIgnoreCase))))
         .Select(e => new { e.Id, e.JpKey, e.ErrorType, e.Status, e.BallInCourt, e.YardName, e.OriginYard, e.ErrorDescription })
         .ToList();
 
     var matchedReceipts = (await db.ReceivingLogs.AsNoTracking().ToListAsync())
-        .Where(r => persona.CanAccessYard(r.YardName) && jpKeys.Contains(r.JpKey))
+        .Where(r => persona.CanAccessYard(r.YardName)
+            && persona.MatchesClientJobScope(r.ClientName, r.JobNumber)
+            && jpKeys.Contains(r.JpKey))
         .Select(r => new { r.Id, r.JpKey, Vendor = r.VendorName, r.PackingSlipNumber, r.YardName, r.Status, r.MaterialsMtrCheck, r.QcMtrCheck, r.MrrNumber })
         .Take(6)
         .ToList();
 
     var matchedBols = (await db.BillsOfLading.Include(b => b.LineItems).AsNoTracking().ToListAsync())
-        .Where(b => b.LineItems.Any(li =>
-            (!string.IsNullOrEmpty(heatTerm) && string.Equals(li.HeatNumber, heatTerm, StringComparison.OrdinalIgnoreCase))
-            || (!string.IsNullOrEmpty(bomTerm) && string.Equals(li.BomId, bomTerm, StringComparison.OrdinalIgnoreCase))))
+        .Where(b => (persona.CanAccessYard(b.OriginYard) || (!string.IsNullOrEmpty(b.DestinationYard) && persona.CanAccessYard(b.DestinationYard)))
+            && persona.MatchesClientJobScope(null, b.JobNumber)
+            && b.LineItems.Any(li =>
+                (!string.IsNullOrEmpty(heatTerm) && ContainsHeat(li.HeatNumber, heatTerm))
+                || (!string.IsNullOrEmpty(bomTerm) && string.Equals(li.BomId, bomTerm, StringComparison.OrdinalIgnoreCase))))
         .Select(b => new { b.Id, b.BolNumber, b.OriginYard, b.ShipTo, b.Status, b.DriverName, SignedAt = b.DriverSignedAt })
         .Take(6)
         .ToList();

@@ -250,9 +250,8 @@ public static class ActiveJobsCatalog
             string primaryPo = $"{5100 + idx:D4}";
             string secondaryPo = $"{6100 + idx:D4}";
 
-            // Keep BOM IDs distinct per job index while preserving standard naming conventions
-            string suffix = idx == 0 ? string.Empty : $"-J{idx:D2}";
-            string bomId = idx == 0 ? tpl.BomId : $"{tpl.BomId}{suffix}";
+            // Keep BOM IDs unique across all 25 client jobs so BOM rollups never collide across clients
+            string bomId = $"{tpl.BomId}-J{idx:D2}";
             string heatPrefix = $"HT-{jobNumber}-{idx + 1:D2}";
 
             list.Add(new ActiveJobDefinition(

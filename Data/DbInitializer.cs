@@ -435,7 +435,7 @@ public static class DbInitializer
                     ReceiverId = "REC-CEN-01",
                     VendorName = "Master Flo Valve",
                     Description = "3\" 600# Ball Valve Flanged RF A216-WCB",
-                    BomId = "VLV3-600BALL-WCB",
+                    BomId = "VLV3-600BALL-CEN",
                     QuantityShipped = 8,
                     QuantityReceived = 8,
                     Unit = "EA",
@@ -613,7 +613,23 @@ public static class DbInitializer
             var mockBundles = ReceivingMockDataSeeder.BuildActiveJobsMockReceiving(DateTime.Now);
             if (mockBundles.Count > 0)
             {
-                var mockEntries = mockBundles.Select(b => { b.Entry.Id = 0; return b.Entry; }).ToList();
+                var bolIdsByNumber = context.BillsOfLading
+                    .Select(b => new { b.Id, b.BolNumber })
+                    .ToList()
+                    .ToDictionary(b => b.BolNumber, b => b.Id, StringComparer.OrdinalIgnoreCase);
+
+                var mockEntries = mockBundles.Select(b =>
+                {
+                    b.Entry.Id = 0;
+                    if (!b.Entry.SourceBolId.HasValue &&
+                        !string.IsNullOrWhiteSpace(b.Entry.OriginYard) &&
+                        !string.IsNullOrWhiteSpace(b.Entry.BolNumber) &&
+                        bolIdsByNumber.TryGetValue(b.Entry.BolNumber, out int srcBolId))
+                    {
+                        b.Entry.SourceBolId = srcBolId;
+                    }
+                    return b.Entry;
+                }).ToList();
                 context.ReceivingLogs.AddRange(mockEntries);
                 context.SaveChanges();
 
@@ -780,6 +796,29 @@ public static class DbInitializer
             });
 
             context.SaveChanges();
+
+            // Backfill MaterialItem.LinkedErrorId on any Quarantine rows linked via QuarantineMaterialItemId
+            var errorsWithQuarantine = context.InspectionErrors
+                .Where(e => e.QuarantineMaterialItemId.HasValue)
+                .ToList();
+            if (errorsWithQuarantine.Count > 0)
+            {
+                var qIds = errorsWithQuarantine.Select(e => e.QuarantineMaterialItemId!.Value).Distinct().ToList();
+                var qMatsById = context.Materials.Where(m => qIds.Contains(m.Id)).ToDictionary(m => m.Id);
+                bool linkedChanged = false;
+                foreach (var qErr in errorsWithQuarantine)
+                {
+                    if (qMatsById.TryGetValue(qErr.QuarantineMaterialItemId!.Value, out var qMat) && qMat.LinkedErrorId != qErr.Id)
+                    {
+                        qMat.LinkedErrorId = qErr.Id;
+                        linkedChanged = true;
+                    }
+                }
+                if (linkedChanged)
+                {
+                    context.SaveChanges();
+                }
+            }
         }
     }
 }
