@@ -1098,7 +1098,7 @@ public class InventoryLogTests
         }
 
         // Verify 261037C at Shep North shows exact 64 -> 54 -> Outbound 10
-        var conocoRollup = devModel.RolledUpItems.Single(r => r.YardName == "Shep North" && r.BomId == "FLG2-1RFWNST350");
+        var conocoRollup = devModel.RolledUpItems.Single(r => r.YardName == "Shep North" && r.BomId == "FLG2-1RFWNST350-J00");
         Assert.Equal(64m, conocoRollup.TotalReceived);
         Assert.Equal(10m, conocoRollup.TotalIssuedShipped);
         Assert.Equal(10m, conocoRollup.OutboundQty);
@@ -1126,5 +1126,92 @@ public class InventoryLogTests
         var enbridgeFilterModel = new InventoryLogModel(db, new UserPersonaService("dev-admin", true, activeClient: "Enbridge", activeJob: null));
         await enbridgeFilterModel.OnGetAsync();
         Assert.All(enbridgeFilterModel.RolledUpItems, r => Assert.Equal("261030C", r.PrimaryJobNumber));
+    }
+
+    [Fact]
+    public async Task GetGroupKey_IsolatesJobsWithIdenticalBomId_AndPreventsCrossClientStockBorrowing()
+    {
+        await using var db = CreateInMemoryDbContext($"Test_JobIsolation_{Guid.NewGuid()}");
+        var conocoMat = new MaterialItem
+        {
+            JobNumber = "261037C",
+            PoNumber = "261037C5100",
+            ReceiverId = "REC-CONOCO",
+            BomId = "SHARED-FLG-01",
+            Description = "2\" Shared Flange",
+            YardName = "Shep North",
+            QuantityShipped = 10m,
+            QuantityReceived = 10m,
+            Unit = "EA",
+            TransactionType = "Rec",
+            Status = "Received"
+        };
+        var cnrlMat = new MaterialItem
+        {
+            JobNumber = "251078C",
+            PoNumber = "251078C0435",
+            ReceiverId = "REC-CNRL",
+            BomId = "SHARED-FLG-01",
+            Description = "2\" Shared Flange",
+            YardName = "Shep North",
+            QuantityShipped = 50m,
+            QuantityReceived = 50m,
+            Unit = "EA",
+            TransactionType = "Rec",
+            Status = "Received"
+        };
+
+        db.Materials.AddRange(conocoMat, cnrlMat);
+        await db.SaveChangesAsync();
+
+        Assert.Equal("SHEP NORTH|261037|BOM:SHARED-FLG-01", InventoryLogModel.GetGroupKey(conocoMat));
+        Assert.Equal("SHEP NORTH|251078|BOM:SHARED-FLG-01", InventoryLogModel.GetGroupKey(cnrlMat));
+        Assert.NotEqual(InventoryLogModel.GetGroupKey(conocoMat), InventoryLogModel.GetGroupKey(cnrlMat));
+
+        var model = new InventoryLogModel(db, new UserPersonaService("shep-north"));
+        await model.OnGetAsync();
+        Assert.Equal(2, model.RolledUpItems.Count);
+
+        // Attempting to kit 15 EA from CONOCO (only 10 available) must be blocked and NOT borrow CNRL's 50 EA
+        await model.OnPostLogKittingAsync(conocoMat.Id, 15m, "Fabrication", null, null, null, null, null, "Shep North", "rollup");
+        Assert.Empty(await db.Materials.Where(m => m.TransactionType == "Kitted // Issued").ToListAsync());
+
+        // Kitting within CONOCO's 10 EA succeeds while leaving CNRL's 50 EA untouched
+        await model.OnPostLogKittingAsync(conocoMat.Id, 10m, "Fabrication", null, null, null, null, null, "Shep North", "rollup");
+        Assert.Single(await db.Materials.Where(m => m.TransactionType == "Kitted // Issued").ToListAsync());
+        await model.OnGetAsync();
+        Assert.Equal(0m, model.RolledUpItems.Single(r => r.PrimaryJobNumber == "261037C").AvailableOnHand);
+        Assert.Equal(50m, model.RolledUpItems.Single(r => r.PrimaryJobNumber == "251078C").AvailableOnHand);
+    }
+
+    [Fact]
+    public async Task IndexModel_ReceivingQueueAndUniqueBomKpis_MatchOperationalDefinitions()
+    {
+        await using var db = CreateInMemoryDbContext($"Test_IndexParity_{Guid.NewGuid()}");
+        db.ReceivingLogs.AddRange(
+            new ReceivingLogEntry { JpKey = "261037C5100", JobNumber = "261037C", PoNumber = "5100", ClientName = "CONOCO", YardName = "Shep North", Status = "In Inspection", LoadType = "SNG", PackingSlipNumber = "PS-1" },
+            new ReceivingLogEntry { JpKey = "261030C5101", JobNumber = "261030C", PoNumber = "5101", ClientName = "Enbridge", YardName = "Shep South", Status = "Pending Admin Approval", LoadType = "Valves", PackingSlipNumber = "PS-2" },
+            new ReceivingLogEntry { JpKey = "261008C5102", JobNumber = "261008C", PoNumber = "5102", ClientName = "CONOCO", YardName = "Fulton", Status = "Approved - Pending QA", LoadType = "Pipe", PackingSlipNumber = "PS-3" },
+            new ReceivingLogEntry { JpKey = "251103C5103", JobNumber = "251103C", PoNumber = "5103", ClientName = "CNRL", YardName = "Leduc", Status = "Complete", LoadType = "Fittings", PackingSlipNumber = "PS-4" }
+        );
+        db.Materials.AddRange(
+            new MaterialItem { JobNumber = "261037C", YardName = "Shep North", BomId = "SHARED-BOM", Description = "Shared Flange", QuantityReceived = 5m, TransactionType = "Rec" },
+            new MaterialItem { JobNumber = "251078C", YardName = "Shep North", BomId = "SHARED-BOM", Description = "Shared Flange", QuantityReceived = 8m, TransactionType = "Rec" },
+            new MaterialItem { JobNumber = "261030C", YardName = "Shep South", BomId = "UNIQUE-BOM-2", Description = "Ball Valve", QuantityReceived = 4m, TransactionType = "Rec" }
+        );
+        await db.SaveChangesAsync();
+
+        var indexModel = new IndexModel(db, new UserPersonaService("dev-admin"));
+        await indexModel.OnGetAsync();
+
+        var invModel = new InventoryLogModel(db, new UserPersonaService("dev-admin"));
+        await invModel.OnGetAsync();
+
+        // Excludes Approved - Pending QA and Complete -> 2 active queue items (In Inspection + Pending Admin Approval)
+        Assert.Equal(2, indexModel.ReceivingQueueCount);
+        Assert.Equal(1, indexModel.ReceivingInspectingCount);
+        Assert.Equal(1, indexModel.ReceivingPendingApprovalCount);
+        Assert.Equal(invModel.TotalUniqueBomCount, indexModel.InventoryUniqueBomCount);
+        Assert.Equal(2, indexModel.InventoryUniqueBomCount);
     }
 }

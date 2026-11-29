@@ -529,20 +529,22 @@ public class InventoryLogModel : PageModel
     }
 
     /// <summary>
-    /// Groups rolled-up rows by (YardName, BomId/Description) so identical bin names
-    /// across yards (e.g. "1A11", "Walkway", "Pipeyard") never collide.
+    /// Groups rolled-up rows by (YardName, NormalizedJobBase, BomId/Description) so identical bin names
+    /// across yards (e.g. "1A11", "Walkway", "Pipeyard") and identical BOM IDs across jobs never collide.
     /// </summary>
     public static string GetGroupKey(MaterialItem m)
     {
         string yard = NormalizeYardOrDefault(m.YardName).ToUpperInvariant();
+        string jobBase = UserPersonaService.NormalizeJobBase(m.JobNumber);
+        string jobPart = string.IsNullOrEmpty(jobBase) ? string.Empty : $"|{jobBase}";
 
         if (!string.IsNullOrWhiteSpace(m.BomId) && !m.BomId.Equals("N/A", StringComparison.OrdinalIgnoreCase))
         {
-            return $"{yard}|BOM:{m.BomId.Trim().ToUpperInvariant()}";
+            return $"{yard}{jobPart}|BOM:{m.BomId.Trim().ToUpperInvariant()}";
         }
 
         var normalizedDesc = (m.Description ?? string.Empty).Trim().ToLowerInvariant();
-        return $"{yard}|DESC:{normalizedDesc}";
+        return $"{yard}{jobPart}|DESC:{normalizedDesc}";
     }
 
     public static InventoryRolledUpItem BuildRolledUpItem(string key, List<MaterialItem> items)
