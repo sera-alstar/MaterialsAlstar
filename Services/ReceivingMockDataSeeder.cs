@@ -207,6 +207,98 @@ public static class ReceivingMockDataSeeder
             bundles.Add(new MockReceivingBundle(entry, lines));
         }
 
+        // Add completed inter-yard transfer receipt for AOxx.BOL105 (Fulton -> Shep North, Suncor 251071C)
+        var completedTemplate = ActiveJobsCatalog
+            .GetInterYardTransferTemplates(now.ToString("yy"))
+            .FirstOrDefault(t => t.IsCompleted);
+
+        if (completedTemplate != null)
+        {
+            var xferJpKey = $"{completedTemplate.JobNumber}{completedTemplate.BolNumber}";
+            var xferArrival = now.AddDays(-2);
+            var xferJobDef = ActiveJobsCatalog.FindByJob(completedTemplate.JobNumber);
+
+            var xferLine = new InspectionLineItem
+            {
+                Id = 0,
+                ReceivingLogEntryId = 0,
+                JpKey = xferJpKey,
+                PoNumber = completedTemplate.BolNumber,
+                PoLineNumber = "1",
+                BomId = completedTemplate.BomId,
+                ItemDescription = completedTemplate.Description,
+                QuantityOrdered = completedTemplate.Quantity,
+                QuantityPreviouslyReceived = completedTemplate.Quantity,
+                QuantityDue = 0m,
+                UnitOfMeasure = completedTemplate.Unit,
+                IsDescriptionMatched = true,
+                QuantityReceivedThisShipment = completedTemplate.Quantity,
+                HeatNumber = completedTemplate.HeatNumber,
+                SerialNumber = string.Empty,
+                StorageLocation = completedTemplate.SourceLocation,
+                Notes = "Inter-yard transfer received complete",
+                HasError = false
+            };
+
+            var xferLines = new List<InspectionLineItem> { xferLine };
+            var xferDraftJson = JsonSerializer.Serialize(xferLines.Select(l => new ReceivingLogModel.InspectionLineDto
+            {
+                PoLineNumber = l.PoLineNumber,
+                BomId = l.BomId,
+                ItemDescription = l.ItemDescription,
+                QuantityOrdered = l.QuantityOrdered,
+                QuantityPreviouslyReceived = l.QuantityPreviouslyReceived,
+                QuantityDue = l.QuantityDue,
+                QuantityReceivedThisShipment = l.QuantityReceivedThisShipment,
+                UnitOfMeasure = l.UnitOfMeasure,
+                IsDescriptionMatched = l.IsDescriptionMatched,
+                HeatNumber = l.HeatNumber,
+                SerialNumber = l.SerialNumber,
+                StorageLocation = l.StorageLocation,
+                Notes = l.Notes,
+                HasError = l.HasError
+            }).ToList());
+
+            var xferEntry = new ReceivingLogEntry
+            {
+                Id = 0,
+                JpKey = xferJpKey,
+                JobNumber = completedTemplate.JobNumber,
+                PoNumber = completedTemplate.BolNumber,
+                VendorName = $"Alstar Yard Transfer ({completedTemplate.OriginYard})",
+                PackingSlipNumber = completedTemplate.BolNumber,
+                BolNumber = completedTemplate.BolNumber,
+                PalletCount = 1,
+                CrateCount = 0,
+                BoxCount = 1,
+                LoadType = completedTemplate.Category,
+                StagingLocation = completedTemplate.SourceLocation,
+                ArrivalDateTime = xferArrival,
+                Status = "Complete",
+                IsAdminVerified = true,
+                AdminVerifiedBy = "Materials Admin",
+                AdminVerifiedAt = xferArrival.AddMinutes(15),
+                ClientName = completedTemplate.ClientName,
+                ProjectManager = xferJobDef?.ProjectManager ?? "Ryan Kallis",
+                ReceiverName = "Marcus Vance",
+                Unloader = "Yard Crew",
+                RecId = "REC-BOL105",
+                MrrNumber = $"MRR-{completedTemplate.JobNumber}-{completedTemplate.BolNumber}",
+                MaterialsMtrCheck = "Complete",
+                QcMtrCheck = "Complete",
+                ReceiveStartTime = xferArrival.AddMinutes(20),
+                ReceiveEndTime = xferArrival.AddMinutes(45),
+                ReceivingCompletedAt = xferArrival.AddMinutes(55),
+                InspectionDraftJson = xferDraftJson,
+                InspectionNotes = $"Completed inter-yard shuttle from {completedTemplate.OriginYard} to {completedTemplate.DestinationYard}.",
+                Notes = $"Completed inter-yard transfer receipt ({completedTemplate.BolNumber}) from {completedTemplate.OriginYard} to {completedTemplate.DestinationYard}.",
+                YardName = completedTemplate.DestinationYard,
+                OriginYard = completedTemplate.OriginYard
+            };
+
+            bundles.Add(new MockReceivingBundle(xferEntry, xferLines));
+        }
+
         return bundles;
     }
 }

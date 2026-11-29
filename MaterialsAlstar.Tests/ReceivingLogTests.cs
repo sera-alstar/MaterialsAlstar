@@ -1378,21 +1378,41 @@ public class ReceivingLogTests
     public void ReceivingMockDataSeeder_CoversAll25ActiveJobs_AndAllFourYardsAcrossAllStatuses()
     {
         // Act
-        var bundles = ReceivingMockDataSeeder.BuildActiveJobsMockReceiving(new DateTime(2026, 11, 29, 12, 0, 0));
+        var now = new DateTime(2026, 11, 29, 12, 0, 0);
+        var bundles = ReceivingMockDataSeeder.BuildActiveJobsMockReceiving(now);
 
-        // Assert: All 25 jobs covered
-        Assert.Equal(ActiveJobsCatalog.Jobs.Count, bundles.Count);
+        // Assert: All 25 jobs covered + completed inter-yard BOL105 receipt
+        Assert.Equal(ActiveJobsCatalog.Jobs.Count + 1, bundles.Count);
         var seededJobs = bundles.Select(b => b.Entry.JobNumber).ToHashSet(StringComparer.OrdinalIgnoreCase);
         foreach (var job in ActiveJobsCatalog.Jobs)
         {
             Assert.Contains(job.JobNumber, seededJobs);
         }
 
+        // Verify completed BOL105 inter-yard receipt bundle
+        var completedTpl = ActiveJobsCatalog.GetInterYardTransferTemplates(now.ToString("yy")).First(t => t.IsCompleted);
+        var bol105Bundle = Assert.Single(bundles, b => b.Entry.BolNumber == completedTpl.BolNumber);
+        Assert.Equal("Suncor", bol105Bundle.Entry.ClientName);
+        Assert.Equal("251071C", bol105Bundle.Entry.JobNumber);
+        Assert.Equal("Fulton", bol105Bundle.Entry.OriginYard);
+        Assert.Equal("Shep North", bol105Bundle.Entry.YardName);
+        Assert.Equal($"Alstar Yard Transfer ({completedTpl.OriginYard})", bol105Bundle.Entry.VendorName);
+        Assert.Equal("Complete", bol105Bundle.Entry.Status);
+        Assert.True(bol105Bundle.Entry.IsAdminVerified);
+        Assert.Equal("Complete", bol105Bundle.Entry.MaterialsMtrCheck);
+        Assert.Equal("Complete", bol105Bundle.Entry.QcMtrCheck);
+        var bol105Line = Assert.Single(bol105Bundle.Lines);
+        Assert.Equal(completedTpl.Quantity, bol105Line.QuantityOrdered);
+        Assert.Equal(completedTpl.Quantity, bol105Line.QuantityPreviouslyReceived);
+        Assert.Equal(0m, bol105Line.QuantityDue);
+        Assert.Equal(completedTpl.Quantity, bol105Line.QuantityReceivedThisShipment);
+        Assert.False(bol105Line.HasError);
+
         // Unset PK/FKs on seeded bundles so EF DbInitializer inserts cleanly
         Assert.All(bundles, b =>
         {
             Assert.Equal(0, b.Entry.Id);
-            Assert.True(b.Lines.Count >= 2);
+            Assert.NotEmpty(b.Lines);
             Assert.All(b.Lines, l =>
             {
                 Assert.Equal(0, l.Id);
