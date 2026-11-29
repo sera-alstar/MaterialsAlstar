@@ -316,13 +316,16 @@ public class ErrorLogService : IErrorLogService
 
     private static string GetMaterialGroupKey(MaterialItem m)
     {
+        var jobBase = UserPersonaService.NormalizeJobBase(m.JobNumber);
+        var jobPrefix = string.IsNullOrEmpty(jobBase) ? string.Empty : $"JOB:{jobBase}|";
+
         if (!string.IsNullOrWhiteSpace(m.BomId) &&
             !string.Equals(m.BomId.Trim(), "N/A", StringComparison.OrdinalIgnoreCase))
         {
-            return "BOM:" + m.BomId.Trim().ToUpperInvariant();
+            return jobPrefix + "BOM:" + m.BomId.Trim().ToUpperInvariant();
         }
 
-        return "DESC:" + (m.Description ?? string.Empty).Trim().ToUpperInvariant();
+        return jobPrefix + "DESC:" + (m.Description ?? string.Empty).Trim().ToUpperInvariant();
     }
 
     private async Task<MaterialItem?> FindLinkedMaterialAsync(InspectionError error, string effectiveYard)

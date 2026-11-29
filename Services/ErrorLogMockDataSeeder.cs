@@ -5,10 +5,28 @@ namespace MaterialsAlstar.Services;
 
 /// <summary>
 /// Deterministic mock data seeder for Error Log discrepancies across all 25 active non-structural jobs,
-/// all 7 clients, all 4 yards, all 6 Ball-in-Court workflow stages, and bi-directional inter-yard transfers.
+/// all 7 clients, all 4 yards, all 6 Ball-in-Court workflow stages, and landed inter-yard transfers.
 /// </summary>
 public static class ErrorLogMockDataSeeder
 {
+    private static readonly JsonSerializerOptions DraftJsonOptions = new()
+    {
+        PropertyNameCaseInsensitive = true
+    };
+
+    private sealed class DraftLineProxy
+    {
+        public string? PoLineNumber { get; set; }
+        public string? BomId { get; set; }
+        public string? ItemDescription { get; set; }
+        public decimal? QuantityOrdered { get; set; }
+        public decimal? QuantityDue { get; set; }
+        public decimal? QuantityReceivedThisShipment { get; set; }
+        public string? HeatNumber { get; set; }
+        public string? Notes { get; set; }
+        public bool HasError { get; set; }
+    }
+
     private static readonly string[] BallInCourtStages =
     {
         "Recognized",
@@ -74,17 +92,31 @@ public static class ErrorLogMockDataSeeder
 
             var jobDef = ActiveJobsCatalog.FindByJob(entry.JobNumber);
             var stage = BallInCourtStages[seq % (BallInCourtStages.Length - 1)]; // Active stages for in-progress receiving
-            var tpl = DiscrepancyTemplates[seq % DiscrepancyTemplates.Length];
+
+            // Deserialize InspectionDraftJson to grab the exact HasError == true line so ReconcileErrorsWithInspectionLinesAsync
+            // matches AffectedLineNumber ("2") and never creates a duplicate error on first GET /ErrorLog
+            var flaggedLine = ExtractFlaggedDraftLine(entry.InspectionDraftJson);
             var matchedQuarantine = FindMatchingQuarantine(entry.JobNumber, entry.YardName, entry.PackingSlipNumber, entry.PoNumber, quarantineList, claimedQuarantines);
 
-            var heatNumber = matchedQuarantine?.HeatNumber
-                ?? (jobDef != null ? $"{jobDef.HeatPrefix}-ERR{seq + 1:D2}" : $"HT-ERR-{seq + 1:D3}");
-            var itemDesc = matchedQuarantine?.Description
-                ?? jobDef?.ItemDescription
-                ?? $"{entry.LoadType} Line Item";
-            var bomId = matchedQuarantine?.BomId ?? jobDef?.BomId ?? $"BOM-{entry.PoNumber}";
+            var tpl = ResolveDiscrepancyTemplate(flaggedLine?.Notes ?? entry.InspectionNotes, seq);
+            string affectedLineNumber = !string.IsNullOrWhiteSpace(flaggedLine?.PoLineNumber)
+                ? flaggedLine.PoLineNumber.Trim()
+                : "2";
+            var bomId = !string.IsNullOrWhiteSpace(flaggedLine?.BomId)
+                ? flaggedLine.BomId.Trim()
+                : (matchedQuarantine?.BomId ?? jobDef?.BomId ?? $"BOM-{entry.PoNumber}");
+            var itemDesc = !string.IsNullOrWhiteSpace(flaggedLine?.ItemDescription)
+                ? flaggedLine.ItemDescription.Trim()
+                : (matchedQuarantine?.Description ?? jobDef?.ItemDescription ?? $"{entry.LoadType} Line Item");
+            var heatNumber = !string.IsNullOrWhiteSpace(flaggedLine?.HeatNumber)
+                ? flaggedLine.HeatNumber.Trim()
+                : (matchedQuarantine?.HeatNumber ?? (jobDef != null ? $"{jobDef.HeatPrefix}-ERR{seq + 1:D2}" : $"HT-ERR-{seq + 1:D3}"));
 
             var isShortage = string.Equals(tpl.ErrorType, "Quantity Shortage", StringComparison.OrdinalIgnoreCase);
+            decimal qtyOrdered = flaggedLine?.QuantityOrdered ?? 10m;
+            decimal qtyDue = flaggedLine?.QuantityDue ?? 10m;
+            decimal qtyReceived = flaggedLine?.QuantityReceivedThisShipment ?? (isShortage ? 8m : (matchedQuarantine?.QuantityReceived ?? 4m));
+
             var err = new InspectionError
             {
                 ReceivingLogEntryId = entry.Id,
@@ -101,17 +133,19 @@ public static class ErrorLogMockDataSeeder
                 IsSubmittedToScm = seq % 3 == 0,
                 ScmSubmittedAt = seq % 3 == 0 ? now.AddHours(-2) : null,
                 ErrorType = tpl.ErrorType,
-                ErrorDescription = !string.IsNullOrWhiteSpace(entry.InspectionNotes)
-                    ? entry.InspectionNotes
-                    : string.Format(tpl.DetailTemplate, itemDesc, heatNumber),
+                ErrorDescription = !string.IsNullOrWhiteSpace(flaggedLine?.Notes)
+                    ? $"Error on Line {affectedLineNumber} ({itemDesc}): {flaggedLine.Notes}"
+                    : (!string.IsNullOrWhiteSpace(entry.InspectionNotes)
+                        ? entry.InspectionNotes
+                        : string.Format(tpl.DetailTemplate, itemDesc, heatNumber)),
                 Severity = tpl.Severity,
-                AffectedLineNumber = "1.00",
+                AffectedLineNumber = affectedLineNumber,
                 BomId = bomId,
                 ItemDescription = itemDesc,
                 HeatNumber = heatNumber,
-                QuantityOrdered = 12m,
-                QuantityDue = 12m,
-                QuantityReceived = isShortage ? 9m : (matchedQuarantine?.QuantityReceived ?? 4m),
+                QuantityOrdered = qtyOrdered,
+                QuantityDue = qtyDue,
+                QuantityReceived = qtyReceived,
                 BallInCourt = stage,
                 Status = stage is "Project Manager" or "Vendor" or "Client" ? "In Review" : "Open",
                 IsResolved = false,
@@ -150,31 +184,41 @@ public static class ErrorLogMockDataSeeder
                 continue;
             }
 
-            var stage = BallInCourtStages[seq % BallInCourtStages.Length];
-            var tpl = DiscrepancyTemplates[seq % DiscrepancyTemplates.Length];
-            bool isResolved = string.Equals(stage, "Resolved", StringComparison.OrdinalIgnoreCase);
-            string? resolutionAction = isResolved ? ResolutionDispositions[seq % ResolutionDispositions.Length] : null;
-            string poNumber = job.SecondaryPoNumber;
-            string jpKey = job.SecondaryJpKey;
-            string packingSlip = $"PS-{job.JobNumber}-{poNumber}";
+            // Prefer matching any unclaimed Quarantine row for this job (across any yard) so all seeded Quarantines are claimed cleanly
+            var matchedQuarantine = FindMatchingQuarantine(job.JobNumber, job.PrimaryYard, string.Empty, job.SecondaryPoNumber, quarantineList, claimedQuarantines, allowCrossYardJobFallback: true);
 
-            var matchedQuarantine = FindMatchingQuarantine(job.JobNumber, job.PrimaryYard, packingSlip, poNumber, quarantineList, claimedQuarantines);
+            var stage = BallInCourtStages[seq % BallInCourtStages.Length];
+            bool isResolved = matchedQuarantine == null && string.Equals(stage, "Resolved", StringComparison.OrdinalIgnoreCase);
+            if (matchedQuarantine != null && string.Equals(stage, "Resolved", StringComparison.OrdinalIgnoreCase))
+            {
+                stage = "Materials / QA Admin";
+            }
+
+            var tpl = DiscrepancyTemplates[seq % DiscrepancyTemplates.Length];
+            if (matchedQuarantine != null && string.Equals(tpl.ErrorType, "Quantity Shortage", StringComparison.OrdinalIgnoreCase))
+            {
+                tpl = DiscrepancyTemplates[2]; // Damaged Goods for quarantined physical stock
+            }
+
+            string? resolutionAction = isResolved ? ResolutionDispositions[seq % ResolutionDispositions.Length] : null;
+            string poNumber = !string.IsNullOrWhiteSpace(matchedQuarantine?.PoNumber) ? matchedQuarantine.PoNumber : job.SecondaryPoNumber;
+            string jpKey = $"{job.JobNumber}{job.SecondaryPoNumber}";
+            string packingSlip = !string.IsNullOrWhiteSpace(matchedQuarantine?.FormNumber) ? matchedQuarantine.FormNumber : $"PS-{job.JobNumber}-{poNumber}";
+            string effectiveYard = !string.IsNullOrWhiteSpace(matchedQuarantine?.YardName) ? matchedQuarantine.YardName : job.PrimaryYard;
+            string? originYard = string.IsNullOrWhiteSpace(matchedQuarantine?.OriginYard) ? null : matchedQuarantine.OriginYard.Trim();
+
             var heatNumber = matchedQuarantine?.HeatNumber ?? $"{job.HeatPrefix}-Q{seq + 1:D2}";
             var isShortage = string.Equals(tpl.ErrorType, "Quantity Shortage", StringComparison.OrdinalIgnoreCase);
 
-            var linkedEntry = entriesList.FirstOrDefault(e =>
-                string.Equals(e.JobNumber, job.JobNumber, StringComparison.OrdinalIgnoreCase) &&
-                string.Equals(e.YardName, job.PrimaryYard, StringComparison.OrdinalIgnoreCase));
-
             var err = new InspectionError
             {
-                ReceivingLogEntryId = linkedEntry?.Id ?? 0,
+                ReceivingLogEntryId = 0, // Secondary PO / standalone error — kept distinct from PrimaryPoNumber ReceivingLogEntry
                 JpKey = jpKey,
                 JobNumber = job.JobNumber,
                 PoNumber = poNumber,
-                VendorName = job.VendorName,
-                PackingSlipNumber = linkedEntry?.PackingSlipNumber ?? packingSlip,
-                InspectorName = GetYardLeadName(job.PrimaryYard),
+                VendorName = !string.IsNullOrWhiteSpace(originYard) ? $"Alstar Yard Transfer ({originYard})" : job.VendorName,
+                PackingSlipNumber = packingSlip,
+                InspectorName = GetYardLeadName(effectiveYard),
                 ArrivalDate = now.AddDays(-(seq % 5 + 1)),
                 DateInspected = now.AddHours(-(seq + 3)),
                 IsQcChecked = isResolved || seq % 2 == 0,
@@ -183,11 +227,13 @@ public static class ErrorLogMockDataSeeder
                 IsSubmittedToScm = isResolved || seq % 3 == 0,
                 ScmSubmittedAt = (isResolved || seq % 3 == 0) ? now.AddHours(-(seq + 1)) : null,
                 ErrorType = tpl.ErrorType,
-                ErrorDescription = string.Format(tpl.DetailTemplate, job.ItemDescription, heatNumber),
+                ErrorDescription = !string.IsNullOrWhiteSpace(matchedQuarantine?.Notes)
+                    ? matchedQuarantine.Notes
+                    : string.Format(tpl.DetailTemplate, job.ItemDescription, heatNumber),
                 Severity = tpl.Severity,
                 AffectedLineNumber = "1.00",
-                BomId = job.BomId,
-                ItemDescription = job.ItemDescription,
+                BomId = matchedQuarantine?.BomId ?? job.BomId,
+                ItemDescription = matchedQuarantine?.Description ?? job.ItemDescription,
                 HeatNumber = heatNumber,
                 QuantityOrdered = job.InitialStockQty,
                 QuantityDue = job.InitialStockQty,
@@ -199,13 +245,13 @@ public static class ErrorLogMockDataSeeder
                 ResolvedBy = isResolved ? job.ProjectManager : null,
                 ResolutionAction = resolutionAction,
                 ResolutionNotes = isResolved ? $"Closed via {resolutionAction} for {job.ClientName} job {job.JobNumber}." : null,
-                YardName = job.PrimaryYard,
-                OriginYard = null,
+                YardName = effectiveYard,
+                OriginYard = originYard,
                 QuarantineMaterialItemId = (!isResolved && matchedQuarantine != null && matchedQuarantine.Id > 0) ? matchedQuarantine.Id : null,
                 IsQuarantinedInInventory = !isResolved && matchedQuarantine != null,
                 RoutingHistoryJson = BuildRoutingHistoryJson(
                     stage,
-                    GetYardLeadName(job.PrimaryYard),
+                    GetYardLeadName(effectiveYard),
                     job.ProjectManager,
                     job.VendorName,
                     job.ClientName,
@@ -225,41 +271,30 @@ public static class ErrorLogMockDataSeeder
             seq++;
         }
 
-        // 3. Seed active bi-directional Inter-Yard Transfer Discrepancies across all 4 yards
-        //    (Fulton -> Leduc, Shep South -> Fulton, Leduc -> Shep North, Shep North -> Shep South)
+        // 3. Seed shuttle transit discrepancy errors ONLY on landed / completed transfers (t.IsCompleted, e.g. AOxx.BOL105)
+        //    so unlanded In Transit shuttles (BOL101..BOL104) never spawn premature errors or phantom quarantine rows before delivery.
         string yy = now.ToString("yy");
-        var interYardTemplates = ActiveJobsCatalog.GetInterYardTransferTemplates(yy)
-            .Where(t => !t.IsCompleted)
+        var landedTransfers = ActiveJobsCatalog.GetInterYardTransferTemplates(yy)
+            .Where(t => t.IsCompleted)
             .ToList();
 
-        var interYardStages = new[] { "Materials / QA Admin", "Project Manager", "Vendor", "Client" };
-        for (int i = 0; i < interYardTemplates.Count; i++)
+        for (int i = 0; i < landedTransfers.Count; i++)
         {
-            var t = interYardTemplates[i];
-            var xferJpKey = $"{t.JobNumber}-XFER-{i + 1:D2}";
+            var t = landedTransfers[i];
+            var xferJpKey = $"{t.JobNumber}-XFER-LANDED-{i + 1:D2}";
             if (!coveredJpKeys.Add(xferJpKey)) continue;
-
-            if (errors.Any(e =>
-                !string.IsNullOrWhiteSpace(e.OriginYard) &&
-                string.Equals(e.OriginYard, t.OriginYard, StringComparison.OrdinalIgnoreCase) &&
-                string.Equals(e.YardName, t.DestinationYard, StringComparison.OrdinalIgnoreCase) &&
-                string.Equals(e.JobNumber, t.JobNumber, StringComparison.OrdinalIgnoreCase)))
-            {
-                continue;
-            }
 
             var matchedEntry = entriesList.FirstOrDefault(e =>
                 string.Equals(e.OriginYard, t.OriginYard, StringComparison.OrdinalIgnoreCase) &&
                 string.Equals(e.YardName, t.DestinationYard, StringComparison.OrdinalIgnoreCase) &&
                 string.Equals(e.JobNumber, t.JobNumber, StringComparison.OrdinalIgnoreCase));
 
-            var matchedQuarantine = FindMatchingQuarantine(t.JobNumber, t.DestinationYard, t.BolNumber, t.BolNumber, quarantineList, claimedQuarantines);
-            var stage = interYardStages[i % interYardStages.Length];
+            var matchedQuarantine = FindMatchingQuarantine(t.JobNumber, t.DestinationYard, t.BolNumber, t.BolNumber, quarantineList, claimedQuarantines, allowCrossYardJobFallback: false);
             var jobDef = ActiveJobsCatalog.FindByJob(t.JobNumber);
 
             var xferErr = new InspectionError
             {
-                ReceivingLogEntryId = matchedEntry?.Id ?? 0,
+                ReceivingLogEntryId = 0, // Keep distinct from clean BOL105 ReceivingLines so Reconcile does not remove this post-receipt audit item
                 JpKey = xferJpKey,
                 JobNumber = t.JobNumber,
                 PoNumber = t.BolNumber,
@@ -268,14 +303,12 @@ public static class ErrorLogMockDataSeeder
                 InspectorName = GetYardLeadName(t.DestinationYard),
                 ArrivalDate = now.AddHours(-(i + 3)),
                 DateInspected = now.AddHours(-(i + 2)),
-                IsQcChecked = i % 2 == 0,
-                QcCheckedAt = i % 2 == 0 ? now.AddHours(-(i + 1)) : null,
+                IsQcChecked = true,
+                QcCheckedAt = now.AddHours(-(i + 1)),
                 IsSubmittedToScm = false,
-                ErrorType = i % 2 == 0 ? "Damaged Goods" : "Missing MTR / Paperwork",
-                ErrorDescription = i % 2 == 0
-                    ? $"Inter-yard shuttle {t.BolNumber} from {t.OriginYard} arrived at {t.DestinationYard} with transit damage on {t.Description} ({t.HeatNumber})."
-                    : $"Inter-yard shuttle {t.BolNumber} from {t.OriginYard} arrived at {t.DestinationYard} missing MTR packet for {t.Description} ({t.HeatNumber}).",
-                Severity = "High",
+                ErrorType = "Missing MTR / Paperwork",
+                ErrorDescription = $"Post-receipt MTR packet audit on landed inter-yard shuttle {t.BolNumber} ({t.OriginYard} -> {t.DestinationYard}) for {t.Description} ({t.HeatNumber}).",
+                Severity = "Medium",
                 AffectedLineNumber = "1.00",
                 BomId = t.BomId,
                 ItemDescription = t.Description,
@@ -283,8 +316,8 @@ public static class ErrorLogMockDataSeeder
                 QuantityOrdered = t.Quantity,
                 QuantityDue = t.Quantity,
                 QuantityReceived = 1m,
-                BallInCourt = stage,
-                Status = stage == "Materials / QA Admin" ? "Open" : "In Review",
+                BallInCourt = "Project Manager",
+                Status = "In Review",
                 IsResolved = false,
                 YardName = t.DestinationYard,
                 OriginYard = t.OriginYard,
@@ -292,7 +325,7 @@ public static class ErrorLogMockDataSeeder
                 QuarantineMaterialItemId = matchedQuarantine != null && matchedQuarantine.Id > 0 ? matchedQuarantine.Id : null,
                 IsQuarantinedInInventory = matchedQuarantine != null,
                 RoutingHistoryJson = BuildRoutingHistoryJson(
-                    stage,
+                    "Project Manager",
                     GetYardLeadName(t.DestinationYard),
                     jobDef?.ProjectManager ?? "Ryan Kallis",
                     $"{t.OriginYard} Dispatch",
@@ -310,7 +343,100 @@ public static class ErrorLogMockDataSeeder
             errors.Add(xferErr);
         }
 
+        // 4. Claim any remaining unclaimed Quarantine MaterialItem (e.g. when a job had an entry in Section 1 at its PrimaryYard
+        //    and an additional Quarantine item at another yard such as 251048C Shep South -> Leduc)
+        int extraQ = 1;
+        foreach (var q in quarantineList)
+        {
+            if (claimedQuarantines.Contains(q)) continue;
+            var jobDef = ActiveJobsCatalog.FindByJob(q.JobNumber);
+            var effectiveYard = string.IsNullOrWhiteSpace(q.YardName) ? "Shep North" : q.YardName.Trim();
+            var originYard = string.IsNullOrWhiteSpace(q.OriginYard) ? null : q.OriginYard.Trim();
+            var jpKey = $"{q.JobNumber}-QUAR-{extraQ:D2}";
+            while (!coveredJpKeys.Add(jpKey))
+            {
+                extraQ++;
+                jpKey = $"{q.JobNumber}-QUAR-{extraQ:D2}";
+            }
+
+            errors.Add(new InspectionError
+            {
+                ReceivingLogEntryId = 0,
+                JpKey = jpKey,
+                JobNumber = q.JobNumber,
+                PoNumber = q.PoNumber,
+                VendorName = !string.IsNullOrWhiteSpace(originYard) ? $"Alstar Yard Transfer ({originYard})" : q.VendorName,
+                PackingSlipNumber = q.FormNumber,
+                InspectorName = GetYardLeadName(effectiveYard),
+                ArrivalDate = q.ReceivedDate ?? now.AddDays(-1),
+                DateInspected = now.AddHours(-4),
+                IsQcChecked = false,
+                ErrorType = "Damaged Goods",
+                ErrorDescription = !string.IsNullOrWhiteSpace(q.Notes) ? q.Notes : $"Material quarantined at {effectiveYard} for {q.JobNumber}.",
+                Severity = "High",
+                AffectedLineNumber = "1.00",
+                BomId = q.BomId,
+                ItemDescription = q.Description,
+                HeatNumber = q.HeatNumber,
+                QuantityOrdered = q.QuantityShipped > 0 ? q.QuantityShipped : q.QuantityReceived,
+                QuantityDue = q.QuantityShipped > 0 ? q.QuantityShipped : q.QuantityReceived,
+                QuantityReceived = q.QuantityReceived,
+                BallInCourt = "Materials / QA Admin",
+                Status = "Open",
+                IsResolved = false,
+                YardName = effectiveYard,
+                OriginYard = originYard,
+                QuarantineMaterialItemId = q.Id > 0 ? q.Id : null,
+                IsQuarantinedInInventory = true,
+                RoutingHistoryJson = BuildRoutingHistoryJson(
+                    "Materials / QA Admin",
+                    GetYardLeadName(effectiveYard),
+                    jobDef?.ProjectManager ?? "Ryan Kallis",
+                    q.VendorName,
+                    jobDef?.ClientName ?? "CNRL",
+                    null,
+                    now.AddHours(-5)),
+                CreatedAt = now.AddHours(-4)
+            });
+
+            claimedQuarantines.Add(q);
+            extraQ++;
+        }
+
         return errors;
+    }
+
+    private static DraftLineProxy? ExtractFlaggedDraftLine(string? draftJson)
+    {
+        if (string.IsNullOrWhiteSpace(draftJson)) return null;
+        try
+        {
+            var lines = JsonSerializer.Deserialize<List<DraftLineProxy>>(draftJson, DraftJsonOptions);
+            return lines?.FirstOrDefault(l => l.HasError);
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private static (string ErrorType, string Severity, string DetailTemplate) ResolveDiscrepancyTemplate(string? notes, int seq)
+    {
+        if (!string.IsNullOrWhiteSpace(notes))
+        {
+            if (notes.Contains("short", StringComparison.OrdinalIgnoreCase))
+                return DiscrepancyTemplates[7]; // Quantity Shortage
+            if (notes.Contains("damage", StringComparison.OrdinalIgnoreCase))
+                return DiscrepancyTemplates[2]; // Damaged Goods
+            if (notes.Contains("mtr", StringComparison.OrdinalIgnoreCase) || notes.Contains("paperwork", StringComparison.OrdinalIgnoreCase))
+                return DiscrepancyTemplates[3]; // Missing MTR
+            if (notes.Contains("chem", StringComparison.OrdinalIgnoreCase))
+                return DiscrepancyTemplates[0]; // Failed Chem
+            if (notes.Contains("aml", StringComparison.OrdinalIgnoreCase))
+                return DiscrepancyTemplates[1]; // Not on AML
+        }
+
+        return DiscrepancyTemplates[seq % DiscrepancyTemplates.Length];
     }
 
     private static bool IsBaseline251078(string? jobNumber)
@@ -341,11 +467,12 @@ public static class ErrorLogMockDataSeeder
         string packingSlip,
         string poNumber,
         List<MaterialItem> quarantineList,
-        HashSet<MaterialItem> claimed)
+        HashSet<MaterialItem> claimed,
+        bool allowCrossYardJobFallback = false)
     {
         var effectiveYard = string.IsNullOrWhiteSpace(yardName) ? "Shep North" : yardName.Trim();
 
-        // Prefer exact Packing Slip + PO + Yard match
+        // 1. Exact Packing Slip + PO + Yard match
         var match = quarantineList.FirstOrDefault(m =>
             !claimed.Contains(m) &&
             string.Equals(m.YardName, effectiveYard, StringComparison.OrdinalIgnoreCase) &&
@@ -354,10 +481,17 @@ public static class ErrorLogMockDataSeeder
 
         if (match != null) return match;
 
-        // Fallback: same JobNumber + YardName
-        return quarantineList.FirstOrDefault(m =>
+        // 2. Fallback: same JobNumber + YardName
+        match = quarantineList.FirstOrDefault(m =>
             !claimed.Contains(m) &&
             string.Equals(m.YardName, effectiveYard, StringComparison.OrdinalIgnoreCase) &&
+            string.Equals(m.JobNumber?.TrimEnd('C', 'c'), jobNumber.TrimEnd('C', 'c'), StringComparison.OrdinalIgnoreCase));
+
+        if (match != null || !allowCrossYardJobFallback) return match;
+
+        // 3. Optional cross-yard fallback for secondary-yard Quarantine showcases (e.g. 261072C at Fulton)
+        return quarantineList.FirstOrDefault(m =>
+            !claimed.Contains(m) &&
             string.Equals(m.JobNumber?.TrimEnd('C', 'c'), jobNumber.TrimEnd('C', 'c'), StringComparison.OrdinalIgnoreCase));
     }
 
