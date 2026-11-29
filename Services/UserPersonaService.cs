@@ -40,13 +40,9 @@ public class UserPersonaService : IUserPersonaService
     public const string JobCookieName = "MaterialsAlstar_Job";
 
     public static readonly IReadOnlyDictionary<string, IReadOnlyList<string>> ClientJobs =
-        new Dictionary<string, IReadOnlyList<string>>(StringComparer.OrdinalIgnoreCase)
-        {
-            ["CNRL"] = new[] { "251078C", "251082C" },
-            ["Cenovus"] = new[] { "261073C" }
-        };
+        ActiveJobsCatalog.BuildClientJobsMap(includeLegacyTestJobs: true);
 
-    public static readonly IReadOnlyList<string> AllClients = new[] { "CNRL", "Cenovus" };
+    public static readonly IReadOnlyList<string> AllClients = ActiveJobsCatalog.AllClients;
 
     public static readonly IReadOnlyList<string> AllYards = new[]
     {
