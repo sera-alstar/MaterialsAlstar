@@ -1003,4 +1003,140 @@ public class ShippingLogTests
         await page.OnGetAsync();
         Assert.Equal(new[] { "Marcus", "Kris", "Aaron" }, page.BillsOfLading.Select(b => b.Kitter).ToArray());
     }
+
+    [Theory]
+    [InlineData("261037C", "CONOCO")]
+    [InlineData("261030C", "Enbridge")]
+    [InlineData("261073C", "Cenovus")]
+    public async Task SignAndDispatch_InterYardTransfer_InfersTrueClientNameOnExpectedOrder(string jobNumber, string expectedClient)
+    {
+        var dbName = $"ShippingTest_ClientInference_{jobNumber}_{Guid.NewGuid()}";
+        await using var db = CreateInMemoryDb(dbName);
+        var service = new ShippingService(db);
+
+        db.Materials.Add(new MaterialItem
+        {
+            JobNumber = jobNumber,
+            YardName = "Shep North",
+            BinLocation = "1A11",
+            BomId = "FLG-CLNT",
+            Description = "2\" 150# Flange",
+            QuantityReceived = 20,
+            TransactionType = "Rec"
+        });
+
+        var bol = new BillOfLading
+        {
+            BolNumber = "AO26.BOL801",
+            JobNumber = jobNumber,
+            OriginYard = "Shep North",
+            DestinationYard = "Shep South",
+            Priorities = "101",
+            Type = "Shiploose",
+            Kitter = "Marcus Vance",
+            PalletCount = 1,
+            Status = "Ready for Driver",
+            LineItems = new List<BolLineItem>
+            {
+                new BolLineItem { BomId = "FLG-CLNT", Description = "2\" 150# Flange", Quantity = 4, SourceLocation = "1A11", KittedLocation = "Pallet 1" }
+            }
+        };
+        db.BillsOfLading.Add(bol);
+        await db.SaveChangesAsync();
+
+        await service.StageBolInventoryAsync(bol, "Walkway");
+        bool dispatched = await service.SignAndDispatchAsync(
+            bol.Id, "Driver Test", "Alstar Fleet", "Unit 12", "Marcus Vance",
+            "data:image/png;base64,iVBORw0KGgo=");
+
+        Assert.True(dispatched);
+        var expectedOrder = await db.ExpectedOrders.SingleAsync(o => o.SourceBolId == bol.Id);
+        Assert.Equal(expectedClient, expectedOrder.ClientName);
+        Assert.Equal("Shep North", expectedOrder.OriginYard);
+        Assert.Equal("Shep South", expectedOrder.DestinationYard);
+    }
+
+    [Fact]
+    public async Task MockDataSeeder_BuildsAllTransferTemplatesAndMultiClientBols_AcrossAllFourYards()
+    {
+        var now = new DateTime(2026, 11, 29, 10, 0, 0);
+        var seededBols = ShippingMockDataSeeder.BuildActiveJobsMockBols(now);
+
+        Assert.Equal(21, seededBols.Count); // 5 inter-yard templates (BOL101..105) + 16 active jobs (BOL110..125)
+        Assert.All(seededBols, b =>
+        {
+            Assert.Equal(0, b.Id);
+            Assert.NotEmpty(b.LineItems);
+            Assert.All(b.LineItems, li =>
+            {
+                Assert.Equal(0, li.Id);
+                Assert.Equal(0, li.BillOfLadingId);
+                Assert.Equal(b.BolNumber, li.BolNumber);
+            });
+        });
+
+        // Verify all 5 inter-yard templates AO26.BOL101..BOL105
+        for (int seq = 101; seq <= 105; seq++)
+        {
+            var tplBol = Assert.Single(seededBols, b => b.BolNumber == $"AO26.BOL{seq}");
+            Assert.Equal("Signed & Dispatched", tplBol.Status);
+            Assert.True(tplBol.IsInterYardTransfer);
+            Assert.True(tplBol.InventoryStaged);
+            Assert.True(tplBol.InventoryDeducted);
+        }
+
+        // Verify BOL110..125 invariants: Draft unstaged, Ready staged, qty <= 25% InitialStockQty
+        var batchBols = seededBols.Where(b => string.CompareOrdinal(b.BolNumber, "AO26.BOL110") >= 0).ToList();
+        Assert.Equal(16, batchBols.Count);
+        Assert.Contains(batchBols, b => b.Status == "Draft" && !b.InventoryStaged && !b.InventoryDeducted);
+        Assert.Contains(batchBols, b => b.Status == "Ready for Driver" && b.InventoryStaged && !b.InventoryDeducted);
+
+        foreach (var b in batchBols)
+        {
+            var jobDef = ActiveJobsCatalog.FindByJob(b.JobNumber);
+            Assert.NotNull(jobDef);
+            decimal totalQty = b.LineItems.Sum(l => l.Quantity);
+            Assert.True(totalQty <= jobDef!.InitialStockQty * 0.25m,
+                $"BOL {b.BolNumber} qty {totalQty} exceeds 25% of {jobDef.InitialStockQty} for {jobDef.JobNumber}");
+        }
+
+        // Verify all 7 clients and all 4 yards are covered across seeded BOLs
+        var clientsCovered = seededBols
+            .Select(b => UserPersonaService.InferClientForJob(b.JobNumber))
+            .Where(c => !string.IsNullOrWhiteSpace(c))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        foreach (var client in ActiveJobsCatalog.AllClients)
+        {
+            Assert.Contains(client, clientsCovered, StringComparer.OrdinalIgnoreCase);
+        }
+
+        var originYardsCovered = seededBols.Select(b => b.OriginYard).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        foreach (var yard in UserPersonaService.AllYards)
+        {
+            Assert.Contains(yard, originYardsCovered, StringComparer.OrdinalIgnoreCase);
+        }
+
+        // Verify 4-yard persona isolation in ShippingModel when seeded into DB
+        var dbName = $"ShippingTest_SeederIsolation_{Guid.NewGuid()}";
+        await using var db = CreateInMemoryDb(dbName);
+        db.BillsOfLading.AddRange(seededBols);
+        await db.SaveChangesAsync();
+
+        foreach (var personaId in new[] { "shep-north", "shep-south", "fulton", "leduc" })
+        {
+            var personaSvc = new UserPersonaService(personaId);
+            var page = new ShippingModel(db, personaSvc);
+            AttachHttpContext(page);
+            await page.OnGetAsync();
+
+            Assert.NotEmpty(page.BillsOfLading);
+            Assert.All(page.BillsOfLading, b =>
+            {
+                bool allowed = personaSvc.CanAccessYard(b.OriginYard) ||
+                               (b.IsInterYardTransfer && personaSvc.CanAccessYard(b.DestinationYard));
+                Assert.True(allowed, $"Persona {personaId} should not see BOL {b.BolNumber} ({b.OriginYard} -> {b.DestinationYard})");
+            });
+        }
+    }
 }

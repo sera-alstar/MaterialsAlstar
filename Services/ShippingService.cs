@@ -630,7 +630,7 @@ public class ShippingService
                     ExpectedDate = DateTime.Today,
                     YardStatus = "In Transit",
                     ReceivingStatus = "Not Received",
-                    ClientName = "CNRL",
+                    ClientName = UserPersonaService.InferClientForJob(bol.JobNumber) ?? "CNRL",
                     Notes = $"Inter-yard shipment signed by driver {bol.DriverName} on {bol.BolNumber} from {effectiveOriginYard}."
                 };
                 _context.ExpectedOrders.Add(incomingOrder);
