@@ -384,7 +384,7 @@ public class ShippingModel : PageModel
         // Validate stock availability BEFORE creating BOL when status is Ready for Driver
         if (string.Equals(bolStatus, "Ready for Driver", StringComparison.OrdinalIgnoreCase) && parsedLineItems.Count > 0)
         {
-            var (isValid, stockErr) = await _shippingService.ValidateStockForLineItemsAsync(effectiveOriginYard, parsedLineItems);
+            var (isValid, stockErr) = await _shippingService.ValidateStockForLineItemsAsync(effectiveOriginYard, parsedLineItems, bolJobNumber: jobNumber.Trim());
             if (!isValid)
             {
                 SafeSetTempData("WarningMessage", stockErr ?? "Insufficient available stock to stage BOL.");
@@ -792,7 +792,10 @@ public class ShippingModel : PageModel
         }
 
         string? effectiveYard = persona.IsDevAdmin ? yard : persona.AssignedYard;
-        var items = await _shippingService.GetAvailableShiplooseStockAsync(search, effectiveYard);
+        var items = await _shippingService.GetAvailableShiplooseStockAsync(
+            search,
+            effectiveYard,
+            jobNum => _personaService.MatchesClientJobScope(null, jobNum));
         return new JsonResult(items);
     }
 

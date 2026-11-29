@@ -162,23 +162,33 @@ public class ShippingService
         return (distinctPallets.Count, distinctCrates.Count);
     }
 
-    public static string GetMaterialGroupKey(string? bomId, string? description)
+    public static string GetMaterialGroupKey(string? bomId, string? description, string? jobNumber = null)
     {
         var bom = (bomId ?? string.Empty).Trim();
-        if (!string.IsNullOrEmpty(bom) && !bom.Equals("N/A", StringComparison.OrdinalIgnoreCase))
+        string baseKey = (!string.IsNullOrEmpty(bom) && !bom.Equals("N/A", StringComparison.OrdinalIgnoreCase))
+            ? "BOM:" + bom.ToUpperInvariant()
+            : "DESC:" + (description ?? string.Empty).Trim().ToUpperInvariant();
+
+        if (!string.IsNullOrWhiteSpace(jobNumber))
         {
-            return "BOM:" + bom.ToUpperInvariant();
+            string jobBase = UserPersonaService.NormalizeJobBase(jobNumber);
+            if (!string.IsNullOrEmpty(jobBase))
+            {
+                return $"{jobBase}|{baseKey}";
+            }
         }
-        return "DESC:" + (description ?? string.Empty).Trim().ToUpperInvariant();
+
+        return baseKey;
     }
 
     /// <summary>
-    /// Calculates available on-hand shop inventory for Shiploose selection scoped to a yard:
+    /// Calculates available on-hand shop inventory for Shiploose selection scoped to a yard and optional job scope:
     /// Net On Hand = SUM(Rec) + SUM(Transfer In) - SUM(Kitted // Issued) - SUM(Transfer Out) - SUM(Surplus) - SUM(Shipped) - SUM(Staged) - SUM(Outbound)
     /// </summary>
     public async Task<List<AvailableStockItem>> GetAvailableShiplooseStockAsync(
         string? searchTerm = null,
-        string? originYard = null)
+        string? originYard = null,
+        Func<string?, bool>? matchesJobScope = null)
     {
         var allMaterials = await _context.Materials.AsNoTracking().ToListAsync();
 
@@ -196,11 +206,16 @@ public class ShippingService
                     StringComparison.OrdinalIgnoreCase));
         }
 
-        // Group by (YardName, BomId/Description) so identical bins/BOMs across yards never collide
+        if (matchesJobScope != null)
+        {
+            filteredMaterials = filteredMaterials.Where(m => matchesJobScope(m.JobNumber));
+        }
+
+        // Group by (YardName, JobBase, BomId/Description) so bins/BOMs across yards or client jobs never collide
         var groups = filteredMaterials.GroupBy(m =>
         {
             var yard = string.IsNullOrWhiteSpace(m.YardName) ? "Shep North" : m.YardName.Trim();
-            var keyPart = GetMaterialGroupKey(m.BomId, m.Description);
+            var keyPart = GetMaterialGroupKey(m.BomId, m.Description, m.JobNumber);
             return $"{yard.ToUpperInvariant()}|{keyPart}";
         });
 
@@ -244,6 +259,7 @@ public class ShippingService
             {
                 SourceMaterialItemId = first.Id,
                 YardName = yardName,
+                JobNumber = first.JobNumber ?? string.Empty,
                 BomId = first.BomId ?? string.Empty,
                 Description = first.Description ?? string.Empty,
                 Category = first.Category ?? string.Empty,
@@ -260,6 +276,7 @@ public class ShippingService
             results = results.Where(r =>
                 r.BomId.Contains(term, StringComparison.OrdinalIgnoreCase) ||
                 r.Description.Contains(term, StringComparison.OrdinalIgnoreCase) ||
+                r.JobNumber.Contains(term, StringComparison.OrdinalIgnoreCase) ||
                 r.HeatNumber.Contains(term, StringComparison.OrdinalIgnoreCase) ||
                 r.BinLocation.Contains(term, StringComparison.OrdinalIgnoreCase) ||
                 r.YardName.Contains(term, StringComparison.OrdinalIgnoreCase)).ToList();
@@ -267,18 +284,20 @@ public class ShippingService
 
         return results
             .OrderBy(r => r.YardName)
+            .ThenBy(r => r.JobNumber)
             .ThenByDescending(r => r.AvailableOnHand)
             .ToList();
     }
 
     /// <summary>
-    /// Validates requested line item quantities against AvailableOnHand at the specified OriginYard.
+    /// Validates requested line item quantities against AvailableOnHand at the specified OriginYard and JobNumber.
     /// Excludes any existing Staged rows belonging to excludeStagedBolId (for updates/re-staging).
     /// </summary>
     public async Task<(bool IsValid, string? ErrorMessage)> ValidateStockForLineItemsAsync(
         string? originYard,
         IEnumerable<BolLineItem> lineItems,
-        int? excludeStagedBolId = null)
+        int? excludeStagedBolId = null,
+        string? bolJobNumber = null)
     {
         var itemsList = lineItems.Where(l => l.Quantity > 0).ToList();
         if (itemsList.Count == 0)
@@ -301,7 +320,7 @@ public class ShippingService
             .Where(m => !(excludeStagedBolId.HasValue &&
                           m.LinkedBolId == excludeStagedBolId.Value &&
                           string.Equals(m.TransactionType, "Staged", StringComparison.OrdinalIgnoreCase)))
-            .GroupBy(m => GetMaterialGroupKey(m.BomId, m.Description))
+            .GroupBy(m => GetMaterialGroupKey(m.BomId, m.Description, m.JobNumber))
             .ToDictionary(
                 g => g.Key,
                 g =>
@@ -314,7 +333,7 @@ public class ShippingService
                 });
 
         var requestedByGroup = itemsList
-            .GroupBy(li => GetMaterialGroupKey(li.BomId, li.Description));
+            .GroupBy(li => GetMaterialGroupKey(li.BomId, li.Description, bolJobNumber));
 
         foreach (var reqGroup in requestedByGroup)
         {
@@ -325,7 +344,8 @@ public class ShippingService
             {
                 var sample = reqGroup.First();
                 string label = !string.IsNullOrWhiteSpace(sample.BomId) ? sample.BomId : sample.Description;
-                return (false, $"Insufficient stock in {effectiveYard} for '{label}': requested {requestedQty}, available {Math.Max(0m, available)}.");
+                string jobSuffix = !string.IsNullOrWhiteSpace(bolJobNumber) ? $" (Job {bolJobNumber})" : string.Empty;
+                return (false, $"Insufficient stock in {effectiveYard}{jobSuffix} for '{label}': requested {requestedQty}, available {Math.Max(0m, available)}.");
             }
         }
 
@@ -501,7 +521,7 @@ public class ShippingService
         }
 
         string effectiveOriginYard = ResolveOriginYard(bol.OriginYard);
-        var (isValid, errorMsg) = await ValidateStockForLineItemsAsync(effectiveOriginYard, lineItems, bol.Id);
+        var (isValid, errorMsg) = await ValidateStockForLineItemsAsync(effectiveOriginYard, lineItems, bol.Id, bol.JobNumber);
         if (!isValid)
         {
             return (false, errorMsg);
@@ -764,7 +784,7 @@ public class ShippingService
 
         if (isReadyForDriver && lineItems.Count > 0)
         {
-            var (isValid, errorMsg) = await ValidateStockForLineItemsAsync(bol.OriginYard, lineItems, bol.Id);
+            var (isValid, errorMsg) = await ValidateStockForLineItemsAsync(bol.OriginYard, lineItems, bol.Id, bol.JobNumber);
             if (!isValid)
             {
                 return (false, errorMsg);
@@ -967,6 +987,7 @@ public class AvailableStockItem
 {
     public int? SourceMaterialItemId { get; set; }
     public string YardName { get; set; } = "Shep North";
+    public string JobNumber { get; set; } = string.Empty;
     public string BomId { get; set; } = string.Empty;
     public string Description { get; set; } = string.Empty;
     public string Category { get; set; } = string.Empty;

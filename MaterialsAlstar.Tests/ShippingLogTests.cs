@@ -1062,7 +1062,7 @@ public class ShippingLogTests
         var now = new DateTime(2026, 11, 29, 10, 0, 0);
         var seededBols = ShippingMockDataSeeder.BuildActiveJobsMockBols(now);
 
-        Assert.Equal(21, seededBols.Count); // 5 inter-yard templates (BOL101..105) + 16 active jobs (BOL110..125)
+        Assert.Equal(25, seededBols.Count); // 5 inter-yard templates (BOL101..105) + all 20 remaining active jobs (BOL110..129)
         Assert.All(seededBols, b =>
         {
             Assert.Equal(0, b.Id);
@@ -1085,11 +1085,18 @@ public class ShippingLogTests
             Assert.True(tplBol.InventoryDeducted);
         }
 
-        // Verify BOL110..125 invariants: Draft unstaged, Ready staged, qty <= 25% InitialStockQty
+        // Verify BOL110..129 invariants: Draft unstaged, Ready staged, qty <= 25% InitialStockQty
         var batchBols = seededBols.Where(b => string.CompareOrdinal(b.BolNumber, "AO26.BOL110") >= 0).ToList();
-        Assert.Equal(16, batchBols.Count);
+        Assert.Equal(20, batchBols.Count);
         Assert.Contains(batchBols, b => b.Status == "Draft" && !b.InventoryStaged && !b.InventoryDeducted);
         Assert.Contains(batchBols, b => b.Status == "Ready for Driver" && b.InventoryStaged && !b.InventoryDeducted);
+
+        // Verify all 25/25 active jobs from ActiveJobsCatalog are covered
+        var coveredJobs = seededBols.Select(b => b.JobNumber).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach (var activeJob in ActiveJobsCatalog.Jobs)
+        {
+            Assert.Contains(activeJob.JobNumber, coveredJobs);
+        }
 
         foreach (var b in batchBols)
         {
@@ -1138,5 +1145,61 @@ public class ShippingLogTests
                 Assert.True(allowed, $"Persona {personaId} should not see BOL {b.BolNumber} ({b.OriginYard} -> {b.DestinationYard})");
             });
         }
+    }
+
+    [Fact]
+    public async Task JobScopedStockValidation_And_StockPicker_PreventCrossJobBorrowing()
+    {
+        var dbName = $"ShippingTest_JobScopedStock_{Guid.NewGuid()}";
+        await using var db = CreateInMemoryDb(dbName);
+        var service = new ShippingService(db);
+
+        // Same BOM ID in Shep North across two different clients/jobs: CONOCO (10 EA) vs CNRL (4 EA)
+        db.Materials.AddRange(
+            new MaterialItem
+            {
+                JobNumber = "261037C",
+                YardName = "Shep North",
+                BinLocation = "1A11",
+                BomId = "FLG-SHARED",
+                Description = "2\" Shared Flange",
+                QuantityReceived = 10,
+                TransactionType = "Rec"
+            },
+            new MaterialItem
+            {
+                JobNumber = "251078C",
+                YardName = "Shep North",
+                BinLocation = "1A11",
+                BomId = "FLG-SHARED",
+                Description = "2\" Shared Flange",
+                QuantityReceived = 4,
+                TransactionType = "Rec"
+            });
+        await db.SaveChangesAsync();
+
+        // 1. ValidateStockForLineItemsAsync for CNRL 251078C requesting 6 EA MUST FAIL (only 4 EA belong to 251078C)
+        var (cnrlOk, cnrlErr) = await service.ValidateStockForLineItemsAsync(
+            "Shep North",
+            new[] { new BolLineItem { BomId = "FLG-SHARED", Description = "2\" Shared Flange", Quantity = 6 } },
+            bolJobNumber: "251078C");
+        Assert.False(cnrlOk);
+        Assert.Contains("251078C", cnrlErr);
+
+        // 2. ValidateStockForLineItemsAsync for CONOCO 261037C requesting 6 EA MUST SUCCEED (10 EA belong to 261037C)
+        var (conocoOk, _) = await service.ValidateStockForLineItemsAsync(
+            "Shep North",
+            new[] { new BolLineItem { BomId = "FLG-SHARED", Description = "2\" Shared Flange", Quantity = 6 } },
+            bolJobNumber: "261037C");
+        Assert.True(conocoOk);
+
+        // 3. OnGetAvailableStockAsync scoped to CONOCO returns ONLY 261037C (10 EA), never CNRL 251078C
+        var conocoPage = new ShippingModel(db, new UserPersonaService("shep-north", activeClient: "CONOCO", activeJob: null));
+        AttachHttpContext(conocoPage);
+        var jsonRes = await conocoPage.OnGetAvailableStockAsync("FLG-SHARED", null) as JsonResult;
+        var stockItems = Assert.IsType<List<AvailableStockItem>>(jsonRes!.Value);
+        Assert.Single(stockItems);
+        Assert.Equal("261037C", stockItems[0].JobNumber);
+        Assert.Equal(10m, stockItems[0].AvailableOnHand);
     }
 }
