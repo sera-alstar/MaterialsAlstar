@@ -428,13 +428,14 @@ public static class InventoryMockDataSeeder
             });
         }
 
-        // 6. Seed Quarantine showcase rows across all 4 yards for damaged/rejected receiving jobs
-        var quarantineShowcases = new (string JobNumber, string Yard, string? OriginYard, string PoSuffix, string PackingSlip, decimal Qty, string Reason)[]
+        // 6. Seed Quarantine showcase rows across all 4 yards on discrepancy-active primary-yard jobs
+        //    so ErrorLogMockDataSeeder links every Quarantine row 1:1 with open OS&D discrepancies
+        var quarantineShowcases = new (string JobNumber, decimal Qty, string Reason)[]
         {
-            ("261030C", "Shep South", null, "Q101", "PS-ENB-Q101", 2m, "Damaged flange face discovered during Shep South receiving inspection."),
-            ("251147C", "Shep North", null, "Q102", "PS-CEN-Q102", 3m, "Missing MTR paperwork for heat verification at Shep North."),
-            ("251048C", "Leduc", "Shep South", "Q103", "PS-ALG-Q103", 2m, "Inter-yard transit thread damage reported on arrival at Leduc."),
-            ("261072C", "Fulton", null, "Q104", "PS-CEN-Q104", 1m, "Hydrotest seal nick flagged to Quarantine at Fulton.")
+            ("251079C", 2m, "Short count and damaged gasket face flagged during Shep North inspection."),
+            ("251054C", 3m, "Missing MTR paperwork for heat verification during Shep South receiving."),
+            ("241143C", 2m, "Damaged bevel end noticed during Fulton receiving inspection."),
+            ("261041C", 1m, "Hydrotest seal nick awaiting admin disposition at Leduc.")
         };
 
         foreach (var q in quarantineShowcases)
@@ -442,14 +443,18 @@ public static class InventoryMockDataSeeder
             var job = ActiveJobsCatalog.FindByJob(q.JobNumber);
             if (job == null) continue;
 
-            var quarRecKey = (q.Yard, job.JobNumber, job.BomId);
+            string primaryYard = job.PrimaryYard;
+            string packingSlip = $"PS-{job.JobNumber}-{job.PrimaryPoNumber}";
+            string poNumber = $"{job.JobNumber}{job.PrimaryPoNumber}";
+
+            var quarRecKey = (primaryYard, job.JobNumber, job.BomId);
             if (seededRecKeys.Add(quarRecKey))
             {
                 decimal recQty = Math.Max(12m, q.Qty + 10m);
                 items.Add(new MaterialItem
                 {
                     JobNumber = job.JobNumber,
-                    PoNumber = $"{job.JobNumber}{job.SecondaryPoNumber}",
+                    PoNumber = poNumber,
                     ReceiverId = $"REC-{job.JobNumber}-Q",
                     VendorName = job.VendorName,
                     Description = job.ItemDescription,
@@ -459,23 +464,23 @@ public static class InventoryMockDataSeeder
                     Unit = job.Unit,
                     HeatNumber = $"{job.HeatPrefix}-01",
                     BinLocation = job.BinLocation,
-                    YardName = q.Yard,
+                    YardName = primaryYard,
                     ReceivedBy = "Yard Receiver",
                     ReceivedDate = now.AddDays(-2),
                     Status = "Received",
                     TransactionType = "Rec",
-                    FormNumber = q.PackingSlip,
+                    FormNumber = packingSlip,
                     Category = job.Category,
                     Subcategory = job.Subcategory,
                     Dimensions = job.Dimensions,
-                    Notes = $"Accepted stock from {q.PackingSlip} alongside quarantined unit in {q.Yard}."
+                    Notes = $"Accepted stock from {packingSlip} alongside quarantined unit in {primaryYard}."
                 });
             }
 
             items.Add(new MaterialItem
             {
                 JobNumber = job.JobNumber,
-                PoNumber = $"{job.JobNumber}{q.PoSuffix}",
+                PoNumber = poNumber,
                 ReceiverId = $"QUAR-{job.JobNumber}",
                 VendorName = job.VendorName,
                 Description = job.ItemDescription,
@@ -485,13 +490,13 @@ public static class InventoryMockDataSeeder
                 Unit = job.Unit,
                 HeatNumber = $"{job.HeatPrefix}-Q1",
                 BinLocation = "Quarantine",
-                YardName = q.Yard,
-                OriginYard = q.OriginYard,
+                YardName = primaryYard,
+                OriginYard = null,
                 ReceivedBy = "QA Inspector",
                 ReceivedDate = now.AddDays(-1),
                 Status = "Quarantine",
                 TransactionType = "Quarantine",
-                FormNumber = q.PackingSlip,
+                FormNumber = packingSlip,
                 Category = job.Category,
                 Subcategory = job.Subcategory,
                 Dimensions = job.Dimensions,
