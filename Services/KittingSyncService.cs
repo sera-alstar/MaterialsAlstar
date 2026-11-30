@@ -845,15 +845,16 @@ public class KittingSyncService
             entry.Notes = bol.Notes;
 
             var matchedExistingIds = new HashSet<int>();
+            var preEditLines = entry.LineItems.ToList();
 
             foreach (var input in incomingLines)
             {
                 KittingLineItem? existing = null;
                 if (input.ExistingKittingLineId.HasValue && input.ExistingKittingLineId.Value > 0)
                 {
-                    existing = entry.LineItems.FirstOrDefault(k => k.Id == input.ExistingKittingLineId.Value);
+                    existing = preEditLines.FirstOrDefault(k => k.Id == input.ExistingKittingLineId.Value);
                 }
-                existing ??= entry.LineItems.FirstOrDefault(k =>
+                existing ??= preEditLines.FirstOrDefault(k =>
                     !matchedExistingIds.Contains(k.Id) &&
                     !k.WasRemovedByAdmin &&
                     k.IsCustomLine == input.IsCustomLine &&
@@ -946,8 +947,8 @@ public class KittingSyncService
                 }
             }
 
-            // Mark lines removed by Admin (keep visible to Kitter with warning/conflict!)
-            foreach (var existing in entry.LineItems.Where(k => !matchedExistingIds.Contains(k.Id) && !k.WasRemovedByAdmin))
+            // Mark pre-existing lines removed by Admin (excluding newly added lines in this edit)
+            foreach (var existing in preEditLines.Where(k => !matchedExistingIds.Contains(k.Id) && !k.WasRemovedByAdmin))
             {
                 existing.PreviousOrderedQuantity = existing.QuantityOrdered;
                 existing.QuantityOrdered = 0m;
