@@ -983,20 +983,21 @@
                             <input type="text" name="ShipTo" id="shipToInput" class="form-control form-control-sm" value="Client Field Site" placeholder="Client / Yard / Shop Lead" />
                         </div>
                         <div class="col-md-2">
-                            <label class="form-label small fw-bold">Pick List Type</label>
-                            <select name="Type" id="pickListTypeSelect" class="form-select form-select-sm">
-                                <option value="Shiploose" selected>Shiploose</option>
+                            <label class="form-label small fw-bold">Pick List Type <span class="text-danger">*</span></label>
+                            <select name="Type" id="pickListTypeSelect" class="form-select form-select-sm" required>
+                                <option value="">Select load type...</option>
+                                <option value="Shiploose">Shiploose</option>
                                 <option value="Assembly">Assembly</option>
                                 <option value="Department Issue">Department Issue</option>
                             </select>
                         </div>
                         <div class="col-md-2">
                             <label class="form-label small fw-bold">Priority</label>
-                            <input type="text" name="priorities" id="pickListPriorityInput" class="form-control form-control-sm font-mono" value="101" placeholder="e.g. 101" />
+                            <input type="text" name="priorities" id="pickListPriorityInput" class="form-control form-control-sm font-mono" placeholder="e.g. 1, 21, 501" />
                         </div>
                         <div class="col-md-2">
                             <label class="form-label small fw-bold">Control # (Optional)</label>
-                            <input type="text" name="controlNumber" id="pickListControlInput" class="form-control form-control-sm font-mono" placeholder="e.g. 10101A" />
+                            <input type="text" name="controlNumber" id="pickListControlInput" class="form-control form-control-sm font-mono" placeholder="e.g. 4012A, 12012D, 13011A.1" />
                         </div>
                         <div class="col-md-3">
                             <label class="form-label small fw-bold">Requested By</label>
@@ -1489,6 +1490,13 @@
         const deptSelect = document.getElementById('destinationDepartmentSelect');
         filterInventoryDestinationYardOptions();
         if (deptSelect) onDestinationDepartmentChange(deptSelect);
+
+        const typeSelect = document.getElementById('pickListTypeSelect');
+        if (typeSelect) typeSelect.value = '';
+        const priorityInput = document.getElementById('pickListPriorityInput');
+        if (priorityInput) priorityInput.value = '';
+        const controlInput = document.getElementById('pickListControlInput');
+        if (controlInput) controlInput.value = '';
 
         new bootstrap.Modal(document.getElementById('createBolModal')).show();
     }

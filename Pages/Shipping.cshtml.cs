@@ -1143,6 +1143,11 @@ public class ShippingModel : PageModel
             return BadRequest(new { success = false, message = "Origin Yard and Target Yard cannot be the same for an Inter-Yard transfer." });
         }
 
+        if (string.IsNullOrWhiteSpace(type))
+        {
+            return BadRequest(new { success = false, message = "Load Type is required." });
+        }
+
         var req = new PickListCreateRequest
         {
             JobNumber = jobNumber?.Trim() ?? string.Empty,
@@ -1150,7 +1155,7 @@ public class ShippingModel : PageModel
             DestinationDepartment = string.IsNullOrWhiteSpace(destinationDepartment) ? "Driver / External Client" : destinationDepartment,
             DestinationYard = destinationYard,
             ShipTo = shipTo ?? string.Empty,
-            Type = type ?? "Shiploose",
+            Type = type.Trim(),
             Priorities = priorities,
             ControlNumber = controlNumber,
             Notes = notes,
@@ -1315,6 +1320,11 @@ public class ShippingModel : PageModel
             return BadRequest(new { success = false, message = "Invalid Pick List lines payload." });
         }
 
+        if (string.IsNullOrWhiteSpace(type) && string.IsNullOrWhiteSpace(bol.Type))
+        {
+            return BadRequest(new { success = false, message = "Load Type is required." });
+        }
+
         var editReq = new PickListCreateRequest
         {
             JobNumber = string.IsNullOrWhiteSpace(jobNumber) ? bol.JobNumber : jobNumber.Trim(),
@@ -1324,7 +1334,7 @@ public class ShippingModel : PageModel
                 : destinationDepartment,
             DestinationYard = destinationYard,
             ShipTo = shipTo ?? bol.ShipTo,
-            Type = type ?? bol.Type,
+            Type = !string.IsNullOrWhiteSpace(type) ? type.Trim() : bol.Type,
             Priorities = priorities,
             ControlNumber = controlNumber,
             Notes = notes,

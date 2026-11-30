@@ -295,7 +295,7 @@ public class KittingSyncService
             DestinationDepartment = destDept,
             ShipFrom = $"Alstar Group - {originYard}",
             ShipTo = shipTo,
-            Priorities = string.IsNullOrWhiteSpace(request.Priorities) ? "101" : ShippingService.NormalizePriorities(request.Priorities),
+            Priorities = string.IsNullOrWhiteSpace(request.Priorities) ? string.Empty : ShippingService.NormalizePriorities(request.Priorities),
             Type = string.IsNullOrWhiteSpace(request.Type) ? "Shiploose" : request.Type.Trim(),
             Kitter = actor.DisplayName,
             Status = "Pick List",
