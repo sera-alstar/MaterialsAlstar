@@ -126,6 +126,16 @@
                 <input type="hidden" name="StatusFilter" value="@Model.StatusFilter" />
                 <input type="hidden" name="SortBy" value="@Model.SortBy" />
                 <input type="hidden" name="SortDir" value="@Model.SortDir" />
+                @if (Model.CurrentPersona.IsDevAdmin)
+                {
+                    <select name="YardFilter" class="form-select form-select-sm" style="max-width: 170px;" aria-label="Filter by Yard" onchange="this.form.submit()">
+                        <option value="all" selected="@(string.Equals(Model.YardFilter, "all", StringComparison.OrdinalIgnoreCase))">All 4 Yards</option>
+                        @foreach (var y in Model.YardOptions)
+                        {
+                            <option value="@y" selected="@(string.Equals(Model.YardFilter, y, StringComparison.OrdinalIgnoreCase))">@y</option>
+                        }
+                    </select>
+                }
                 <input type="search"
                        name="SearchTerm"
                        value="@Model.SearchTerm"

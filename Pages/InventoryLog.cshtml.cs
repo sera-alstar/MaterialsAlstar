@@ -747,9 +747,9 @@ public class InventoryLogModel : PageModel
 
         string destBin = normalizedKittingType switch
         {
-            "Assembly" => "Assembly Bay",
+            "Assembly" => "Assembly",
             "Shiploose" => "Walkway",
-            _ => "Fab Shop"
+            _ => "Fabrication"
         };
 
         var kittingEntry = new MaterialItem

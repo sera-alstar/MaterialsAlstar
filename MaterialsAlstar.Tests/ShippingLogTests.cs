@@ -1561,4 +1561,102 @@ public class ShippingLogTests
         Assert.Equal("Marcus Vance", dispatched.ShipperSignedBy);
         Assert.True(dispatched.InventoryDeducted);
     }
+
+    [Fact]
+    public async Task OnPostEditBolAsync_AllowsNotesUpdateOnDispatchedBol_AndRelocatesStagedBinWithoutLineItemsJson()
+    {
+        var dbName = $"ShippingTest_EditNotesAndRelocate_{Guid.NewGuid()}";
+        await using var db = CreateInMemoryDb(dbName);
+        var adminSvc = new UserPersonaService("shep-north");
+        var adminPage = new ShippingModel(db, adminSvc);
+        AttachHttpContext(adminPage);
+
+        db.Materials.Add(new MaterialItem
+        {
+            JobNumber = "251078C",
+            YardName = "Shep North",
+            BomId = "VLV-RELOC",
+            Description = "2\" Gate Valve",
+            QuantityReceived = 10,
+            TransactionType = "Rec",
+            BinLocation = "Warehouse Bin: 1A11"
+        });
+
+        var readyBol = new BillOfLading
+        {
+            BolNumber = "AO26.BOL910",
+            JobNumber = "251078C",
+            OriginYard = "Shep North",
+            ShipTo = "CNRL",
+            Priorities = "101",
+            Type = "Shiploose",
+            Kitter = "Marcus Vance",
+            Status = "Ready for Driver",
+            LineItems =
+            {
+                new BolLineItem { BolNumber = "AO26.BOL910", BomId = "VLV-RELOC", Description = "2\" Gate Valve", Quantity = 4, KittedLocation = "Pallet 1" }
+            }
+        };
+        var dispatchedBol = new BillOfLading
+        {
+            BolNumber = "AO26.BOL911",
+            JobNumber = "251078C",
+            OriginYard = "Shep North",
+            ShipTo = "CNRL",
+            Priorities = "101",
+            Type = "Shiploose",
+            Kitter = "Marcus Vance",
+            Status = "Signed & Dispatched",
+            InventoryDeducted = true,
+            Notes = "Original dispatch note"
+        };
+        db.BillsOfLading.AddRange(readyBol, dispatchedBol);
+        await db.SaveChangesAsync();
+
+        var shippingSvc = new ShippingService(db);
+        await shippingSvc.TryStageBolInventoryAsync(readyBol, "Walkway");
+
+        // 1. Admin moves Ready for Driver staged load to Warehouse Floor: Aisle 2 without resending lineItemsJson
+        await adminPage.OnPostEditBolAsync(
+            id: readyBol.Id,
+            bolNumber: readyBol.BolNumber,
+            jobNumber: "251078C",
+            shipFrom: readyBol.ShipFrom,
+            shipTo: "CNRL",
+            batchId: 0,
+            priorities: "101",
+            type: "Shiploose",
+            kitter: "Marcus Vance",
+            palletCount: 1,
+            crateCount: 0,
+            notes: "Moved to Aisle 2",
+            status: "Ready for Driver",
+            lineItemsJson: null,
+            stagingLocation: "Warehouse Floor",
+            stagingLocationDetail: "Aisle 2");
+
+        var relocatedStaged = await db.Materials.SingleAsync(m => m.LinkedBolId == readyBol.Id && m.TransactionType == "Staged");
+        Assert.Equal("Warehouse Floor: Aisle 2", relocatedStaged.BinLocation);
+
+        // 2. Admin updates notes on Signed & Dispatched BOL passing matching Status == "Signed & Dispatched"
+        await adminPage.OnPostEditBolAsync(
+            id: dispatchedBol.Id,
+            bolNumber: dispatchedBol.BolNumber,
+            jobNumber: "251078C",
+            shipFrom: dispatchedBol.ShipFrom,
+            shipTo: "CNRL",
+            batchId: 0,
+            priorities: "101",
+            type: "Shiploose",
+            kitter: "Marcus Vance",
+            palletCount: 1,
+            crateCount: 0,
+            notes: "Updated after delivery gate confirmation",
+            status: "Signed & Dispatched",
+            lineItemsJson: null);
+
+        var updatedDispatched = await db.BillsOfLading.AsNoTracking().SingleAsync(b => b.Id == dispatchedBol.Id);
+        Assert.Equal("Signed & Dispatched", updatedDispatched.Status);
+        Assert.Equal("Updated after delivery gate confirmation", updatedDispatched.Notes);
+    }
 }

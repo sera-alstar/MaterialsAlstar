@@ -208,7 +208,7 @@ app.MapGet("/api/search", async (
     }
 
     var kittingLogs = (await db.KittingLogs.AsNoTracking().ToListAsync())
-        .Where(k => (persona.CanAccessYard(k.OriginYard) || (!string.IsNullOrEmpty(k.DestinationYard) && persona.CanAccessYard(k.DestinationYard)))
+        .Where(k => persona.CanAccessYard(k.OriginYard)
             && persona.MatchesClientJobScope(k.ClientName, k.JobNumber)
             && (Matches(k.BolNumber, term) || Matches(k.JobNumber, term) || Matches(k.ShipTo, term) || Matches(k.DestinationDepartment, term) || Matches(k.CustodyTransferredTo, term)))
         .Take(5);

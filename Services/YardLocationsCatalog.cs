@@ -155,18 +155,22 @@ public static class YardLocationsCatalog
         string workingBase = baseLocation.Trim();
         string workingDetail = (detail ?? string.Empty).Trim();
 
-        // Allow pre-formatted strings ("Warehouse Bin: 1C23" or "Walkway (Bay Door 2)") when detail isn't passed separately
+        // Unwrap pre-formatted prefixes ("Warehouse Bin: 1C23" or "Walkway (Bay Door 2)")
+        // even when explicit detail is also supplied (explicit detail takes precedence when non-empty).
         int colonIdx = workingBase.IndexOf(':');
-        if (colonIdx > 0 && string.IsNullOrWhiteSpace(workingDetail))
+        if (colonIdx > 0)
         {
             var left = workingBase[..colonIdx].Trim();
             if (IsCanonicalLocation(left, allowQuarantine))
             {
-                workingDetail = workingBase[(colonIdx + 1)..].Trim();
+                if (string.IsNullOrWhiteSpace(workingDetail))
+                {
+                    workingDetail = workingBase[(colonIdx + 1)..].Trim();
+                }
                 workingBase = left;
             }
         }
-        else if (string.IsNullOrWhiteSpace(workingDetail))
+        else
         {
             int parenOpen = workingBase.IndexOf('(');
             if (parenOpen > 0 && workingBase.EndsWith(")"))
@@ -174,7 +178,10 @@ public static class YardLocationsCatalog
                 var prefix = workingBase[..parenOpen].Trim();
                 if (IsCanonicalLocation(prefix, allowQuarantine))
                 {
-                    workingDetail = workingBase[(parenOpen + 1)..^1].Trim();
+                    if (string.IsNullOrWhiteSpace(workingDetail))
+                    {
+                        workingDetail = workingBase[(parenOpen + 1)..^1].Trim();
+                    }
                     workingBase = prefix;
                 }
             }

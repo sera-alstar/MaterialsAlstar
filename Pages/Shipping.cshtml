@@ -678,6 +678,7 @@
                                                     data-pallet-count="@bol.PalletCount"
                                                     data-crate-count="@bol.CrateCount"
                                                     data-status="@bol.Status"
+                                                    data-staging-location="@(bol.LineItems?.FirstOrDefault(l => !string.IsNullOrWhiteSpace(l.StageLocation))?.StageLocation ?? "Walkway")"
                                                     data-date-created="@bol.DateCreated.ToString("MMM d, yyyy h:mm tt")"
                                                     data-notes="@(bol.Notes ?? "")"
                                                     onclick="openEditBolModal(this)"
@@ -1276,6 +1277,7 @@ Calgary, AB T3S 0A2</textarea>
                                 <select name="status" id="editBolStatus" class="form-select form-select-sm">
                                     <option value="Draft">Draft</option>
                                     <option value="Ready for Driver">Ready for Driver</option>
+                                    <option value="Signed &amp; Dispatched">Signed &amp; Dispatched (Locked)</option>
                                 </select>
                             </div>
                         </div>
@@ -1768,10 +1770,22 @@ Calgary, AB T3S 0A2</textarea>
             document.getElementById('editBolStatus').value = status;
             document.getElementById('editBolNotes').value = notes;
 
+            var rawStage = (btn.getAttribute('data-staging-location') || 'Walkway').trim();
+            var stageBase = rawStage;
+            var stageDetail = '';
+            var colonIdx = rawStage.indexOf(':');
+            if (colonIdx > 0) {
+                stageBase = rawStage.slice(0, colonIdx).trim();
+                stageDetail = rawStage.slice(colonIdx + 1).trim();
+            }
             var editStageSel = document.getElementById('editBolStagingLocation');
             var editStageDet = document.getElementById('editBolStagingLocationDetail');
-            if (editStageSel) editStageSel.value = 'Walkway';
-            if (editStageDet) editStageDet.value = '';
+            if (editStageSel) {
+                var matchedOpt = Array.from(editStageSel.options).some(function (o) { return o.value === stageBase; });
+                editStageSel.value = matchedOpt ? stageBase : 'Other';
+                if (!matchedOpt && !stageDetail) stageDetail = rawStage;
+            }
+            if (editStageDet) editStageDet.value = stageDetail;
             if (window.AlstarLocations && window.AlstarLocations.syncAll) {
                 window.AlstarLocations.syncAll();
             }

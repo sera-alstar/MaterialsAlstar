@@ -1956,4 +1956,57 @@ public class ReceivingLogTests
         Assert.IsType<RedirectToPageResult>(await adminModel.OnPostApproveQaMtrAsync(4003, "MRR-4003"));
         Assert.Equal("Complete", (await db.ReceivingLogs.FindAsync(4003))!.Status);
     }
+
+    [Fact]
+    public async Task OnPostSubmitInspectionAsync_WithBothCombinedStorageLocationAndDetail_FormatsCleanlyWithoutDoublePrefix()
+    {
+        using var db = CreateInMemoryDbContext(Guid.NewGuid().ToString());
+        db.ReceivingLogs.Add(new ReceivingLogEntry
+        {
+            Id = 4101,
+            JpKey = "251078C4101",
+            JobNumber = "251078C",
+            PoNumber = "4101",
+            VendorName = "Comco",
+            PackingSlipNumber = "PS-4101",
+            BolNumber = "BOL-4101",
+            LoadType = "Valves",
+            YardName = "Shep North",
+            StagingLocation = "Walkway",
+            IsAdminVerified = true,
+            Status = "Landed - Pending Inspection"
+        });
+        await db.SaveChangesAsync();
+
+        var model = new ReceivingLogModel(db, null!, new UserPersonaService("shep-north-receiver"))
+        {
+            TempData = new TempDataDictionary(new DefaultHttpContext(), new DummyTempDataProvider())
+        };
+
+        var result = await model.OnPostSubmitInspectionAsync(new ReceivingLogModel.InspectionSubmitRequest
+        {
+            EntryId = 4101,
+            ReceiverName = "Priya Nair",
+            Lines = new List<InspectionLineDto>
+            {
+                new()
+                {
+                    PoLineNumber = "1",
+                    BomId = "VLV-4101",
+                    ItemDescription = "2\" Gate Valve",
+                    QuantityOrdered = 5,
+                    QuantityDue = 5,
+                    QuantityReceivedThisShipment = 5,
+                    IsDescriptionMatched = true,
+                    StorageLocation = "Warehouse Bin: 1C23",
+                    StorageLocationDetail = "1C23",
+                    HasError = false
+                }
+            }
+        });
+
+        Assert.IsType<JsonResult>(result);
+        var line = await db.InspectionLines.SingleAsync(l => l.ReceivingLogEntryId == 4101);
+        Assert.Equal("Warehouse Bin: 1C23", line.StorageLocation);
+    }
 }

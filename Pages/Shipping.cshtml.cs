@@ -639,8 +639,14 @@ public class ShippingModel : PageModel
                         PropertyNameCaseInsensitive = true
                     }) ?? new List<BolLineItem>();
 
+                    var kLinesByBolLineId = await _context.KittingLines
+                        .AsNoTracking()
+                        .Where(kl => kl.KittingLogEntryId == bol.KittingLogEntryId)
+                        .ToDictionaryAsync(kl => kl.BolLineItemId, kl => kl.Id);
+
                     editLines = parsed.Select(li => new PickListLineInput
                     {
+                        ExistingKittingLineId = li.Id > 0 && kLinesByBolLineId.TryGetValue(li.Id, out var kId) ? kId : null,
                         SourceMaterialItemId = li.SourceMaterialItemId,
                         BomId = li.BomId,
                         Description = li.Description,

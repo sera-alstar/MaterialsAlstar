@@ -207,7 +207,12 @@
                                                     @if (Model.CurrentPersona.IsYardOrDevAdmin)
                                                     {
                                                         <button type="button" class="btn btn-sm btn-primary fw-bold"
-                                                                onclick="openAdminReviewModal(@p.Id, '@p.JpKey', '@p.PoNumber', '@Html.Raw(p.VendorName)', '@(p.JobNumber ?? "251078")')">
+                                                                data-entry-id="@p.Id"
+                                                                data-jpkey="@p.JpKey"
+                                                                data-po="@p.PoNumber"
+                                                                data-vendor="@p.VendorName"
+                                                                data-job="@(p.JobNumber ?? "251078")"
+                                                                onclick="openAdminReviewModal(this.dataset.entryId, this.dataset.jpkey, this.dataset.po, this.dataset.vendor, this.dataset.job)">
                                                             <i class="bi bi-shield-check me-1"></i> Review &amp; Approve
                                                         </button>
                                                     }
@@ -673,7 +678,12 @@
                                         if (Model.CurrentPersona.IsYardOrDevAdmin)
                                         {
                                             <button type="button" class="btn btn-sm btn-warning text-dark py-0 px-2 fw-bold"
-                                                    onclick="event.stopPropagation(); openAdminReviewModal(@item.Id, '@item.JpKey', '@item.PoNumber', '@Html.Raw(item.VendorName)', '@(item.JobNumber ?? "251078")')"
+                                                    data-entry-id="@item.Id"
+                                                    data-jpkey="@item.JpKey"
+                                                    data-po="@item.PoNumber"
+                                                    data-vendor="@item.VendorName"
+                                                    data-job="@(item.JobNumber ?? "251078")"
+                                                    onclick="event.stopPropagation(); openAdminReviewModal(this.dataset.entryId, this.dataset.jpkey, this.dataset.po, this.dataset.vendor, this.dataset.job)"
                                                     title="Admin audit &amp; approval for received materials">
                                                 <i class="bi bi-shield-check me-1"></i> Review
                                             </button>
@@ -688,7 +698,12 @@
                                     else if (item.Status == "In Inspection" || item.Status == "Inspecting")
                                     {
                                         <button type="button" class="btn btn-sm btn-info text-dark py-0 px-2 fw-semibold"
-                                                onclick="event.stopPropagation(); openInspectionModal(@item.Id, '@item.JpKey', '@item.PoNumber', '@Html.Raw(item.VendorName)', '@(item.ReceiverName ?? "SR Inspector")')"
+                                                data-entry-id="@item.Id"
+                                                data-jpkey="@item.JpKey"
+                                                data-po="@item.PoNumber"
+                                                data-vendor="@item.VendorName"
+                                                data-receiver="@(item.ReceiverName ?? "SR Inspector")"
+                                                onclick="event.stopPropagation(); openInspectionModal(this.dataset.entryId, this.dataset.jpkey, this.dataset.po, this.dataset.vendor, this.dataset.receiver)"
                                                 title="Resume physical inspection">
                                             <i class="bi bi-play-circle me-1"></i> Resume
                                         </button>
@@ -721,7 +736,12 @@
                                             </span>
                                         }
                                         <button type="button" class="btn btn-sm btn-outline-success py-0 px-2 fw-semibold ms-1"
-                                                onclick="event.stopPropagation(); openAdminReviewModal(@item.Id, '@item.JpKey', '@item.PoNumber', '@Html.Raw(item.VendorName)', '@(item.JobNumber ?? "251078")')"
+                                                data-entry-id="@item.Id"
+                                                data-jpkey="@item.JpKey"
+                                                data-po="@item.PoNumber"
+                                                data-vendor="@item.VendorName"
+                                                data-job="@(item.JobNumber ?? "251078")"
+                                                onclick="event.stopPropagation(); openAdminReviewModal(this.dataset.entryId, this.dataset.jpkey, this.dataset.po, this.dataset.vendor, this.dataset.job)"
                                                 title="View inspection records">
                                             <i class="bi bi-check-circle me-1"></i> View
                                         </button>
@@ -729,7 +749,12 @@
                                     else if (item.Status == "Complete")
                                     {
                                         <button type="button" class="btn btn-sm btn-outline-success py-0 px-2 fw-semibold"
-                                                onclick="event.stopPropagation(); openAdminReviewModal(@item.Id, '@item.JpKey', '@item.PoNumber', '@Html.Raw(item.VendorName)', '@(item.JobNumber ?? "251078")')"
+                                                data-entry-id="@item.Id"
+                                                data-jpkey="@item.JpKey"
+                                                data-po="@item.PoNumber"
+                                                data-vendor="@item.VendorName"
+                                                data-job="@(item.JobNumber ?? "251078")"
+                                                onclick="event.stopPropagation(); openAdminReviewModal(this.dataset.entryId, this.dataset.jpkey, this.dataset.po, this.dataset.vendor, this.dataset.job)"
                                                 title="View inspection records">
                                             <i class="bi bi-check-circle me-1"></i> View
                                         </button>
@@ -737,13 +762,18 @@
                                     else
                                     {
                                         <button type="button" class="btn btn-sm btn-outline-primary py-0 px-2 fw-semibold"
-                                                onclick="event.stopPropagation(); openInspectionModal(@item.Id, '@item.JpKey', '@item.PoNumber', '@Html.Raw(item.VendorName)', 'SR Receiver')"
+                                                data-entry-id="@item.Id"
+                                                data-jpkey="@item.JpKey"
+                                                data-po="@item.PoNumber"
+                                                data-vendor="@item.VendorName"
+                                                data-receiver="SR Receiver"
+                                                onclick="event.stopPropagation(); openInspectionModal(this.dataset.entryId, this.dataset.jpkey, this.dataset.po, this.dataset.vendor, this.dataset.receiver)"
                                                 title="Start physical inspection">
                                             <i class="bi bi-clipboard-check me-1"></i> Inspect
                                         </button>
                                     }
                                     <button type="button" class="btn btn-sm btn-light border py-0 px-2 ms-1"
-                                            onclick="event.stopPropagation(); openReceivingDrawer(@item.Id, '@item.JpKey', '@(item.JobNumber ?? "Client Supplied")', '@item.PoNumber', '@Html.Raw(item.VendorName)', '@item.PackingSlipNumber', '@item.BolNumber', '@item.PackageSummary', '@item.LoadType', '@item.StagingLocation', '@item.ArrivalDateTime.ToString("MMM d, yyyy h:mm tt")', '@item.Status', '@(item.ReceiverName ?? "Unassigned")', '@Html.Raw(item.Notes ?? "")', '@(item.PhotoPath ?? "")')">
+                                            onclick="event.stopPropagation(); openReceivingDrawerFromRow(this.closest('tr'))">
                                         <i class="bi bi-eye"></i>
                                     </button>
                                 </td>
@@ -2349,7 +2379,7 @@
         }
 
         line.storageLocationDetail = detailVal;
-        line.storageLocation = (needsDetail && detailVal) ? (baseVal + ': ' + detailVal) : baseVal;
+        line.storageLocation = baseVal;
 
         if (window.AlstarLocations && baseEl) {
             window.AlstarLocations.syncSelect(baseEl);
@@ -2725,7 +2755,7 @@
             var line = window.currentInspectionLines[idx];
             var parsed = parseYardLocation(value, !!line.hasError);
             line.storageLocationDetail = parsed.detail || '';
-            line.storageLocation = parsed.detail ? (parsed.base + ': ' + parsed.detail) : parsed.base;
+            line.storageLocation = parsed.base || 'Walkway';
             applyParsedLocationToControls(
                 document.getElementById('insp_line_storageBase_' + idx),
                 document.getElementById('insp_line_storageDetail_' + idx),
@@ -2931,10 +2961,11 @@
             var ln = window.currentInspectionLines[i];
             var qtyRec = parseFloat(ln.quantityReceivedThisShipment) || 0;
             var parsedLoc = parseYardLocation(ln.storageLocation || '', !!ln.hasError);
+            var effectiveDetail = (ln.storageLocationDetail || parsedLoc.detail || '').trim();
             var needsDetail = window.AlstarLocations
                 ? window.AlstarLocations.requiresDetail(parsedLoc.base)
                 : (parsedLoc.base === 'Warehouse Floor' || parsedLoc.base === 'Warehouse Bin' || parsedLoc.base === 'Other');
-            if ((qtyRec > 0 || (ln.storageLocation && ln.storageLocation.trim() !== '')) && needsDetail && !parsedLoc.detail) {
+            if ((qtyRec > 0 || (ln.storageLocation && ln.storageLocation.trim() !== '')) && needsDetail && !effectiveDetail) {
                 alert('Line ' + (ln.poLineNumber || (i + 1)) + ': Please enter required location detail for "' + parsedLoc.base + '".');
                 return;
             }

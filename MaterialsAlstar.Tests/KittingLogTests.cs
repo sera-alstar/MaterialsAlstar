@@ -641,4 +641,48 @@ public class KittingLogTests
         Assert.Equal(inProgressConflict.Id, page.ActiveEntry!.Id);
         Assert.False(string.IsNullOrWhiteSpace(page.ActiveEntryJson));
     }
+
+    [Fact]
+    public async Task OptionalLocationNote_ParenthesesFormat_RoundTripsAcrossPartialAjaxSavesAndSubmitStaged()
+    {
+        await using var db = CreateDb("ParenthesesRoundTrip");
+        db.Materials.AddRange(
+            new MaterialItem { JobNumber = "251078C", YardName = "Shep North", BomId = "B-RT-1", Description = "Line 1", QuantityReceived = 5, TransactionType = "Rec", BinLocation = "1A11" },
+            new MaterialItem { JobNumber = "251078C", YardName = "Shep North", BomId = "B-RT-2", Description = "Line 2", QuantityReceived = 5, TransactionType = "Rec", BinLocation = "1A12" });
+        await db.SaveChangesAsync();
+
+        var kitterSvc = new UserPersonaService("shep-north-kitter");
+        var sync = new KittingSyncService(db, new ShippingService(db));
+        var (_, _, _, entry) = await sync.CreatePickListAsync(new PickListCreateRequest
+        {
+            JobNumber = "251078C",
+            OriginYard = "Shep North",
+            DestinationDepartment = "Driver / External Client",
+            Lines =
+            {
+                new() { BomId = "B-RT-1", Description = "Line 1", Quantity = 2m, JobNumber = "251078C" },
+                new() { BomId = "B-RT-2", Description = "Line 2", Quantity = 3m, JobNumber = "251078C" }
+            }
+        }, kitterSvc);
+
+        var line1 = entry!.LineItems.First(l => l.BomId == "B-RT-1");
+        var line2 = entry.LineItems.First(l => l.BomId == "B-RT-2");
+        var kitterPage = CreatePage(db, "shep-north-kitter");
+
+        // Save Line 1 with optional note ("Walkway" + "Bay Door 2" -> "Walkway (Bay Door 2)")
+        await kitterPage.OnPostSavePickProgressAsync(entry.Id, new List<KittingPickLineUpdate>
+        {
+            new() { KittingLineItemId = line1.Id, QuantityPicked = 2m, KitContainerType = "Pallet", KitLocation = "Pallet 1", StageBaseLocation = "Walkway", StageLocationDetail = "Bay Door 2" }
+        });
+        Assert.Equal("Walkway (Bay Door 2)", (await db.KittingLines.FindAsync(line1.Id))!.StageLocation);
+
+        // Partial save Line 2 alone must not fail re-validating Line 1's "Walkway (Bay Door 2)"
+        await kitterPage.OnPostSavePickProgressAsync(entry.Id, new List<KittingPickLineUpdate>
+        {
+            new() { KittingLineItemId = line2.Id, QuantityPicked = 3m, KitContainerType = "Box", KitLocation = "Box 1", StageBaseLocation = "1W Pad" }
+        });
+
+        await kitterPage.OnPostSubmitStagedAsync(entry.Id);
+        Assert.Equal("Staged - Pending Admin Review", (await db.KittingLogs.FindAsync(entry.Id))!.Status);
+    }
 }

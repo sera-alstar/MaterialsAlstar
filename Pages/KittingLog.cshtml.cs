@@ -47,6 +47,11 @@ public class KittingLogModel : PageModel
     [BindProperty(SupportsGet = true)]
     public int? OpenId { get; set; }
 
+    [BindProperty(SupportsGet = true)]
+    public string YardFilter { get; set; } = "all";
+
+    public IReadOnlyList<string> YardOptions => _personaService.Yards;
+
     [TempData]
     public string? StatusMessage { get; set; }
 
@@ -79,6 +84,16 @@ public class KittingLogModel : PageModel
             .Where(k => _personaService.CanAccessYard(k.OriginYard) &&
                         _personaService.MatchesClientJobScope(k.ClientName, k.JobNumber))
             .ToList();
+
+        if (CurrentPersona.IsDevAdmin &&
+            !string.IsNullOrWhiteSpace(YardFilter) &&
+            !string.Equals(YardFilter, "all", StringComparison.OrdinalIgnoreCase))
+        {
+            var normalizedYard = UserPersonaService.NormalizeYardName(YardFilter) ?? YardFilter.Trim();
+            allScoped = allScoped
+                .Where(k => string.Equals(k.OriginYard, normalizedYard, StringComparison.OrdinalIgnoreCase))
+                .ToList();
+        }
 
         OpenCount = allScoped.Count(k => IsStatus(k.Status, "Open - Pending Kitting"));
         InProgressCount = allScoped.Count(k => IsStatus(k.Status, "In Progress - Kitting"));
