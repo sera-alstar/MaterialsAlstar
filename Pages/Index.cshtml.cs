@@ -67,6 +67,12 @@ public class IndexModel : PageModel
     public int InventoryOutboundCount { get; set; }
     public int InventoryQuarantinedCount { get; set; }
 
+    // 4b. Kitting Log (Outgoing Pick Lists)
+    public int KittingQueueCount { get; set; }
+    public int KittingOpenCount { get; set; }
+    public int KittingInProgressCount { get; set; }
+    public int KittingPendingApprovalCount { get; set; }
+
     // 5. Shipping Log (BOL)
     public int ShippingReadyCount { get; set; }
     public int ShippingDispatchedCount { get; set; }
@@ -153,6 +159,18 @@ public class IndexModel : PageModel
                          (!string.IsNullOrWhiteSpace(m.DestinationYard) && _personaService.CanAccessYard(m.DestinationYard))) &&
                         _personaService.MatchesClientJobScope(null, m.JobNumber))
             .Count();
+
+        // 4b. Kitting Log scoped counts
+        var kittingLogs = await _context.KittingLogs.AsNoTracking().ToListAsync();
+        var scopedKitting = kittingLogs
+            .Where(k => _personaService.CanAccessYard(k.OriginYard) &&
+                        _personaService.MatchesClientJobScope(k.ClientName, k.JobNumber))
+            .ToList();
+
+        KittingOpenCount = scopedKitting.Count(k => string.Equals(k.Status, "Open - Pending Kitting", StringComparison.OrdinalIgnoreCase));
+        KittingInProgressCount = scopedKitting.Count(k => string.Equals(k.Status, "In Progress - Kitting", StringComparison.OrdinalIgnoreCase));
+        KittingPendingApprovalCount = scopedKitting.Count(k => string.Equals(k.Status, "Staged - Pending Admin Review", StringComparison.OrdinalIgnoreCase));
+        KittingQueueCount = KittingOpenCount + KittingInProgressCount + KittingPendingApprovalCount;
 
         // 5. Shipping Log scoped counts
         var bols = await _context.BillsOfLading.AsNoTracking().ToListAsync();

@@ -352,7 +352,7 @@ public class OrderingLogTests
             crateCount: 1,
             boxCount: 5,
             selectedLoadType: "Valves",
-            stagingLocation: "Yard Laydown B-2",
+            stagingLocation: "1W Pad",
             shipmentPhoto: null,
             checkInNotes: "Gate check complete, intact pallets"
         );
@@ -367,7 +367,7 @@ public class OrderingLogTests
         Assert.Equal("Pending Inspection", updatedOrder.ReceivingStatus);
         Assert.Equal("PS-8899", updatedOrder.PackingSlipNumber);
         Assert.Equal("BOL-1234", updatedOrder.BolNumber);
-        Assert.Equal("Yard Laydown B-2", updatedOrder.StagingLocation);
+        Assert.Equal("1W Pad", updatedOrder.StagingLocation);
         Assert.Equal(2, updatedOrder.PalletCount);
         Assert.Equal(1, updatedOrder.CrateCount);
         Assert.Equal(5, updatedOrder.BoxCount);
@@ -386,7 +386,7 @@ public class OrderingLogTests
         Assert.Equal(1, receivingEntry.CrateCount);
         Assert.Equal(5, receivingEntry.BoxCount);
         Assert.Equal("Valves", receivingEntry.LoadType);
-        Assert.Equal("Yard Laydown B-2", receivingEntry.StagingLocation);
+        Assert.Equal("1W Pad", receivingEntry.StagingLocation);
         Assert.Equal("Landed - Pending Inspection", receivingEntry.Status);
         Assert.True(receivingEntry.IsAdminVerified);
         Assert.Equal("CNRL", receivingEntry.ClientName);
@@ -414,7 +414,7 @@ public class OrderingLogTests
             crateCount: 0,
             boxCount: 10,
             loadType: "Fasteners / Studs & Gaskets",
-            stagingLocation: "Staging Bay 1",
+            stagingLocation: "2W Tent",
             shipmentPhoto: null,
             notes: "Unscheduled arrival delivered by hotshot"
         );
@@ -433,7 +433,7 @@ public class OrderingLogTests
         Assert.Equal(0, entry.CrateCount);
         Assert.Equal(10, entry.BoxCount);
         Assert.Equal("Fasteners / Studs & Gaskets", entry.LoadType);
-        Assert.Equal("Staging Bay 1", entry.StagingLocation);
+        Assert.Equal("2W Tent", entry.StagingLocation);
         Assert.Equal("Pending Admin Verification", entry.Status);
         Assert.False(entry.IsAdminVerified);
         Assert.Equal("Unscheduled arrival delivered by hotshot", entry.Notes);
@@ -458,7 +458,7 @@ public class OrderingLogTests
             crateCount: 0,
             boxCount: 0,
             loadType: "Miscellaneous",
-            stagingLocation: "Yard Gate",
+            stagingLocation: "Walkway",
             shipmentPhoto: null,
             notes: "No job number listed on packing slip"
         );
@@ -1530,5 +1530,206 @@ public class OrderingLogTests
         Assert.Equal(conocoTpl.Quantity, line.QuantityOrdered);
         Assert.Equal(conocoTpl.Quantity, line.QuantityDue);
         Assert.Equal(bolLine.Id, line.SourceBolLineItemId);
+    }
+
+    [Fact]
+    public async Task CanonicalStagingLocations_SupportsAll23Locations_FormatsDetail_AndRejectsMissingDetail()
+    {
+        var (model, db) = CreateModel(
+            nameof(CanonicalStagingLocations_SupportsAll23Locations_FormatsDetail_AndRejectsMissingDetail),
+            "shep-north");
+        await using var _ = db;
+
+        // 1. Model exposes exact 23 canonical staging locations
+        Assert.Equal(23, model.StandardStagingLocations.Count);
+        Assert.Equal(YardLocationsCatalog.AllLocations, model.StandardStagingLocations);
+
+        // 2. Reject Warehouse Floor / Warehouse Bin / Other with blank detail on AcceptShipment
+        var order = new ExpectedOrder
+        {
+            JobNumber = "251078C",
+            PoNumber = "7001",
+            VendorName = "Comco",
+            DestinationYard = "Shep North",
+            ReceivingStatus = "Not Received"
+        };
+        db.ExpectedOrders.Add(order);
+        await db.SaveChangesAsync();
+
+        foreach (var detailReqBase in new[] { "Warehouse Floor", "Warehouse Bin", "Other" })
+        {
+            model.TempData["WarningMessage"] = null;
+            var rejectRes = await model.OnPostAcceptShipmentAsync(
+                expectedOrderId: order.Id,
+                packingSlipNumber: "PS-7001",
+                bolNumber: "BOL-7001",
+                palletCount: 1,
+                crateCount: 0,
+                boxCount: 0,
+                selectedLoadType: "Pipe",
+                stagingLocation: detailReqBase,
+                shipmentPhoto: null,
+                checkInNotes: null,
+                stagingLocationDetail: "   ");
+
+            Assert.IsType<RedirectToPageResult>(rejectRes);
+            Assert.Contains("Additional detail is required", model.TempData["WarningMessage"]?.ToString() ?? string.Empty);
+            Assert.Empty(await db.ReceivingLogs.ToListAsync());
+        }
+
+        // Also reject missing detail on CreateNewShipment
+        model.TempData["WarningMessage"] = null;
+        var rejectNewRes = await model.OnPostCreateNewShipmentAsync(
+            vendorName: "Fastenal",
+            poNumber: "7002",
+            jobNumber: "251078C",
+            packingSlipNumber: "PS-7002",
+            bolNumber: "BOL-7002",
+            palletCount: 1,
+            crateCount: 0,
+            boxCount: 0,
+            loadType: "SNG",
+            stagingLocation: "Warehouse Bin",
+            shipmentPhoto: null,
+            notes: null,
+            destinationYard: "Shep North",
+            stagingLocationDetail: null);
+        Assert.IsType<RedirectToPageResult>(rejectNewRes);
+        Assert.Contains("Additional detail is required", model.TempData["WarningMessage"]?.ToString() ?? string.Empty);
+        Assert.Empty(await db.ReceivingLogs.ToListAsync());
+
+        // 3. Accept Warehouse Bin + "1C23" -> "Warehouse Bin: 1C23"
+        var acceptRes = await model.OnPostAcceptShipmentAsync(
+            expectedOrderId: order.Id,
+            packingSlipNumber: "PS-7001",
+            bolNumber: "BOL-7001",
+            palletCount: 1,
+            crateCount: 0,
+            boxCount: 0,
+            selectedLoadType: "Pipe",
+            stagingLocation: "Warehouse Bin",
+            shipmentPhoto: null,
+            checkInNotes: "Binned cleanly",
+            stagingLocationDetail: "1C23");
+
+        Assert.IsType<RedirectToPageResult>(acceptRes);
+        var updatedOrder = await db.ExpectedOrders.FindAsync(order.Id);
+        Assert.Equal("Warehouse Bin: 1C23", updatedOrder!.StagingLocation);
+        var rec = await db.ReceivingLogs.SingleAsync(r => r.ExpectedOrderId == order.Id);
+        Assert.Equal("Warehouse Bin: 1C23", rec.StagingLocation);
+
+        // 4. Verify all 23 canonical locations succeed in CreateNewShipment (with sample detail for the 3 detail-required bases)
+        int poIdx = 7100;
+        foreach (var loc in YardLocationsCatalog.AllLocations)
+        {
+            string? detail = YardLocationsCatalog.RequiresDetail(loc) ? "Detail-01" : null;
+            string po = (++poIdx).ToString();
+            await model.OnPostCreateNewShipmentAsync(
+                vendorName: "Canonical Vendor",
+                poNumber: po,
+                jobNumber: "251078C",
+                packingSlipNumber: $"PS-{po}",
+                bolNumber: $"BOL-{po}",
+                palletCount: 1,
+                crateCount: 0,
+                boxCount: 0,
+                loadType: "Pipe",
+                stagingLocation: loc,
+                shipmentPhoto: null,
+                notes: null,
+                destinationYard: "Shep North",
+                stagingLocationDetail: detail);
+
+            var created = await db.ReceivingLogs.SingleAsync(r => r.PoNumber == po);
+            var expectedFormatted = detail == null ? loc : $"{loc}: {detail}";
+            Assert.Equal(expectedFormatted, created.StagingLocation);
+        }
+    }
+
+    [Fact]
+    public async Task SeventeenPersonas_EqualFloorOpsOnOwnYard_ForbidCrossYard()
+    {
+        var options = new DbContextOptionsBuilder<AppDbContext>()
+            .UseInMemoryDatabase(nameof(SeventeenPersonas_EqualFloorOpsOnOwnYard_ForbidCrossYard))
+            .Options;
+
+        await using var db = new AppDbContext(options);
+
+        // All 4 roles at Shep South (Unloader, Receiver, Kitter, Admin) can unload Shep South orders
+        var southPersonas = new[] { "shep-south-unloader", "shep-south-receiver", "shep-south-kitter", "shep-south" };
+        for (int i = 0; i < southPersonas.Length; i++)
+        {
+            var order = new ExpectedOrder
+            {
+                JobNumber = "251078C",
+                PoNumber = $"80{i}",
+                VendorName = "South Vendor",
+                DestinationYard = "Shep South",
+                ReceivingStatus = "Not Received"
+            };
+            db.ExpectedOrders.Add(order);
+            await db.SaveChangesAsync();
+
+            var (southModel, _) = CreateModelWithDb(db, southPersonas[i]);
+            var okRes = await southModel.OnPostAcceptShipmentAsync(
+                expectedOrderId: order.Id,
+                packingSlipNumber: $"PS-80{i}",
+                bolNumber: $"BOL-80{i}",
+                palletCount: 1,
+                crateCount: 0,
+                boxCount: 0,
+                selectedLoadType: "Pipe",
+                stagingLocation: "Walkway",
+                shipmentPhoto: null,
+                checkInNotes: null);
+
+            Assert.IsType<RedirectToPageResult>(okRes);
+            Assert.True(await db.ReceivingLogs.AnyAsync(r => r.ExpectedOrderId == order.Id && r.YardName == "Shep South"));
+        }
+
+        // Cross-yard floor roles (Shep North Unloader, Fulton Receiver, Leduc Kitter, Fulton Admin) get ForbidResult on Shep South order
+        var crossOrder = new ExpectedOrder
+        {
+            JobNumber = "251078C",
+            PoNumber = "8999",
+            VendorName = "South Vendor",
+            DestinationYard = "Shep South",
+            ReceivingStatus = "Not Received"
+        };
+        db.ExpectedOrders.Add(crossOrder);
+        await db.SaveChangesAsync();
+
+        foreach (var crossPersona in new[] { "shep-north-unloader", "fulton-receiver", "leduc-kitter", "fulton" })
+        {
+            var (crossModel, _) = CreateModelWithDb(db, crossPersona);
+            var forbidAccept = await crossModel.OnPostAcceptShipmentAsync(
+                expectedOrderId: crossOrder.Id,
+                packingSlipNumber: "PS-8999",
+                bolNumber: "BOL-8999",
+                palletCount: 1,
+                crateCount: 0,
+                boxCount: 0,
+                selectedLoadType: "Pipe",
+                stagingLocation: "Walkway",
+                shipmentPhoto: null,
+                checkInNotes: null);
+            Assert.IsType<ForbidResult>(forbidAccept);
+
+            var forbidNew = await crossModel.OnPostCreateNewShipmentAsync(
+                vendorName: "Cross Vendor",
+                poNumber: "8998",
+                jobNumber: "251078C",
+                packingSlipNumber: "PS-8998",
+                bolNumber: "BOL-8998",
+                palletCount: 1,
+                crateCount: 0,
+                boxCount: 0,
+                loadType: "Pipe",
+                stagingLocation: "Walkway",
+                shipmentPhoto: null,
+                notes: null,
+                destinationYard: "Shep South");
+            Assert.IsType<ForbidResult>(forbidNew);
+        }
     }
 }

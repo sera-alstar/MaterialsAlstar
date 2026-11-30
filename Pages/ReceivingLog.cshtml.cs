@@ -153,6 +153,7 @@ public class ReceivingLogModel : PageModel
         public string? HeatNumber { get; set; }
         public string? SerialNumber { get; set; }
         public string? StorageLocation { get; set; }
+        public string? StorageLocationDetail { get; set; }
         public string? Notes { get; set; }
         public bool IsAdHoc { get; set; }
         public bool HasError { get; set; }
@@ -515,7 +516,7 @@ public class ReceivingLogModel : PageModel
     {
         var entry = await _context.ReceivingLogs.FindAsync(id);
         if (entry == null) return NotFound();
-        if (!_personaService.CanAccessYard(entry.YardName)) return Forbid();
+        if (!_personaService.CanApproveDepartmentExit(entry.YardName)) return Forbid();
 
         if (!string.Equals(entry.Status, "Approved - Pending QA", StringComparison.OrdinalIgnoreCase))
         {
@@ -566,11 +567,29 @@ public class ReceivingLogModel : PageModel
         string? jobNumber,
         string? assignedLoadType,
         string? stagingLocation,
-        string? adminNotes)
+        string? adminNotes,
+        string? stagingLocationDetail = null)
     {
         var entry = await _context.ReceivingLogs.FindAsync(entryId);
         if (entry == null) return NotFound();
-        if (!_personaService.CanAccessYard(entry.YardName)) return Forbid();
+        if (!_personaService.CanApproveDepartmentExit(entry.YardName)) return Forbid();
+
+        if (!string.IsNullOrWhiteSpace(stagingLocation))
+        {
+            if (!YardLocationsCatalog.TryFormatLocation(stagingLocation, stagingLocationDetail, out var formattedStaging, out var locError, allowQuarantine: false))
+            {
+                if (TempData != null)
+                {
+                    TempData["WarningMessage"] = locError;
+                }
+                return RedirectWithFilters();
+            }
+            entry.StagingLocation = formattedStaging;
+        }
+        else if (string.IsNullOrWhiteSpace(entry.StagingLocation))
+        {
+            entry.StagingLocation = "Walkway";
+        }
 
         entry.IsAdminVerified = true;
         entry.AdminVerifiedBy = "Materials Admin";
@@ -591,11 +610,6 @@ public class ReceivingLogModel : PageModel
         if (!string.IsNullOrWhiteSpace(assignedLoadType))
         {
             entry.LoadType = assignedLoadType;
-        }
-
-        if (!string.IsNullOrWhiteSpace(stagingLocation))
-        {
-            entry.StagingLocation = stagingLocation;
         }
 
         if (!string.IsNullOrWhiteSpace(adminNotes))
@@ -619,7 +633,7 @@ public class ReceivingLogModel : PageModel
     {
         var entry = await _context.ReceivingLogs.FindAsync(entryId);
         if (entry == null) return NotFound();
-        if (!_personaService.CanAccessYard(entry.YardName)) return Forbid();
+        if (!_personaService.CanPerformFloorOps(entry.YardName)) return Forbid();
 
         entry.Status = "In Inspection";
         entry.ReceiverName = string.IsNullOrWhiteSpace(receiverName) ? "Receiver" : receiverName.Trim();
@@ -634,18 +648,27 @@ public class ReceivingLogModel : PageModel
         return RedirectWithFilters();
     }
 
-    public async Task<IActionResult> OnPostUpdateStagingAsync(int entryId, string newStagingLocation)
+    public async Task<IActionResult> OnPostUpdateStagingAsync(int entryId, string newStagingLocation, string? stagingLocationDetail = null)
     {
         var entry = await _context.ReceivingLogs.FindAsync(entryId);
         if (entry == null) return NotFound();
-        if (!_personaService.CanAccessYard(entry.YardName)) return Forbid();
+        if (!_personaService.CanPerformFloorOps(entry.YardName)) return Forbid();
 
-        entry.StagingLocation = newStagingLocation;
+        if (!YardLocationsCatalog.TryFormatLocation(newStagingLocation, stagingLocationDetail, out var formattedStaging, out var locError, allowQuarantine: false))
+        {
+            if (TempData != null)
+            {
+                TempData["WarningMessage"] = locError;
+            }
+            return RedirectWithFilters();
+        }
+
+        entry.StagingLocation = formattedStaging;
         await _context.SaveChangesAsync();
 
         if (TempData != null)
         {
-            TempData["SuccessMessage"] = $"Shipment {entry.JpKey} relocated to {newStagingLocation}.";
+            TempData["SuccessMessage"] = $"Shipment {entry.JpKey} relocated to {formattedStaging}.";
         }
 
         return RedirectWithFilters();
@@ -659,7 +682,7 @@ public class ReceivingLogModel : PageModel
     {
         var entry = await _context.ReceivingLogs.FindAsync(entryId);
         if (entry == null) return NotFound(new { error = "Shipment not found" });
-        if (!_personaService.CanAccessYard(entry.YardName)) return Forbid();
+        if (!_personaService.CanPerformFloorOps(entry.YardName)) return Forbid();
 
         // Read-only GET: do not mutate entry.Status or SaveChangesAsync here.
 
@@ -810,12 +833,13 @@ public class ReceivingLogModel : PageModel
             .OrderBy(b => b)
             .ToList();
 
-        var standardYardLocations = new[] { "Walkway", "Pipeyard", "1A11", "Quarantine", "Bay 1", "Bay 2" };
-        foreach (var def in standardYardLocations)
+        foreach (var def in YardLocationsCatalog.AllLocations)
         {
             if (!binLocations.Contains(def, StringComparer.OrdinalIgnoreCase))
                 binLocations.Add(def);
         }
+        if (!binLocations.Contains(YardLocationsCatalog.Quarantine, StringComparer.OrdinalIgnoreCase))
+            binLocations.Add(YardLocationsCatalog.Quarantine);
 
         // Lookup dictionary mapping BOM ID / Description to previously logged HT#, Serial#, Bin (bins yard-scoped)
         var catalog = materials
@@ -1033,13 +1057,39 @@ public class ReceivingLogModel : PageModel
         }
     }
 
+    private static bool TryNormalizeInspectionLineLocation(
+        string? rawLocation,
+        string? detail,
+        bool allowQuarantine,
+        decimal quantityReceived,
+        string defaultStaging,
+        out string formattedLocation,
+        out string? errorMessage)
+    {
+        formattedLocation = string.Empty;
+        errorMessage = null;
+
+        if (string.IsNullOrWhiteSpace(rawLocation))
+        {
+            if (quantityReceived <= 0 && string.IsNullOrWhiteSpace(detail))
+            {
+                return true;
+            }
+
+            var fallback = string.IsNullOrWhiteSpace(defaultStaging) ? "Walkway" : defaultStaging;
+            return YardLocationsCatalog.TryFormatLocation(fallback, detail, out formattedLocation, out errorMessage, allowQuarantine: false);
+        }
+
+        return YardLocationsCatalog.TryFormatLocation(rawLocation, detail, out formattedLocation, out errorMessage, allowQuarantine);
+    }
+
     public async Task<IActionResult> OnPostSaveInspectionDraftAsync([FromBody] InspectionDraftRequest request)
     {
         if (request == null || request.EntryId <= 0) return BadRequest();
 
         var entry = await _context.ReceivingLogs.FindAsync(request.EntryId);
         if (entry == null) return NotFound();
-        if (!_personaService.CanAccessYard(entry.YardName)) return Forbid();
+        if (!_personaService.CanPerformFloorOps(entry.YardName)) return Forbid();
 
         if (entry.Status == "Landed - Pending Inspection" || entry.Status == "In Yard")
         {
@@ -1052,8 +1102,19 @@ public class ReceivingLogModel : PageModel
             entry.ReceiverName = request.ReceiverName.Trim();
         }
 
+        var lines = request.Lines ?? new List<InspectionLineDto>();
+        foreach (var l in lines)
+        {
+            if (!string.IsNullOrWhiteSpace(l.StorageLocation) &&
+                !string.IsNullOrWhiteSpace(l.StorageLocationDetail) &&
+                YardLocationsCatalog.TryFormatLocation(l.StorageLocation, l.StorageLocationDetail, out var combinedLoc, out _, allowQuarantine: l.HasError))
+            {
+                l.StorageLocation = combinedLoc;
+            }
+        }
+
         entry.InspectionNotes = request.InspectionNotes;
-        SyncInspectionLinesAndErrors(entry, request.Lines ?? new List<InspectionLineDto>(), request.ReceiverName);
+        SyncInspectionLinesAndErrors(entry, lines, request.ReceiverName);
 
         await _context.SaveChangesAsync();
 
@@ -1070,7 +1131,27 @@ public class ReceivingLogModel : PageModel
 
         var entry = await _context.ReceivingLogs.FindAsync(request.EntryId);
         if (entry == null) return NotFound();
-        if (!_personaService.CanAccessYard(entry.YardName)) return Forbid();
+        if (!_personaService.CanPerformFloorOps(entry.YardName)) return Forbid();
+
+        var lines = request.Lines ?? new List<InspectionLineDto>();
+        var defaultStaging = !string.IsNullOrWhiteSpace(entry.StagingLocation) ? entry.StagingLocation.Trim() : "Walkway";
+        for (int i = 0; i < lines.Count; i++)
+        {
+            var l = lines[i];
+            if (!TryNormalizeInspectionLineLocation(
+                    l.StorageLocation,
+                    l.StorageLocationDetail,
+                    allowQuarantine: l.HasError,
+                    l.QuantityReceivedThisShipment,
+                    defaultStaging,
+                    out var formattedLoc,
+                    out var locErr))
+            {
+                var lineLabel = !string.IsNullOrWhiteSpace(l.PoLineNumber) ? l.PoLineNumber : (i + 1).ToString();
+                return BadRequest(new { success = false, error = $"Line {lineLabel}: {locErr}" });
+            }
+            l.StorageLocation = formattedLoc;
+        }
 
         entry.Status = "Pending Admin Approval";
         entry.ReceiveStartTime ??= DateTime.Now;
@@ -1082,7 +1163,7 @@ public class ReceivingLogModel : PageModel
         }
 
         entry.InspectionNotes = request.InspectionNotes;
-        SyncInspectionLinesAndErrors(entry, request.Lines ?? new List<InspectionLineDto>(), request.ReceiverName);
+        SyncInspectionLinesAndErrors(entry, lines, request.ReceiverName);
 
         await _context.SaveChangesAsync();
 
@@ -1102,7 +1183,7 @@ public class ReceivingLogModel : PageModel
     {
         var entry = await _context.ReceivingLogs.FindAsync(entryId);
         if (entry == null) return NotFound();
-        if (!_personaService.CanAccessYard(entry.YardName)) return Forbid();
+        if (!_personaService.CanApproveDepartmentExit(entry.YardName)) return Forbid();
 
         if (string.Equals(entry.Status, "Approved - Pending QA", StringComparison.OrdinalIgnoreCase) ||
             string.Equals(entry.Status, "Complete", StringComparison.OrdinalIgnoreCase))
@@ -1112,16 +1193,6 @@ public class ReceivingLogModel : PageModel
                 TempData["WarningMessage"] = $"Shipment {entry.JpKey} has already been approved ({entry.Status}).";
             }
             return RedirectWithFilters();
-        }
-
-        entry.Status = "Approved - Pending QA";
-        entry.ReceivingCompletedAt = DateTime.Now;
-
-        if (!string.IsNullOrWhiteSpace(adminNotes))
-        {
-            entry.Notes = string.IsNullOrWhiteSpace(entry.Notes)
-                ? $"[Admin Audit Approved]: {adminNotes}"
-                : $"{entry.Notes} | [Admin Audit Approved]: {adminNotes}";
         }
 
         var lines = await _context.InspectionLines
@@ -1161,9 +1232,51 @@ public class ReceivingLogModel : PageModel
             catch { }
         }
 
+        var defaultStaging = !string.IsNullOrWhiteSpace(entry.StagingLocation) ? entry.StagingLocation.Trim() : "Walkway";
+
+        // Validate every non-quarantine physical line storage location against the 23 canonical yard locations BEFORE mutating entry/ledger
+        var resolvedLineBins = new Dictionary<InspectionLineItem, string>();
+        foreach (var line in lines.Where(l => l.QuantityReceivedThisShipment > 0))
+        {
+            bool routeToQuarantine = line.HasError && !IsPureQuantityShortage(line);
+            if (routeToQuarantine)
+            {
+                resolvedLineBins[line] = YardLocationsCatalog.Quarantine;
+                continue;
+            }
+
+            if (!TryNormalizeInspectionLineLocation(
+                    line.StorageLocation,
+                    detail: null,
+                    allowQuarantine: false,
+                    line.QuantityReceivedThisShipment,
+                    defaultStaging,
+                    out var formattedBin,
+                    out var locErr))
+            {
+                if (TempData != null)
+                {
+                    TempData["WarningMessage"] = $"Line {line.PoLineNumber}: {locErr}";
+                }
+                return RedirectWithFilters();
+            }
+
+            line.StorageLocation = formattedBin;
+            resolvedLineBins[line] = formattedBin;
+        }
+
+        entry.Status = "Approved - Pending QA";
+        entry.ReceivingCompletedAt = DateTime.Now;
+
+        if (!string.IsNullOrWhiteSpace(adminNotes))
+        {
+            entry.Notes = string.IsNullOrWhiteSpace(entry.Notes)
+                ? $"[Admin Audit Approved]: {adminNotes}"
+                : $"{entry.Notes} | [Admin Audit Approved]: {adminNotes}";
+        }
+
         var entryYard = ResolveYardName(entry.YardName);
         bool isInterYardTransfer = entry.SourceBolId.HasValue;
-        var defaultStaging = !string.IsNullOrWhiteSpace(entry.StagingLocation) ? entry.StagingLocation.Trim() : "Walkway";
 
         var existingErrors = await _context.InspectionErrors
             .Where(e => e.ReceivingLogEntryId == entryId)
@@ -1181,9 +1294,7 @@ public class ReceivingLogModel : PageModel
         int addedCount = 0;
         foreach (var line in lines.Where(l => l.QuantityReceivedThisShipment > 0))
         {
-            var effectiveBin = !string.IsNullOrWhiteSpace(line.StorageLocation)
-                ? line.StorageLocation.Trim()
-                : defaultStaging;
+            var effectiveBin = resolvedLineBins[line];
 
             bool routeToQuarantine = line.HasError && !IsPureQuantityShortage(line);
 
@@ -1469,7 +1580,7 @@ public class ReceivingLogModel : PageModel
     {
         var entry = await _context.ReceivingLogs.FindAsync(entryId);
         if (entry == null) return NotFound();
-        if (!_personaService.CanAccessYard(entry.YardName)) return Forbid();
+        if (!_personaService.CanApproveDepartmentExit(entry.YardName)) return Forbid();
 
         entry.Status = "Inspecting";
         entry.InspectionNotes = $"[Returned by Admin]: {returnReason} | Previous: {entry.InspectionNotes}";

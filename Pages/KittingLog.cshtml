@@ -1,0 +1,1014 @@
+@page
+@model MaterialsAlstar.Pages.KittingLogModel
+@using System.Text.Json
+@using MaterialsAlstar.Services
+@{
+    ViewData["Title"] = "Kitting & Staging Log";
+    string NextDir(string col) =>
+        string.Equals(Model.SortBy, col, StringComparison.OrdinalIgnoreCase) &&
+        string.Equals(Model.SortDir, "asc", StringComparison.OrdinalIgnoreCase)
+            ? "desc"
+            : "asc";
+    string SortIcon(string col)
+    {
+        if (!string.Equals(Model.SortBy, col, StringComparison.OrdinalIgnoreCase)) return "↕";
+        return string.Equals(Model.SortDir, "asc", StringComparison.OrdinalIgnoreCase) ? "↑" : "↓";
+    }
+    var activeFilter = (Model.StatusFilter ?? "All").Trim();
+    var locationsJson = JsonSerializer.Serialize(YardLocationsCatalog.AllLocations);
+    var containerTypesJson = JsonSerializer.Serialize(YardLocationsCatalog.KitContainerTypes);
+    var departmentsJson = JsonSerializer.Serialize(YardLocationsCatalog.DestinationDepartments);
+    var detailRequiredJson = JsonSerializer.Serialize(YardLocationsCatalog.DetailRequiredLocations);
+}
+
+<link rel="stylesheet" href="~/css/kitting-log.css" asp-append-version="true" />
+
+<div class="container-fluid py-3">
+    <!-- Page Header -->
+    <div class="hs-page-header d-flex flex-wrap justify-content-between align-items-start gap-3 mb-3">
+        <div>
+            <div class="d-flex align-items-center gap-2 flex-wrap">
+                <h1 class="h3 mb-0 fw-bold">Kitting &amp; Staging Log</h1>
+                <span class="badge bg-secondary-subtle text-secondary-emphasis border">Reverse Receiving Workflow</span>
+                <span class="badge bg-info-subtle text-info-emphasis border">@Model.CurrentPersona.RoleTitle</span>
+                @if (!string.IsNullOrWhiteSpace(Model.ActiveClient) || !string.IsNullOrWhiteSpace(Model.ActiveJob))
+                {
+                    <span class="badge bg-warning-subtle text-warning-emphasis border">
+                        Scope: @(Model.ActiveClient ?? "All Clients") / @(Model.ActiveJob ?? "All Jobs")
+                    </span>
+                }
+            </div>
+            <p class="text-muted small mb-0 mt-1">
+                Keyed by <strong>BOL / Packing Slip #</strong> (single-job invariant). Pick shop stock into containers, assign canonical staging locations for live Inventory sync, and route to Materials Admin for custody-exit sign-off.
+            </p>
+        </div>
+        <div class="d-flex align-items-center gap-2">
+            <a asp-page="/Shipping" class="btn btn-sm btn-outline-secondary">
+                Go to Shipping / Create Pick List
+            </a>
+        </div>
+    </div>
+
+    @if (!string.IsNullOrWhiteSpace(Model.StatusMessage))
+    {
+        <div class="alert alert-success alert-dismissible fade show py-2 small fw-semibold" role="alert">
+            @Model.StatusMessage
+            <button type="button" class="btn-close btn-sm" data-bs-dismiss="alert" aria-label="Close"></button>
+        </div>
+    }
+    @if (!string.IsNullOrWhiteSpace(Model.ErrorMessage))
+    {
+        <div class="alert alert-danger alert-dismissible fade show py-2 small fw-semibold" role="alert">
+            @Model.ErrorMessage
+            <button type="button" class="btn-close btn-sm" data-bs-dismiss="alert" aria-label="Close"></button>
+        </div>
+    }
+
+    <!-- KPI Strip -->
+    <div class="alstar-metric-strip row g-2 mb-3">
+        <div class="col-6 col-lg-3">
+            <a asp-page="/KittingLog" asp-route-StatusFilter="Open" asp-route-SearchTerm="@Model.SearchTerm"
+               class="alstar-metric-card kit-open kit-metric-card d-block p-3 rounded border @(activeFilter.Equals("Open", StringComparison.OrdinalIgnoreCase) ? "kit-metric-active" : "")">
+                <div class="small text-muted fw-semibold text-uppercase">Open Pick Lists</div>
+                <div class="fs-3 fw-bold mt-1">@Model.OpenCount</div>
+                <div class="alstar-metric-sub">Awaiting kitter pickup</div>
+            </a>
+        </div>
+        <div class="col-6 col-lg-3">
+            <a asp-page="/KittingLog" asp-route-StatusFilter="InProgress" asp-route-SearchTerm="@Model.SearchTerm"
+               class="alstar-metric-card kit-progress kit-metric-card d-block p-3 rounded border @(activeFilter.Equals("InProgress", StringComparison.OrdinalIgnoreCase) ? "kit-metric-active" : "")">
+                <div class="d-flex justify-content-between align-items-center">
+                    <span class="small text-muted fw-semibold text-uppercase">In Progress Kitting</span>
+                    @if (Model.ConflictCount > 0)
+                    {
+                        <span class="kit-conflict-pill">@Model.ConflictCount Conflict</span>
+                    }
+                </div>
+                <div class="fs-3 fw-bold mt-1">@Model.InProgressCount</div>
+                <div class="alstar-metric-sub">Live staged in Inventory</div>
+            </a>
+        </div>
+        <div class="col-6 col-lg-3">
+            <a asp-page="/KittingLog" asp-route-StatusFilter="PendingReview" asp-route-SearchTerm="@Model.SearchTerm"
+               class="alstar-metric-card kit-review kit-metric-card d-block p-3 rounded border @(activeFilter.Equals("PendingReview", StringComparison.OrdinalIgnoreCase) ? "kit-metric-active" : "")">
+                <div class="small text-muted fw-semibold text-uppercase">Staged — Pending Admin Review</div>
+                <div class="fs-3 fw-bold mt-1">@Model.PendingReviewCount</div>
+                <div class="alstar-metric-sub">Awaiting custody sign-off</div>
+            </a>
+        </div>
+        <div class="col-6 col-lg-3">
+            <a asp-page="/KittingLog" asp-route-StatusFilter="ApprovedComplete" asp-route-SearchTerm="@Model.SearchTerm"
+               class="alstar-metric-card kit-complete kit-metric-card d-block p-3 rounded border @(activeFilter.Equals("ApprovedComplete", StringComparison.OrdinalIgnoreCase) ? "kit-metric-active" : "")">
+                <div class="small text-muted fw-semibold text-uppercase">Approved / Complete</div>
+                <div class="fs-3 fw-bold mt-1">@Model.ApprovedCompleteCount</div>
+                <div class="alstar-metric-sub">Ready for Driver or Released</div>
+            </a>
+        </div>
+    </div>
+
+    <!-- Search & Status Filter Toolbar -->
+    <div class="hs-toolbar card mb-3">
+        <div class="card-body py-2 px-3 d-flex flex-wrap align-items-center justify-content-between gap-2">
+            <div class="kit-filter-tabs">
+                <a asp-page="/KittingLog" asp-route-StatusFilter="All" asp-route-SearchTerm="@Model.SearchTerm"
+                   class="kit-filter-tab @(activeFilter.Equals("All", StringComparison.OrdinalIgnoreCase) ? "active" : "")">All</a>
+                <a asp-page="/KittingLog" asp-route-StatusFilter="Open" asp-route-SearchTerm="@Model.SearchTerm"
+                   class="kit-filter-tab @(activeFilter.Equals("Open", StringComparison.OrdinalIgnoreCase) ? "active" : "")">Open Pick Lists</a>
+                <a asp-page="/KittingLog" asp-route-StatusFilter="InProgress" asp-route-SearchTerm="@Model.SearchTerm"
+                   class="kit-filter-tab @(activeFilter.Equals("InProgress", StringComparison.OrdinalIgnoreCase) ? "active" : "")">In Progress</a>
+                <a asp-page="/KittingLog" asp-route-StatusFilter="PendingReview" asp-route-SearchTerm="@Model.SearchTerm"
+                   class="kit-filter-tab @(activeFilter.Equals("PendingReview", StringComparison.OrdinalIgnoreCase) ? "active" : "")">Pending Admin Review</a>
+                <a asp-page="/KittingLog" asp-route-StatusFilter="ApprovedComplete" asp-route-SearchTerm="@Model.SearchTerm"
+                   class="kit-filter-tab @(activeFilter.Equals("ApprovedComplete", StringComparison.OrdinalIgnoreCase) ? "active" : "")">Approved / Complete</a>
+            </div>
+
+            <form method="get" class="d-flex align-items-center gap-2 flex-grow-1 flex-md-grow-0">
+                <input type="hidden" name="StatusFilter" value="@Model.StatusFilter" />
+                <input type="hidden" name="SortBy" value="@Model.SortBy" />
+                <input type="hidden" name="SortDir" value="@Model.SortDir" />
+                @if (Model.CurrentPersona.IsDevAdmin)
+                {
+                    <select name="YardFilter" class="form-select form-select-sm" style="max-width: 170px;" aria-label="Filter by Yard" onchange="this.form.submit()">
+                        <option value="all" selected="@(string.Equals(Model.YardFilter, "all", StringComparison.OrdinalIgnoreCase))">All 4 Yards</option>
+                        @foreach (var y in Model.YardOptions)
+                        {
+                            <option value="@y" selected="@(string.Equals(Model.YardFilter, y, StringComparison.OrdinalIgnoreCase))">@y</option>
+                        }
+                    </select>
+                }
+                <input type="search"
+                       name="SearchTerm"
+                       value="@Model.SearchTerm"
+                       class="form-control form-control-sm"
+                       style="min-width: 260px;"
+                       placeholder="Search BOL #, Job #, BOM ID, Desc, Ship To, Custody..." />
+                <button type="submit" class="btn btn-sm btn-primary">Search</button>
+                @if (!string.IsNullOrWhiteSpace(Model.SearchTerm) || !activeFilter.Equals("All", StringComparison.OrdinalIgnoreCase))
+                {
+                    <a asp-page="/KittingLog" class="btn btn-sm btn-outline-secondary">Reset</a>
+                }
+            </form>
+        </div>
+    </div>
+
+    <!-- Main Kitting Log Table -->
+    <div class="card shadow-sm">
+        <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0 kit-table">
+                <thead>
+                    <tr class="small text-uppercase text-muted">
+                        <th>
+                            <a asp-page="/KittingLog" asp-route-StatusFilter="@Model.StatusFilter" asp-route-SearchTerm="@Model.SearchTerm" asp-route-SortBy="BolNumber" asp-route-SortDir="@NextDir("BolNumber")">
+                                BOL / Packing Slip # @SortIcon("BolNumber")
+                            </a>
+                        </th>
+                        <th>
+                            <a asp-page="/KittingLog" asp-route-StatusFilter="@Model.StatusFilter" asp-route-SearchTerm="@Model.SearchTerm" asp-route-SortBy="JobNumber" asp-route-SortDir="@NextDir("JobNumber")">
+                                Job # @SortIcon("JobNumber")
+                            </a>
+                        </th>
+                        <th>
+                            <a asp-page="/KittingLog" asp-route-StatusFilter="@Model.StatusFilter" asp-route-SearchTerm="@Model.SearchTerm" asp-route-SortBy="OriginYard" asp-route-SortDir="@NextDir("OriginYard")">
+                                Origin Yard @SortIcon("OriginYard")
+                            </a>
+                        </th>
+                        <th>
+                            <a asp-page="/KittingLog" asp-route-StatusFilter="@Model.StatusFilter" asp-route-SearchTerm="@Model.SearchTerm" asp-route-SortBy="DestinationDepartment" asp-route-SortDir="@NextDir("DestinationDepartment")">
+                                Dest. Dept / Ship To @SortIcon("DestinationDepartment")
+                            </a>
+                        </th>
+                        <th>Priorities</th>
+                        <th>
+                            <a asp-page="/KittingLog" asp-route-StatusFilter="@Model.StatusFilter" asp-route-SearchTerm="@Model.SearchTerm" asp-route-SortBy="PickedProgress" asp-route-SortDir="@NextDir("PickedProgress")">
+                                Picked / Ordered @SortIcon("PickedProgress")
+                            </a>
+                        </th>
+                        <th>Containers</th>
+                        <th>
+                            <a asp-page="/KittingLog" asp-route-StatusFilter="@Model.StatusFilter" asp-route-SearchTerm="@Model.SearchTerm" asp-route-SortBy="Status" asp-route-SortDir="@NextDir("Status")">
+                                Status @SortIcon("Status")
+                            </a>
+                        </th>
+                        <th>
+                            <a asp-page="/KittingLog" asp-route-StatusFilter="@Model.StatusFilter" asp-route-SearchTerm="@Model.SearchTerm" asp-route-SortBy="RevisionVersion" asp-route-SortDir="@NextDir("RevisionVersion")">
+                                Rev @SortIcon("RevisionVersion")
+                            </a>
+                        </th>
+                        <th class="text-end">Action</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @if (Model.Entries.Count == 0)
+                    {
+                        <tr>
+                            <td colspan="10" class="text-center py-5 text-muted">
+                                No Kitting Pick Lists match your current yard, job scope, or filter.
+                            </td>
+                        </tr>
+                    }
+                    else
+                    {
+                        @foreach (var item in Model.Entries)
+                        {
+                            var activeLines = item.LineItems.Where(l => !l.WasRemovedByAdmin).ToList();
+                            var totalOrdered = activeLines.Sum(l => l.QuantityOrdered);
+                            var totalPicked = item.LineItems.Sum(l => l.QuantityPicked);
+                            var hasConflict = item.LineItems.Any(l => l.HasPickedConflict);
+                            var previewBoms = string.Join(", ", activeLines.Take(3).Select(l => string.IsNullOrWhiteSpace(l.BomId) ? l.Description : l.BomId));
+
+                            <tr class="@(hasConflict ? "kit-row-conflict" : "")"
+                                data-kitting-row
+                                data-id="@item.Id"
+                                data-bol="@item.BolNumber"
+                                data-job="@item.JobNumber"
+                                data-yard="@item.OriginYard"
+                                data-dept="@item.DestinationDepartment"
+                                data-shipto="@item.ShipTo"
+                                data-custody="@(item.CustodyTransferredTo ?? "In Materials Dept Custody")"
+                                data-summary="@(item.AdminChangeSummary ?? "")"
+                                data-boms="@previewBoms"
+                                data-status="@item.Status"
+                                onclick="window.KittingLogApp.openWorkbench(@item.Id)">
+                                <td>
+                                    <div class="fw-bold font-monospace">@item.BolNumber</div>
+                                    <div class="small text-muted">@item.Type</div>
+                                </td>
+                                <td>
+                                    <span class="fw-semibold">@item.JobNumber</span>
+                                    <div class="small text-muted">@item.ClientName</div>
+                                </td>
+                                <td><span class="badge bg-light text-dark border">@item.OriginYard</span></td>
+                                <td>
+                                    <div class="fw-semibold">@item.DestinationDepartment</div>
+                                    <div class="small text-muted text-truncate" style="max-width: 210px;">@item.ShipTo</div>
+                                    @if (!string.IsNullOrWhiteSpace(item.CustodyTransferredTo))
+                                    {
+                                        <div class="small text-success fw-semibold">↳ @item.CustodyTransferredTo</div>
+                                    }
+                                </td>
+                                <td><span class="font-monospace small">@item.Priorities</span></td>
+                                <td>
+                                    <div class="fw-bold">@totalPicked.ToString("0.##") / @totalOrdered.ToString("0.##")</div>
+                                    <div class="small text-muted">@activeLines.Count line(s)</div>
+                                </td>
+                                <td class="small">
+                                    @if (item.AssemblyCartCount > 0) { <span class="badge bg-secondary-subtle text-secondary-emphasis border me-1">Cart: @item.AssemblyCartCount</span> }
+                                    @if (item.PalletCount > 0) { <span class="badge bg-secondary-subtle text-secondary-emphasis border me-1">Pallet: @item.PalletCount</span> }
+                                    @if (item.CrateCount > 0) { <span class="badge bg-secondary-subtle text-secondary-emphasis border me-1">Crate: @item.CrateCount</span> }
+                                    @if (item.BoxCount > 0) { <span class="badge bg-secondary-subtle text-secondary-emphasis border">Box: @item.BoxCount</span> }
+                                    @if (item.AssemblyCartCount + item.PalletCount + item.CrateCount + item.BoxCount == 0)
+                                    {
+                                        <span class="text-muted">—</span>
+                                    }
+                                </td>
+                                <td>
+                                    <span class="kit-badge @KittingLogModel.GetStatusBadgeClass(item.Status)">@item.Status</span>
+                                    @if (hasConflict)
+                                    {
+                                        <div class="mt-1"><span class="kit-conflict-pill">Admin Conflict</span></div>
+                                    }
+                                </td>
+                                <td>
+                                    <span class="kit-rev-pill">v@(item.RevisionVersion)</span>
+                                </td>
+                                <td class="text-end" onclick="event.stopPropagation()">
+                                    <button type="button"
+                                            class="btn btn-sm @(item.Status.StartsWith("Staged") && Model.CanApproveDepartmentExit(item.OriginYard) ? "btn-primary" : "btn-outline-primary")"
+                                            onclick="window.KittingLogApp.openWorkbench(@item.Id)">
+                                        @(item.Status.StartsWith("Staged") ? "Review / Trail" : "Open Workbench")
+                                    </button>
+                                </td>
+                            </tr>
+                        }
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <!-- Sticky Bottom Hover Inspector -->
+    <div id="kitHoverInspector" class="kit-hover-inspector">
+        <div>
+            <span class="text-muted text-uppercase fw-bold small me-2">Hover Inspector:</span>
+            <strong id="insBol">Hover a row</strong>
+            <span class="mx-2 text-muted">|</span>
+            <span id="insJob" class="text-muted">Job —</span>
+            <span class="mx-2 text-muted">|</span>
+            <span id="insDept" class="text-muted">Dept —</span>
+        </div>
+        <div class="text-muted small">
+            <span id="insBoms">BOMs: —</span>
+            <span class="mx-2">|</span>
+            <span id="insCustody">Custody: —</span>
+        </div>
+    </div>
+</div>
+
+<!-- Kitter Picking Workbench Modal -->
+<div class="modal fade" id="kittingWorkbenchModal" tabindex="-1" aria-labelledby="workbenchModalTitle" aria-hidden="true">
+    <div class="modal-dialog modal-xl modal-fullscreen-lg-down modal-dialog-scrollable">
+        <div class="modal-content">
+            <div class="modal-header kit-workbench-header">
+                <div>
+                    <h5 class="modal-title fw-bold mb-0" id="workbenchModalTitle">Kitting Workbench</h5>
+                    <div class="small text-light opacity-75" id="workbenchModalSubtitle">Loading Pick List...</div>
+                </div>
+                <div class="d-flex align-items-center gap-2">
+                    <span id="wbStatusBadge" class="kit-badge kit-badge-open">Open</span>
+                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+            </div>
+
+            <div class="modal-body">
+                @Html.AntiForgeryToken()
+
+                <!-- Live Admin Edit Notification Banner (4s polling) -->
+                <div id="wbLiveRevBanner" class="kit-live-rev-banner mb-3 d-none" role="alert">
+                    <div>
+                        <span class="me-1">⚠</span>
+                        <span id="wbLiveRevText">Pick List updated by Admin — Reload lines to see highlighted changes.</span>
+                    </div>
+                    <button type="button" class="btn btn-sm btn-dark fw-bold" onclick="window.KittingLogApp.reloadActiveWorkbench()">
+                        Reload Lines
+                    </button>
+                </div>
+
+                <!-- Header Feedback Alert inside modal -->
+                <div id="wbAlertBox" class="alert py-2 small fw-semibold d-none" role="alert"></div>
+
+                <!-- Header Metadata Strip -->
+                <div class="kit-meta-grid mb-3">
+                    <div>
+                        <div class="kit-meta-label">BOL / Packing Slip #</div>
+                        <div class="kit-meta-value font-monospace" id="wbBol">—</div>
+                    </div>
+                    <div>
+                        <div class="kit-meta-label">Single Job #</div>
+                        <div class="kit-meta-value" id="wbJob">—</div>
+                    </div>
+                    <div>
+                        <div class="kit-meta-label">Origin Yard</div>
+                        <div class="kit-meta-value" id="wbYard">—</div>
+                    </div>
+                    <div>
+                        <div class="kit-meta-label">Destination Dept</div>
+                        <div class="kit-meta-value" id="wbDept">—</div>
+                    </div>
+                    <div>
+                        <div class="kit-meta-label">Ship To</div>
+                        <div class="kit-meta-value" id="wbShipTo">—</div>
+                    </div>
+                    <div>
+                        <div class="kit-meta-label">Priorities</div>
+                        <div class="kit-meta-value font-monospace" id="wbPriorities">—</div>
+                    </div>
+                    <div>
+                        <div class="kit-meta-label">Revision</div>
+                        <div class="kit-meta-value"><span class="kit-rev-pill" id="wbRev">v1</span></div>
+                    </div>
+                    <div>
+                        <div class="kit-meta-label">Picked / Ordered</div>
+                        <div class="kit-meta-value" id="wbTotals">0 / 0</div>
+                    </div>
+                </div>
+
+                <!-- Admin Edit Summary & Container Summary -->
+                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+                    <div id="wbAdminEditInfo" class="small text-muted"></div>
+                    <div class="d-flex flex-wrap gap-2 small fw-semibold" id="wbContainers">
+                        <span class="badge bg-secondary-subtle text-secondary-emphasis border">Assembly Carts: <span id="wbCartCount">0</span></span>
+                        <span class="badge bg-secondary-subtle text-secondary-emphasis border">Pallets: <span id="wbPalletCount">0</span></span>
+                        <span class="badge bg-secondary-subtle text-secondary-emphasis border">Crates: <span id="wbCrateCount">0</span></span>
+                        <span class="badge bg-secondary-subtle text-secondary-emphasis border">Boxes: <span id="wbBoxCount">0</span></span>
+                    </div>
+                </div>
+
+                <!-- Picking Lines Form (supports both AJAX JSON and progressive-enhancement POST) -->
+                <form id="wbPickForm" method="post" asp-page-handler="SavePickProgress">
+                    <input type="hidden" name="id" id="wbFormId" value="" />
+                    <input type="hidden" name="SearchTerm" value="@Model.SearchTerm" />
+                    <input type="hidden" name="StatusFilter" value="@Model.StatusFilter" />
+                    <input type="hidden" name="SortBy" value="@Model.SortBy" />
+                    <input type="hidden" name="SortDir" value="@Model.SortDir" />
+
+                    <div class="table-responsive border rounded mb-3">
+                        <table class="table table-sm align-middle mb-0">
+                            <thead class="table-light small text-uppercase">
+                                <tr>
+                                    <th style="min-width: 210px;">BOM ID / Description</th>
+                                    <th>Ordered / On-Hand</th>
+                                    <th>Source Bin</th>
+                                    <th style="min-width: 170px;">Heat #</th>
+                                    <th style="width: 110px;">Qty Picked</th>
+                                    <th style="min-width: 185px;">Container &amp; Kit Loc</th>
+                                    <th style="min-width: 215px;">Stage Location (23 Canonical)</th>
+                                </tr>
+                            </thead>
+                            <tbody id="wbLinesBody">
+                                <tr><td colspan="7" class="text-center py-4 text-muted">Select a Pick List to begin...</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+
+                    <!-- Floor Action Bar -->
+                    <div id="wbFloorActions" class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+                        <div class="d-flex flex-wrap gap-2">
+                            <button type="button" id="btnStartKitting" class="btn btn-outline-primary btn-sm fw-semibold d-none" onclick="window.KittingLogApp.startKitting()">
+                                Start Kitting
+                            </button>
+                            <button type="button" id="btnMatchAll" class="btn btn-outline-secondary btn-sm" onclick="window.KittingLogApp.matchAllOrdered()">
+                                Fill Remaining Ordered Qty
+                            </button>
+                        </div>
+                        <div class="d-flex flex-wrap gap-2">
+                            <button type="button" id="btnSavePickProgress" class="btn btn-primary btn-sm fw-semibold" onclick="window.KittingLogApp.savePickProgress()">
+                                Save Pick Progress (Live Stage)
+                            </button>
+                            <button type="button" id="btnSubmitStaged" class="btn btn-success btn-sm fw-semibold" onclick="window.KittingLogApp.submitStaged()">
+                                Submit Staged for Admin Review
+                            </button>
+                        </div>
+                    </div>
+                </form>
+
+                <!-- Admin-Only Custody-Exit Gate Panel -->
+                <div id="wbCustodyGatePanel" class="kit-custody-gate mb-3 d-none">
+                    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+                        <h6 class="fw-bold mb-0">Materials Department Custody-Exit Gate</h6>
+                        <span id="wbAdminGateBadge" class="badge bg-warning-subtle text-warning-emphasis border d-none">
+                            Materials Admin Sign-Off Required for Custody Exit
+                        </span>
+                    </div>
+
+                    <div id="wbAdminApproveControls" class="d-none">
+                        <form id="wbApproveForm" method="post" asp-page-handler="ApproveExit" class="row g-2 align-items-end">
+                            <input type="hidden" name="id" id="wbApproveId" value="" />
+                            <input type="hidden" name="SearchTerm" value="@Model.SearchTerm" />
+                            <input type="hidden" name="StatusFilter" value="@Model.StatusFilter" />
+                            <input type="hidden" name="SortBy" value="@Model.SortBy" />
+                            <input type="hidden" name="SortDir" value="@Model.SortDir" />
+
+                            <div class="col-md-3">
+                                <label class="form-label small fw-semibold mb-1" for="wbDestDeptSelect">Destination Department</label>
+                                <select name="destinationDepartment" id="wbDestDeptSelect" class="form-select form-select-sm"></select>
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label small fw-semibold mb-1" for="wbCustodyRecipient">
+                                    Custody Recipient <span id="wbRecipientReqHint" class="text-danger">*</span>
+                                </label>
+                                <input type="text" name="custodyRecipient" id="wbCustodyRecipient" class="form-control form-control-sm"
+                                       placeholder="e.g. Peter M. (Assembly)" />
+                            </div>
+                            <div class="col-md-3">
+                                <label class="form-label small fw-semibold mb-1" for="wbApprovalNotes">Approval Notes</label>
+                                <input type="text" name="approvalNotes" id="wbApprovalNotes" class="form-control form-control-sm"
+                                       placeholder="Optional sign-off note" />
+                            </div>
+                            <div class="col-md-2 d-grid">
+                                <button type="submit" class="btn btn-success btn-sm fw-bold">Approve Exit</button>
+                            </div>
+                        </form>
+
+                        <form id="wbReturnForm" method="post" asp-page-handler="ReturnToKitter" class="row g-2 align-items-end mt-2 pt-2 border-top">
+                            <input type="hidden" name="id" id="wbReturnId" value="" />
+                            <input type="hidden" name="SearchTerm" value="@Model.SearchTerm" />
+                            <input type="hidden" name="StatusFilter" value="@Model.StatusFilter" />
+                            <input type="hidden" name="SortBy" value="@Model.SortBy" />
+                            <input type="hidden" name="SortDir" value="@Model.SortDir" />
+                            <div class="col-md-9">
+                                <input type="text" name="returnReason" class="form-control form-control-sm"
+                                       placeholder="Return reason for Kitter (e.g. Recount gaskets / re-stage to Walkway)" />
+                            </div>
+                            <div class="col-md-3 d-grid">
+                                <button type="submit" class="btn btn-outline-warning btn-sm fw-semibold">Return to Kitter</button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+
+                <!-- Custody Paper Trail Panel -->
+                <div>
+                    <h6 class="fw-bold small text-uppercase text-muted mb-2">Custody Paper Trail</h6>
+                    <div id="wbPaperTrail" class="kit-paper-trail small">
+                        <div class="text-muted">No custody events recorded yet.</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Hidden Helper Forms for Start Kitting & Submit Staged -->
+<form id="wbStartForm" method="post" asp-page-handler="StartKitting" class="d-none">
+    <input type="hidden" name="id" id="wbStartId" value="" />
+    <input type="hidden" name="SearchTerm" value="@Model.SearchTerm" />
+    <input type="hidden" name="StatusFilter" value="@Model.StatusFilter" />
+    <input type="hidden" name="SortBy" value="@Model.SortBy" />
+    <input type="hidden" name="SortDir" value="@Model.SortDir" />
+</form>
+<form id="wbSubmitStagedForm" method="post" asp-page-handler="SubmitStaged" class="d-none">
+    <input type="hidden" name="id" id="wbSubmitId" value="" />
+    <input type="hidden" name="SearchTerm" value="@Model.SearchTerm" />
+    <input type="hidden" name="StatusFilter" value="@Model.StatusFilter" />
+    <input type="hidden" name="SortBy" value="@Model.SortBy" />
+    <input type="hidden" name="SortDir" value="@Model.SortDir" />
+</form>
+
+@if (!string.IsNullOrEmpty(Model.ActiveEntryJson))
+{
+    <script id="kitting-preload-json" type="application/json">@Html.Raw(Model.ActiveEntryJson)</script>
+}
+
+@section Scripts {
+<script>
+(() => {
+    const ALL_LOCATIONS = @Html.Raw(locationsJson);
+    const CONTAINER_TYPES = @Html.Raw(containerTypesJson);
+    const DEST_DEPARTMENTS = @Html.Raw(departmentsJson);
+    const DETAIL_REQUIRED = new Set(@Html.Raw(detailRequiredJson));
+
+    let activeWorkbench = null;
+    let revPollTimer = null;
+
+    function esc(v) {
+        return String(v ?? '')
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;');
+    }
+
+    function getStatusBadgeClass(status) {
+        if (!status) return 'kit-badge-open';
+        if (status.startsWith('Open')) return 'kit-badge-open';
+        if (status.startsWith('In Progress')) return 'kit-badge-progress';
+        if (status.startsWith('Staged')) return 'kit-badge-review';
+        if (status.startsWith('Approved')) return 'kit-badge-approved';
+        return 'kit-badge-complete';
+    }
+
+    function getAntiForgeryToken() {
+        const el = document.querySelector('#kittingWorkbenchModal input[name="__RequestVerificationToken"]');
+        return el ? el.value : '';
+    }
+
+    function showAlert(msg, isError) {
+        const box = document.getElementById('wbAlertBox');
+        if (!box) return;
+        if (!msg) {
+            box.classList.add('d-none');
+            return;
+        }
+        box.className = `alert py-2 small fw-semibold ${isError ? 'alert-danger' : 'alert-success'}`;
+        box.textContent = msg;
+        box.classList.remove('d-none');
+    }
+
+    function getDetailPlaceholder(base) {
+        if (base === 'Warehouse Floor') return 'e.g. Aisle 1, Aisle 2';
+        if (base === 'Warehouse Bin') return 'e.g. 1C23, 3F42, 2B22';
+        if (base === 'Other') return 'e.g. Stratus, Issued to Peter M.';
+        return 'Optional location note';
+    }
+
+    function syncStageLocationInputs(scopeRoot) {
+        const root = scopeRoot || document;
+        root.querySelectorAll('[data-yard-location-select]').forEach(sel => {
+            const group = sel.closest('[data-yard-location-group]') || sel.parentElement;
+            const detail = group ? group.querySelector('[data-yard-location-detail]') : null;
+            if (!detail) return;
+            const val = sel.value || '';
+            const req = DETAIL_REQUIRED.has(val);
+            detail.placeholder = getDetailPlaceholder(val);
+            detail.required = req;
+            if (req) {
+                detail.classList.remove('d-none');
+            } else if (!detail.value) {
+                detail.classList.add('d-none');
+            }
+        });
+        window.AlstarLocations?.syncAll();
+    }
+
+    function renderWorkbench(wb) {
+        activeWorkbench = wb;
+        showAlert(null, false);
+        document.getElementById('wbLiveRevBanner')?.classList.add('d-none');
+
+        document.getElementById('workbenchModalTitle').textContent = `Pick List ${wb.bolNumber} — Job ${wb.jobNumber}`;
+        document.getElementById('workbenchModalSubtitle').textContent = `${wb.originYard} → ${wb.destinationDepartment} (${wb.shipTo})`;
+
+        const badge = document.getElementById('wbStatusBadge');
+        badge.className = `kit-badge ${getStatusBadgeClass(wb.status)}`;
+        badge.textContent = wb.status;
+
+        document.getElementById('wbBol').textContent = wb.bolNumber;
+        document.getElementById('wbJob').textContent = `${wb.jobNumber} (${wb.clientName})`;
+        document.getElementById('wbYard').textContent = wb.originYard;
+        document.getElementById('wbDept').textContent = wb.destinationDepartment;
+        document.getElementById('wbShipTo').textContent = wb.shipTo;
+        document.getElementById('wbPriorities').textContent = wb.priorities || '—';
+        document.getElementById('wbRev').textContent = `v${wb.revisionVersion}`;
+        document.getElementById('wbTotals').textContent = `${Number(wb.totalPicked).toFixed(2).replace(/\.00$/, '')} / ${Number(wb.totalOrdered).toFixed(2).replace(/\.00$/, '')}`;
+
+        document.getElementById('wbCartCount').textContent = wb.containerCounts?.assemblyCarts ?? 0;
+        document.getElementById('wbPalletCount').textContent = wb.containerCounts?.pallets ?? 0;
+        document.getElementById('wbCrateCount').textContent = wb.containerCounts?.crates ?? 0;
+        document.getElementById('wbBoxCount').textContent = wb.containerCounts?.boxes ?? 0;
+
+        const editInfo = document.getElementById('wbAdminEditInfo');
+        if (wb.lastAdminEditedBy) {
+            editInfo.innerHTML = `<span class="badge bg-warning-subtle text-warning-emphasis border me-1">Admin Edit</span> <strong>${esc(wb.lastAdminEditedBy)}</strong>: ${esc(wb.adminChangeSummary || 'Updated Pick List')}`;
+        } else {
+            editInfo.textContent = 'No post-release Admin edits.';
+        }
+
+        ['wbFormId', 'wbStartId', 'wbSubmitId', 'wbApproveId', 'wbReturnId'].forEach(fid => {
+            const el = document.getElementById(fid);
+            if (el) el.value = wb.id;
+        });
+
+        const canEditLines = wb.canPerformFloorOps && !wb.isLockedForPicking;
+        const tbody = document.getElementById('wbLinesBody');
+        if (!wb.lines || wb.lines.length === 0) {
+            tbody.innerHTML = '<tr><td colspan="7" class="text-center py-4 text-muted">No line items on this Pick List.</td></tr>';
+        } else {
+            tbody.innerHTML = wb.lines.map((l, idx) => {
+                let rowCls = '';
+                if (l.wasRemovedByAdmin) rowCls = 'kit-line-removed';
+                else if (l.wasAddedByAdmin) rowCls = 'kit-line-added';
+                else if (l.wasModifiedByAdmin) rowCls = 'kit-line-modified';
+                if (l.hasPickedConflict) rowCls += ' kit-line-conflict';
+
+                let diffBadges = '';
+                if (l.wasAddedByAdmin) diffBadges += '<span class="badge bg-info text-dark me-1">Added by Admin</span>';
+                if (l.wasModifiedByAdmin) {
+                    const prevStr = l.previousOrderedQuantity != null ? `${l.previousOrderedQuantity} → ${l.quantityOrdered}` : `${l.quantityOrdered}`;
+                    diffBadges += `<span class="badge bg-warning text-dark me-1">Admin Qty: ${esc(prevStr)}</span>`;
+                }
+                if (l.wasRemovedByAdmin) {
+                    const msg = l.quantityPicked > 0 ? 'Removed by Admin — set Picked = 0 to unstage' : 'Removed by Admin';
+                    diffBadges += `<span class="badge bg-danger me-1">${msg}</span>`;
+                }
+                if (l.hasPickedConflict) {
+                    diffBadges += '<span class="kit-conflict-pill">CONFLICT WITH ALREADY KITTED QTY</span>';
+                }
+                if (l.isCustomLine) {
+                    diffBadges += '<span class="badge bg-secondary-subtle text-secondary-emphasis border me-1">Custom Line</span>';
+                }
+
+                const heatChips = (l.heatChoices || []).map(h =>
+                    `<span class="kit-heat-chip ${h === l.selectedHeatNumber ? 'active' : ''}" data-heat-chip="${esc(h)}">${esc(h)}</span>`
+                ).join('');
+
+                const containerOpts = CONTAINER_TYPES.map(ct =>
+                    `<option value="${esc(ct)}" ${ct === l.kitContainerType ? 'selected' : ''}>${esc(ct)}</option>`
+                ).join('');
+
+                const locOpts = ['<option value="">-- Select Stage Location --</option>']
+                    .concat(ALL_LOCATIONS.map(loc =>
+                        `<option value="${esc(loc)}" ${loc === l.stageBaseLocation ? 'selected' : ''}>${esc(loc)}</option>`
+                    )).join('');
+
+                const disabledAttr = canEditLines ? '' : 'disabled';
+                const detailRequired = DETAIL_REQUIRED.has(l.stageBaseLocation || '');
+                const detailHidden = (!detailRequired && !l.stageLocationDetail) ? 'd-none' : '';
+
+                return `<tr class="${rowCls}" data-line-row data-line-id="${l.id}">
+                    <td>
+                        <input type="hidden" name="lines[${idx}].KittingLineItemId" value="${l.id}" />
+                        <div class="fw-bold font-monospace small">${esc(l.bomId || 'CUSTOM')}</div>
+                        <div class="small">${esc(l.description)}</div>
+                        <div class="mt-1">${diffBadges}</div>
+                        ${l.adminEditNote ? `<div class="small text-muted fst-italic mt-1">${esc(l.adminEditNote)}</div>` : ''}
+                    </td>
+                    <td>
+                        <div class="fw-bold">${l.quantityOrdered} <span class="text-muted small">${esc(l.unit)}</span></div>
+                        <div class="small ${l.availableOnHand > 0 ? 'text-success' : 'text-muted'}" data-avail-label="${l.id}">
+                            ${l.isCustomLine ? 'Custom (no ledger)' : `Avail: ${l.availableOnHand}`}
+                        </div>
+                    </td>
+                    <td class="small font-monospace">${esc(l.sourceBinLocation || '—')}</td>
+                    <td>
+                        <input type="text"
+                               name="lines[${idx}].SelectedHeatNumber"
+                               value="${esc(l.selectedHeatNumber)}"
+                               class="form-control form-control-sm font-monospace"
+                               data-heat-input
+                               placeholder="Heat #"
+                               ${disabledAttr} />
+                        <div class="mt-1">${heatChips}</div>
+                    </td>
+                    <td>
+                        <input type="number"
+                               name="lines[${idx}].QuantityPicked"
+                               value="${l.quantityPicked}"
+                               min="0"
+                               max="${l.wasRemovedByAdmin ? 0 : l.quantityOrdered}"
+                               step="any"
+                               data-qty-ordered="${l.wasRemovedByAdmin ? 0 : l.quantityOrdered}"
+                               data-qty-picked
+                               class="form-control form-control-sm fw-bold"
+                               ${disabledAttr} />
+                    </td>
+                    <td>
+                        <select name="lines[${idx}].KitContainerType"
+                                class="form-select form-select-sm mb-1"
+                                data-container-type
+                                ${disabledAttr}>
+                            ${containerOpts}
+                        </select>
+                        <input type="text"
+                               name="lines[${idx}].KitLocation"
+                               value="${esc(l.kitLocation)}"
+                               placeholder="e.g. Pallet 1, Cart 1"
+                               class="form-control form-control-sm"
+                               data-kit-location
+                               ${disabledAttr} />
+                    </td>
+                    <td>
+                        <div data-yard-location-group>
+                            <select name="lines[${idx}].StageBaseLocation"
+                                    class="form-select form-select-sm mb-1"
+                                    data-yard-location-select
+                                    ${disabledAttr}>
+                                ${locOpts}
+                            </select>
+                            <input type="text"
+                                   name="lines[${idx}].StageLocationDetail"
+                                   value="${esc(l.stageLocationDetail)}"
+                                   class="form-control form-control-sm ${detailHidden}"
+                                   data-yard-location-detail
+                                   placeholder="${esc(getDetailPlaceholder(l.stageBaseLocation))}"
+                                   ${detailRequired ? 'required' : ''}
+                                   ${disabledAttr} />
+                        </div>
+                    </td>
+                </tr>`;
+            }).join('');
+        }
+
+        // Bind heat chips and stage location change listeners
+        tbody.querySelectorAll('[data-heat-chip]').forEach(chip => {
+            chip.addEventListener('click', () => {
+                if (!canEditLines) return;
+                const row = chip.closest('[data-line-row]');
+                const input = row?.querySelector('[data-heat-input]');
+                if (input) input.value = chip.dataset.heatChip;
+                row?.querySelectorAll('[data-heat-chip]').forEach(c => c.classList.remove('active'));
+                chip.classList.add('active');
+            });
+        });
+
+        tbody.querySelectorAll('[data-yard-location-select]').forEach(sel => {
+            sel.addEventListener('change', () => syncStageLocationInputs(sel.closest('[data-yard-location-group]')));
+        });
+        syncStageLocationInputs(tbody);
+
+        // Floor actions visibility
+        const floorBar = document.getElementById('wbFloorActions');
+        const btnStart = document.getElementById('btnStartKitting');
+        const btnMatch = document.getElementById('btnMatchAll');
+        const btnSave = document.getElementById('btnSavePickProgress');
+        const btnSubmit = document.getElementById('btnSubmitStaged');
+
+        if (canEditLines) {
+            floorBar.classList.remove('d-none');
+            btnStart.classList.toggle('d-none', wb.status !== 'Open - Pending Kitting');
+            btnMatch.disabled = false;
+            btnSave.disabled = false;
+            btnSubmit.disabled = false;
+        } else {
+            floorBar.classList.add('d-none');
+        }
+
+        // Admin Custody-Exit Gate Panel
+        const gatePanel = document.getElementById('wbCustodyGatePanel');
+        const gateBadge = document.getElementById('wbAdminGateBadge');
+        const approveControls = document.getElementById('wbAdminApproveControls');
+        const deptSel = document.getElementById('wbDestDeptSelect');
+
+        if (wb.isPendingAdminReview || wb.custodyTransferredTo) {
+            gatePanel.classList.remove('d-none');
+            if (wb.isPendingAdminReview && wb.canApproveDepartmentExit) {
+                gateBadge.classList.add('d-none');
+                approveControls.classList.remove('d-none');
+                deptSel.innerHTML = DEST_DEPARTMENTS.map(d =>
+                    `<option value="${esc(d)}" ${d === wb.destinationDepartment ? 'selected' : ''}>${esc(d)}</option>`
+                ).join('');
+                updateRecipientRequirement();
+            } else if (wb.isPendingAdminReview) {
+                gateBadge.classList.remove('d-none');
+                approveControls.classList.add('d-none');
+            } else {
+                gateBadge.classList.add('d-none');
+                approveControls.classList.add('d-none');
+            }
+        } else {
+            gatePanel.classList.add('d-none');
+        }
+
+        // Paper Trail
+        const trailEl = document.getElementById('wbPaperTrail');
+        if (!wb.paperTrail || wb.paperTrail.length === 0) {
+            trailEl.innerHTML = '<div class="text-muted">No custody events recorded yet.</div>';
+        } else {
+            trailEl.innerHTML = wb.paperTrail.map(ev => {
+                const ts = ev.timestampUtc ? new Date(ev.timestampUtc).toLocaleString() : '';
+                return `<div class="kit-trail-item">
+                    <div class="d-flex justify-content-between align-items-center flex-wrap gap-1">
+                        <strong>${esc(ev.action)}</strong>
+                        <span class="text-muted">${esc(ts)}</span>
+                    </div>
+                    <div class="text-muted">${esc(ev.actorName)} <span class="badge bg-light text-dark border ms-1">${esc(ev.actorRole)}</span></div>
+                    <div>${esc(ev.details)}</div>
+                </div>`;
+            }).join('');
+        }
+
+        startRevisionPolling();
+    }
+
+    function updateRecipientRequirement() {
+        const dept = document.getElementById('wbDestDeptSelect')?.value || '';
+        const isDriver = dept.startsWith('Driver');
+        const input = document.getElementById('wbCustodyRecipient');
+        const hint = document.getElementById('wbRecipientReqHint');
+        if (input) input.required = !isDriver;
+        if (hint) hint.classList.toggle('d-none', isDriver);
+    }
+
+    document.getElementById('wbDestDeptSelect')?.addEventListener('change', updateRecipientRequirement);
+
+    function startRevisionPolling() {
+        stopRevisionPolling();
+        if (!activeWorkbench) return;
+        revPollTimer = setInterval(async () => {
+            if (!activeWorkbench) return;
+            try {
+                const res = await fetch(`/KittingLog?handler=CheckRevision&id=${activeWorkbench.id}&rev=${activeWorkbench.revisionVersion}`);
+                if (!res.ok) return;
+                const data = await res.json();
+                if (data.changed) {
+                    const banner = document.getElementById('wbLiveRevBanner');
+                    const txt = document.getElementById('wbLiveRevText');
+                    if (txt) {
+                        const who = data.lastEditedBy || 'Admin';
+                        const sum = data.changeSummary ? ` (${data.changeSummary})` : '';
+                        txt.textContent = `Pick List updated by Admin ${who} to v${data.revisionVersion}${sum} — Reload lines to see highlighted changes.`;
+                    }
+                    banner?.classList.remove('d-none');
+                }
+            } catch {
+                // Silent poll resilience
+            }
+        }, 4000);
+    }
+
+    function stopRevisionPolling() {
+        if (revPollTimer) {
+            clearInterval(revPollTimer);
+            revPollTimer = null;
+        }
+    }
+
+    const modalEl = document.getElementById('kittingWorkbenchModal');
+    modalEl?.addEventListener('hidden.bs.modal', stopRevisionPolling);
+
+    async function openWorkbench(id) {
+        const res = await fetch(`/KittingLog?handler=Workbench&id=${id}`, {
+            headers: { 'X-Requested-With': 'XMLHttpRequest' }
+        });
+        if (!res.ok) return;
+        const wb = await res.json();
+        renderWorkbench(wb);
+        const modal = bootstrap.Modal.getOrCreateInstance(modalEl);
+        modal.show();
+        window.AlstarLocations?.syncAll();
+    }
+
+    async function reloadActiveWorkbench() {
+        if (!activeWorkbench) return;
+        await openWorkbench(activeWorkbench.id);
+    }
+
+    function collectPickLines() {
+        const rows = document.querySelectorAll('#wbLinesBody [data-line-row]');
+        return Array.from(rows).map(row => ({
+            kittingLineItemId: parseInt(row.dataset.lineId, 10),
+            quantityPicked: parseFloat(row.querySelector('[data-qty-picked]')?.value || '0') || 0,
+            selectedHeatNumber: row.querySelector('[data-heat-input]')?.value || '',
+            kitContainerType: row.querySelector('[data-container-type]')?.value || 'Pallet',
+            kitLocation: row.querySelector('[data-kit-location]')?.value || '',
+            stageBaseLocation: row.querySelector('[data-yard-location-select]')?.value || '',
+            stageLocationDetail: row.querySelector('[data-yard-location-detail]')?.value || ''
+        }));
+    }
+
+    async function savePickProgress() {
+        if (!activeWorkbench) return false;
+        const form = document.getElementById('wbPickForm');
+        if (form && !form.reportValidity()) return false;
+
+        const payload = {
+            id: activeWorkbench.id,
+            lines: collectPickLines()
+        };
+
+        const res = await fetch('/KittingLog?handler=SavePickProgress', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'X-Requested-With': 'XMLHttpRequest',
+                'RequestVerificationToken': getAntiForgeryToken()
+            },
+            body: JSON.stringify(payload)
+        });
+
+        const data = await res.json();
+        if (!res.ok || !data.success) {
+            showAlert(data.error || 'Unable to save pick progress.', true);
+            return false;
+        }
+
+        if (data.workbench) {
+            renderWorkbench(data.workbench);
+        }
+        showAlert(`Saved live kitting progress: ${data.totalPicked} total picked & staged in Inventory (${data.status}).`, false);
+        return true;
+    }
+
+    async function startKitting() {
+        if (!activeWorkbench) return;
+        const fd = new FormData();
+        fd.append('id', activeWorkbench.id);
+        fd.append('__RequestVerificationToken', getAntiForgeryToken());
+
+        const res = await fetch('/KittingLog?handler=StartKitting', {
+            method: 'POST',
+            headers: { 'X-Requested-With': 'XMLHttpRequest' },
+            body: fd
+        });
+        const data = await res.json();
+        if (!res.ok || !data.success) {
+            showAlert(data.error || 'Could not start kitting.', true);
+            return;
+        }
+        if (data.workbench) renderWorkbench(data.workbench);
+        showAlert('Kitting started — enter picked quantities and canonical staging locations.', false);
+    }
+
+    function matchAllOrdered() {
+        document.querySelectorAll('#wbLinesBody [data-qty-picked]').forEach(inp => {
+            const ordered = parseFloat(inp.dataset.qtyOrdered || '0') || 0;
+            if (ordered > 0 && (!inp.value || parseFloat(inp.value) === 0)) {
+                inp.value = ordered;
+            }
+        });
+    }
+
+    async function submitStaged() {
+        if (!activeWorkbench) return;
+        const saved = await savePickProgress();
+        if (!saved) return;
+        document.getElementById('wbSubmitId').value = activeWorkbench.id;
+        document.getElementById('wbSubmitStagedForm').submit();
+    }
+
+    // Hover inspector wiring
+    document.querySelectorAll('[data-kitting-row]').forEach(row => {
+        row.addEventListener('mouseenter', () => {
+            document.getElementById('insBol').textContent = row.dataset.bol || '—';
+            document.getElementById('insJob').textContent = `Job ${row.dataset.job || '—'} (${row.dataset.yard || ''})`;
+            document.getElementById('insDept').textContent = `${row.dataset.dept || '—'} → ${row.dataset.shipto || ''}`;
+            document.getElementById('insBoms').textContent = `BOMs: ${row.dataset.boms || '—'}`;
+            document.getElementById('insCustody').textContent = `Custody: ${row.dataset.custody || '—'}`;
+        });
+    });
+
+    window.KittingLogApp = {
+        openWorkbench,
+        reloadActiveWorkbench,
+        savePickProgress,
+        startKitting,
+        matchAllOrdered,
+        submitStaged
+    };
+
+    // Deep link ?openId=<id> auto-open
+    const preloadEl = document.getElementById('kitting-preload-json');
+    if (preloadEl) {
+        try {
+            const preloaded = JSON.parse(preloadEl.textContent);
+            renderWorkbench(preloaded);
+            const modal = bootstrap.Modal.getOrCreateInstance(modalEl);
+            modal.show();
+            window.AlstarLocations?.syncAll();
+        } catch {
+            // Ignore malformed preload
+        }
+    }
+})();
+</script>
+}

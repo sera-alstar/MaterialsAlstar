@@ -108,6 +108,15 @@
 .badge-transfer-in { background-color: #e0e7ff; color: #3730a3; border: 1px solid #c7d2fe; }
 .badge-shipped { background-color: #334155; color: #f8fafc; border: 1px solid #1e293b; }
 
+.cart-job-locked {
+    opacity: 0.48;
+    cursor: not-allowed !important;
+}
+
+.qty-stepper-group .btn {
+    min-width: 28px;
+}
+
 /* ========================================================
    Interactive Pipeline Graph (Pages/Index.cshtml)
    ======================================================== */

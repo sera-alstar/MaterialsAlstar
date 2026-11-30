@@ -31,10 +31,10 @@ public static class ReceivingMockDataSeeder
     private static readonly string[] StagingBays =
     {
         "Walkway",
-        "Bay 1",
-        "Bay 2",
-        "Pipeyard",
-        "1A11"
+        "1W Pad",
+        "2W Pad",
+        "Modyard",
+        "Warehouse Bin: 1A11"
     };
 
     public static List<MockReceivingBundle> BuildActiveJobsMockReceiving(DateTime now)

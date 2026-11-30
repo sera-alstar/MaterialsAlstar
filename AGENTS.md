@@ -14,6 +14,7 @@ Before reading or editing project files, load **only** your assigned scope skill
 | `receiving-log` | `.agents/skills/receiving-log-scope/SKILL.md` | `Pages/ReceivingLog.cshtml*`, `Models/ReceivingLogEntry.cs`, `Models/InspectionLineItem.cs`, `Services/Receiving*.cs`, `wwwroot/css/receiving-log.css`, `MaterialsAlstar.Tests/ReceivingLogTests.cs` |
 | `error-log` | `.agents/skills/error-log-scope/SKILL.md` | `Pages/ErrorLog.cshtml*`, `Models/InspectionError.cs`, `Services/ErrorLog*.cs`, `wwwroot/css/error-log.css`, `MaterialsAlstar.Tests/ErrorLogTests.cs` |
 | `inventory-log` | `.agents/skills/inventory-log-scope/SKILL.md` | `Pages/Index.cshtml*`, `Pages/InventoryLog.cshtml*`, `Models/MaterialItem.cs`, `Models/Inventory*.cs`, `Services/Inventory*.cs`, `wwwroot/css/inventory-log.css`, `MaterialsAlstar.Tests/InventoryLogTests.cs` |
+| `kitting-log` | `.agents/skills/kitting-log-scope/SKILL.md` | `Pages/KittingLog.cshtml*`, `Models/KittingLogEntry.cs`, `Models/KittingLineItem.cs`, `Services/KittingMockDataSeeder.cs`, `wwwroot/css/kitting-log.css`, `MaterialsAlstar.Tests/KittingLogTests.cs` |
 | `shipping-log` | `.agents/skills/shipping-log-scope/SKILL.md` | `Pages/Shipping.cshtml*`, `Models/BillOfLading.cs`, `Models/Bol*.cs`, `Services/Shipping*.cs`, `wwwroot/css/shipping-log.css`, `MaterialsAlstar.Tests/ShippingLogTests.cs` |
 
 ## 3. Coordinator-Owned Shared Files (Read-Only for Workers)

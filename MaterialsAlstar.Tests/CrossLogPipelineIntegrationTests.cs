@@ -59,6 +59,55 @@ public class CrossLogPipelineIntegrationTests
         page.Url = new StubUrlHelper(actionContext);
     }
 
+    private static async Task<KittingLogEntry> FulfillPickListThroughKittingToDriverAsync(
+        AppDbContext db,
+        IUserPersonaService floorPersona,
+        IUserPersonaService adminPersona,
+        int bolId,
+        string stageBaseLocation = "Walkway",
+        string? stageDetail = null,
+        string containerType = "Pallet",
+        string kitLocation = "Pallet 1")
+    {
+        var kittingEntry = await db.KittingLogs
+            .Include(k => k.LineItems)
+            .SingleAsync(k => k.BillOfLadingId == bolId);
+
+        var shipSvc = new ShippingService(db);
+        var syncSvc = new KittingSyncService(db, shipSvc);
+        var kitterPage = new KittingLogModel(db, syncSvc, shipSvc, floorPersona);
+        AttachHttpContext(kitterPage);
+
+        await kitterPage.OnPostStartKittingAsync(kittingEntry.Id);
+
+        var updates = kittingEntry.LineItems
+            .Where(l => !l.WasRemovedByAdmin)
+            .Select(l => new KittingPickLineUpdate
+            {
+                KittingLineItemId = l.Id,
+                QuantityPicked = l.QuantityOrdered,
+                SelectedHeatNumber = l.SelectedHeatNumber,
+                KitContainerType = containerType,
+                KitLocation = kitLocation,
+                StageBaseLocation = stageBaseLocation,
+                StageLocationDetail = stageDetail
+            })
+            .ToList();
+
+        await kitterPage.OnPostSavePickProgressAsync(kittingEntry.Id, updates);
+        await kitterPage.OnPostSubmitStagedAsync(kittingEntry.Id);
+
+        var adminPage = new KittingLogModel(db, syncSvc, shipSvc, adminPersona);
+        AttachHttpContext(adminPage);
+        await adminPage.OnPostApproveExitAsync(
+            id: kittingEntry.Id,
+            destinationDepartment: kittingEntry.DestinationDepartment,
+            custodyRecipient: "Driver Pickup",
+            approvalNotes: "Admin verified staged load for driver dispatch");
+
+        return await db.KittingLogs.Include(k => k.LineItems).SingleAsync(k => k.Id == kittingEntry.Id);
+    }
+
     [Fact]
     public async Task EndToEnd_Ordering_To_Receiving_To_Error_To_Inventory_To_Shipping()
     {
@@ -97,7 +146,7 @@ public class CrossLogPipelineIntegrationTests
             crateCount: 0,
             boxCount: 1,
             selectedLoadType: "Valves",
-            stagingLocation: "Bay 1 - Receiving Floor",
+            stagingLocation: "1W Pad",
             shipmentPhoto: null,
             checkInNotes: "Integration check-in");
 
@@ -128,7 +177,7 @@ public class CrossLogPipelineIntegrationTests
                     UnitOfMeasure = "EA",
                     IsDescriptionMatched = true,
                     HeatNumber = "HT-OK-100",
-                    StorageLocation = "Bay 1",
+                    StorageLocation = "1W Pad",
                     HasError = false
                 },
                 new ReceivingLogModel.InspectionLineDto
@@ -183,14 +232,15 @@ public class CrossLogPipelineIntegrationTests
             markScmSubmitted: false,
             scmSubmittedAt: null,
             scmNotes: null,
-            releaseBin: "Bay 1");
+            releaseBin: "Other",
+            releaseBinDetail: "Bay 1");
 
         Assert.Equal("Resolved", createdError.BallInCourt);
         Assert.Equal("Rec", quarMat.TransactionType);
         Assert.Equal("Released from Quarantine", quarMat.Status);
-        Assert.Equal("Bay 1", quarMat.BinLocation);
+        Assert.Equal("Other: Bay 1", quarMat.BinLocation);
 
-        // 5. INVENTORY LOG -> Rolled-Up Net Qty = 12, Multi-Select Create Outgoing External Client BOL for 5 EA -> Staged in Walkway (Net Available = 7)
+        // 5. INVENTORY LOG -> Rolled-Up Net Qty = 12, Amazon Cart Pick List for 5 EA -> Kitter packs & stages live -> Admin approves Ready for Driver (Net Available = 7)
         var inventoryPage = new InventoryLogModel(db) { SelectedTab = "rollup" };
         AttachHttpContext(inventoryPage);
         await inventoryPage.OnGetAsync();
@@ -215,6 +265,14 @@ public class CrossLogPipelineIntegrationTests
             notes: "E2E external client shipment");
 
         var createdBol = await db.BillsOfLading.Include(b => b.LineItems).OrderByDescending(b => b.Id).FirstAsync();
+        Assert.Equal("Pick List", createdBol.Status);
+        Assert.False(createdBol.InventoryStaged); // Not staged until Kitter actually kits live
+
+        var kitterSvc = new UserPersonaService("shep-north-kitter");
+        var adminSvc = new UserPersonaService("shep-north");
+        await FulfillPickListThroughKittingToDriverAsync(db, kitterSvc, adminSvc, createdBol.Id, stageBaseLocation: "Walkway");
+
+        createdBol = await db.BillsOfLading.Include(b => b.LineItems).SingleAsync(b => b.Id == createdBol.Id);
         Assert.Equal("Ready for Driver", createdBol.Status);
         Assert.True(createdBol.InventoryStaged);
         Assert.False(createdBol.InventoryDeducted); // Not deducted to Shipped until Driver signs
@@ -344,7 +402,7 @@ public class CrossLogPipelineIntegrationTests
         Assert.Single(northInvPage.RolledUpItems); // Only sees Shep North, NOT Fulton/Leduc
         Assert.Equal(16m, northInvPage.RolledUpItems[0].AvailableOnHand);
 
-        // 3. SHIPPER (Shep North): Multi-select 6 pcs to create Inter-Yard BOL (Shep North -> Shep South)
+        // 3. KITTER & ADMIN (Shep North): Build Pick List for 6 pcs -> Kitter picks live -> Admin approves Ready for Driver
         // Must STAGE in Shep North Walkway and NOT signal Shep South Ordering Log yet!
         var selectionJson = JsonSerializer.Serialize(new[]
         {
@@ -364,6 +422,8 @@ public class CrossLogPipelineIntegrationTests
             stagingLocation: "Walkway");
 
         var bol = await db.BillsOfLading.Include(b => b.LineItems).SingleAsync();
+        await FulfillPickListThroughKittingToDriverAsync(db, new UserPersonaService("shep-north-kitter"), shepNorth, bol.Id, stageBaseLocation: "Walkway");
+        bol = await db.BillsOfLading.Include(b => b.LineItems).SingleAsync(b => b.Id == bol.Id);
         Assert.Equal("Shep North", bol.OriginYard);
         Assert.Equal("Shep South", bol.DestinationYard);
         Assert.True(bol.IsInterYardTransfer);
@@ -478,7 +538,7 @@ public class CrossLogPipelineIntegrationTests
                     UnitOfMeasure = "EA",
                     IsDescriptionMatched = true,
                     HeatNumber = "HT-LOOP-88",
-                    StorageLocation = "Pipeyard",
+                    StorageLocation = "Modyard",
                     HasError = false
                 },
                 new ReceivingLogModel.InspectionLineDto
@@ -546,9 +606,9 @@ public class CrossLogPipelineIntegrationTests
         Assert.Equal("Shep South", southFlange.YardName);
         Assert.Equal(5m, southFlange.AvailableOnHand);
         Assert.Equal(1m, southFlange.QuarantinedQty);
-        Assert.Contains("Pipeyard", southFlange.ActiveLocations);
+        Assert.Contains("Modyard", southFlange.ActiveLocations);
 
-        // 9. QA AUDITOR: Routes transit error horizontally (PM -> Vendor -> Client -> PM) & resolves Approved for Use -> releases 1 pc into Shep South Pipeyard
+        // 9. QA AUDITOR: Routes transit error horizontally (PM -> Vendor -> Client -> PM) & resolves Approved for Use -> releases 1 pc into Shep South Modyard
         await southErrorPage.OnPostRouteErrorAsync(transitError.Id, "Project Manager", "Elena Rostova", "Transit nick inspection");
         await southErrorPage.OnPostRouteErrorAsync(transitError.Id, "Vendor", "Project Manager", "Checking resurface tolerance");
         await southErrorPage.OnPostRouteErrorAsync(transitError.Id, "Client", "Vendor", "CNRL QA review");
@@ -556,14 +616,14 @@ public class CrossLogPipelineIntegrationTests
         await southErrorPage.OnPostResolveErrorAsync(
             errorId: transitError.Id,
             resolutionAction: "Approved for Use",
-            resolutionNotes: "Released to Shep South Pipeyard after QA pass",
+            resolutionNotes: "Released to Shep South Modyard after QA pass",
             resolvedBy: "Aaron Victoria",
             markQcChecked: true,
             qcNotes: "Surface finish acceptable",
             markScmSubmitted: false,
             scmSubmittedAt: null,
             scmNotes: null,
-            releaseBin: "Pipeyard");
+            releaseBin: "Modyard");
 
         // Final Conservation-of-Mass Audit via Dev Admin Global Overview:
         // Shep North = 10 Available (20 - 4 Kitted - 6 Outbound)
@@ -631,6 +691,7 @@ public class CrossLogPipelineIntegrationTests
             stagingLocation: "Walkway");
 
         var bol = await db.BillsOfLading.Include(b => b.LineItems).SingleAsync();
+        await FulfillPickListThroughKittingToDriverAsync(db, new UserPersonaService("shep-north-kitter"), shepNorth, bol.Id, stageBaseLocation: "Walkway");
         var northShip = new ShippingModel(db, shepNorth);
         AttachHttpContext(northShip);
         await northShip.OnPostSignAndDispatchAsync(
@@ -670,7 +731,7 @@ public class CrossLogPipelineIntegrationTests
                     UnitOfMeasure = "EA",
                     IsDescriptionMatched = true,
                     HeatNumber = "HT-PART-01",
-                    StorageLocation = "Pipeyard",
+                    StorageLocation = "Modyard",
                     Notes = "Short 2 EA",
                     HasError = true,
                     SourceBolLineItemId = line1.SourceBolLineItemId
@@ -722,7 +783,7 @@ public class CrossLogPipelineIntegrationTests
                     UnitOfMeasure = "EA",
                     IsDescriptionMatched = true,
                     HeatNumber = "HT-PART-01",
-                    StorageLocation = "Pipeyard",
+                    StorageLocation = "Modyard",
                     HasError = false,
                     SourceBolLineItemId = line2.SourceBolLineItemId
                 }
@@ -806,6 +867,7 @@ public class CrossLogPipelineIntegrationTests
             stagingLocation: "Walkway");
 
         var bol = await db.BillsOfLading.Include(b => b.LineItems).SingleAsync();
+        await FulfillPickListThroughKittingToDriverAsync(db, new UserPersonaService("shep-north-kitter"), shepNorthConoco, bol.Id, stageBaseLocation: "Walkway");
 
         await northRollup.OnGetAsync();
         var stagedState = northRollup.RolledUpItems.Single(r => r.BomId == "FLG2-CONOCO-64");
@@ -890,7 +952,7 @@ public class CrossLogPipelineIntegrationTests
                     UnitOfMeasure = "EA",
                     IsDescriptionMatched = true,
                     HeatNumber = "HT-261037C-01",
-                    StorageLocation = "2B14",
+                    StorageLocation = "Warehouse Bin: 2B14",
                     HasError = false,
                     SourceBolLineItemId = lineItem.SourceBolLineItemId
                 }
@@ -923,7 +985,7 @@ public class CrossLogPipelineIntegrationTests
         var southFinal = devInv.RolledUpItems.Single(r => r.YardName == "Shep South" && r.BomId == "FLG2-CONOCO-64");
         Assert.Equal(10m, southFinal.TotalReceived);
         Assert.Equal(10m, southFinal.AvailableOnHand);
-        Assert.Contains("2B14", southFinal.ActiveLocations);
+        Assert.Contains("Warehouse Bin: 2B14", southFinal.ActiveLocations);
         Assert.Equal(0, devInv.ActiveOutboundCount);
     }
 
@@ -1039,6 +1101,433 @@ public class CrossLogPipelineIntegrationTests
             AttachHttpContext(shipPage);
             await shipPage.OnGetAsync();
             Assert.NotEmpty(shipPage.BillsOfLading);
+
+            var kitPage = new KittingLogModel(db, new KittingSyncService(db, new ShippingService(db)), new ShippingService(db), personaSvc);
+            AttachHttpContext(kitPage);
+            await kitPage.OnGetAsync();
+            Assert.NotEmpty(kitPage.Entries);
+            Assert.All(kitPage.Entries, k => Assert.Equal(yardName, k.OriginYard));
         }
+    }
+
+    [Fact]
+    public async Task All17Personas_EqualFloorAccess_And_AdminOnlyCustodyExitGates_AcrossAllSixLogs()
+    {
+        var options = new DbContextOptionsBuilder<AppDbContext>()
+            .UseInMemoryDatabase($"PersonaCustodyMatrix_{Guid.NewGuid()}")
+            .Options;
+
+        await using var db = new AppDbContext(options);
+        var env = new StubWebHostEnvironment();
+
+        // Confirm exact 17 personas exist: 1 DevAdmin + 4 Yards x (Admin, Unloader, Receiver, Kitter)
+        var devAdmin = new UserPersonaService("dev-admin");
+        Assert.Equal(17, devAdmin.AvailablePersonas.Count);
+        foreach (var yard in UserPersonaService.AllYards)
+        {
+            var yardRoles = devAdmin.AvailablePersonas.Where(p => string.Equals(p.AssignedYard, yard, StringComparison.OrdinalIgnoreCase)).ToList();
+            Assert.Equal(4, yardRoles.Count);
+            Assert.Contains(yardRoles, p => p.RoleCategory == "Admin" && p.IsYardOrDevAdmin);
+            Assert.Contains(yardRoles, p => p.RoleCategory == "Unloader" && !p.IsYardOrDevAdmin);
+            Assert.Contains(yardRoles, p => p.RoleCategory == "Receiver" && !p.IsYardOrDevAdmin);
+            Assert.Contains(yardRoles, p => p.RoleCategory == "Kitter" && !p.IsYardOrDevAdmin);
+        }
+
+        var snUnloader = new UserPersonaService("shep-north-unloader");
+        var snReceiver = new UserPersonaService("shep-north-receiver");
+        var snKitter = new UserPersonaService("shep-north-kitter");
+        var snAdmin = new UserPersonaService("shep-north");
+        var ssKitter = new UserPersonaService("shep-south-kitter");
+
+        // Seed Shep North assets across Ordering, Receiving, Error, Inventory, Kitting, Shipping
+        var order = new ExpectedOrder
+        {
+            JobNumber = "251078C",
+            PoNumber = "0501",
+            VendorName = "Vallen",
+            DestinationYard = "Shep North",
+            ClientName = "CNRL",
+            ExpectedDate = DateTime.Today
+        };
+        var mat = new MaterialItem
+        {
+            JobNumber = "251078C",
+            PoNumber = "251078C0500",
+            BomId = "VLV-MAT-1",
+            Description = "2\" Gate Valve",
+            QuantityShipped = 20,
+            QuantityReceived = 20,
+            Unit = "EA",
+            HeatNumber = "HT-MAT-01",
+            BinLocation = "Warehouse Bin: 1C23",
+            YardName = "Shep North",
+            TransactionType = "Rec",
+            Status = "Received"
+        };
+        db.ExpectedOrders.Add(order);
+        db.Materials.Add(mat);
+        await db.SaveChangesAsync();
+
+        var err = new InspectionError
+        {
+            JpKey = "251078C0500",
+            JobNumber = "251078C",
+            PoNumber = "0500",
+            VendorName = "Vallen",
+            ErrorType = "Damage",
+            ErrorDescription = "Test gouge",
+            BomId = "VLV-MAT-1",
+            ItemDescription = "2\" Gate Valve",
+            YardName = "Shep North",
+            OriginYard = "Shep South", // Verify OriginYard cannot externally route Shep North's error!
+            BallInCourt = "Materials / QA Admin",
+            Status = "Open"
+        };
+        db.InspectionErrors.Add(err);
+        await db.SaveChangesAsync();
+
+        // 1. EQUAL FLOOR ACCESS: Unloader, Receiver, Kitter ALL succeed in Shep North floor ops
+        // Unloader accepts truck -> Receiver starts inspection -> Kitter logs Pick List & stages item
+        var ordUnloader = new OrderingLogModel(db, env, snUnloader);
+        AttachHttpContext(ordUnloader);
+        await ordUnloader.OnPostAcceptShipmentAsync(order.Id, "PS-501", "BOL-501", 1, 0, 0, "Shiploose", "1W Pad", null, "Unloaded by Unloader");
+        var recEntry = await db.ReceivingLogs.SingleAsync(r => r.ExpectedOrderId == order.Id);
+        Assert.Equal("1W Pad", recEntry.StagingLocation);
+
+        var recReceiver = new ReceivingLogModel(db, env, snReceiver);
+        AttachHttpContext(recReceiver);
+        await recReceiver.OnPostSubmitInspectionAsync(new ReceivingLogModel.InspectionSubmitRequest
+        {
+            EntryId = recEntry.Id,
+            ReceiverName = snReceiver.CurrentPersona.DisplayName,
+            InspectionNotes = "Counted by Receiver",
+            Lines =
+            {
+                new ReceivingLogModel.InspectionLineDto
+                {
+                    PoLineNumber = "1",
+                    BomId = "FLG-501",
+                    ItemDescription = "Flange",
+                    QuantityOrdered = 4,
+                    QuantityDue = 4,
+                    QuantityReceivedThisShipment = 4,
+                    UnitOfMeasure = "EA",
+                    IsDescriptionMatched = true,
+                    HeatNumber = "HT-501",
+                    StorageLocation = "Warehouse Bin: 2B22",
+                    HasError = false
+                }
+            }
+        });
+
+        // Cross-yard Kitter is blocked from Shep North floor ops
+        var recCrossYard = new ReceivingLogModel(db, env, ssKitter);
+        AttachHttpContext(recCrossYard);
+        Assert.IsType<ForbidResult>(await recCrossYard.OnPostStartInspectionAsync(recEntry.Id, "CrossYard"));
+
+        // 2. ADMIN-ONLY CUSTODY GATES (403 Forbid for Unloader, Receiver, Kitter!)
+        foreach (var floorSvc in new[] { snUnloader, snReceiver, snKitter })
+        {
+            // Receiving Log admin gates
+            var recFloor = new ReceivingLogModel(db, env, floorSvc);
+            AttachHttpContext(recFloor);
+            Assert.IsType<ForbidResult>(await recFloor.OnPostApproveShipmentAsync(recEntry.Id, "251078C", "Shiploose", "1W Pad", "Attempt verify"));
+            Assert.IsType<ForbidResult>(await recFloor.OnPostApproveInspectionAsync(recEntry.Id, "Attempt approve"));
+            Assert.IsType<ForbidResult>(await recFloor.OnPostReturnInspectionAsync(recEntry.Id, "Attempt return"));
+            Assert.IsType<ForbidResult>(await recFloor.OnPostApproveQaMtrAsync(recEntry.Id, "MRR-1"));
+
+            // Error Log custody gates (plus floor manual error forced internal)
+            var errSvc = new ErrorLogService(db);
+            var errFloor = new ErrorLogModel(db, errSvc, floorSvc);
+            AttachHttpContext(errFloor);
+            Assert.IsType<ForbidResult>(await errFloor.OnPostRouteErrorAsync(err.Id, "Vendor", "Floor", "External attempt"));
+            Assert.IsType<ForbidResult>(await errFloor.OnPostUpdateScmStatusAsync(err.Id, true, null, "SCM attempt"));
+            Assert.IsType<ForbidResult>(await errFloor.OnPostResolveErrorAsync(err.Id, "Scrap / Dispose", "Attempt scrap", null, false, null, false, null, null));
+            Assert.IsType<ForbidResult>(await errFloor.OnPostReopenErrorAsync(err.Id, "Attempt reopen"));
+
+            await errFloor.OnPostCreateManualErrorAsync(
+                jpKey: "251078C0500",
+                poNumber: "0500",
+                jobNumber: "251078C",
+                vendorName: "Vallen",
+                packingSlipNumber: "PS-500",
+                inspectorName: null,
+                errorType: "Damage",
+                errorDescription: "Floor observation",
+                severity: "Medium",
+                affectedLineNumber: "1",
+                bomId: "VLV-MAT-1",
+                itemDescription: "Valve",
+                heatNumber: "HT-MAT-01",
+                ballInCourt: "Vendor",
+                quantityOrdered: 2,
+                quantityDue: 2,
+                quantityReceived: 1,
+                isQcChecked: true,
+                isSubmittedToScm: true,
+                yardName: "Shep North");
+            var createdFloorErr = await db.InspectionErrors.OrderByDescending(e => e.Id).FirstAsync();
+            Assert.Equal("Materials / QA Admin", createdFloorErr.BallInCourt);
+            Assert.False(createdFloorErr.IsQcChecked);
+            Assert.False(createdFloorErr.IsSubmittedToScm);
+
+            // Inventory Log direct immediate kitting exit gate
+            var invFloor = new InventoryLogModel(db, floorSvc);
+            AttachHttpContext(invFloor);
+            Assert.IsType<ForbidResult>(await invFloor.OnPostLogKittingAsync(mat.Id, 2, "Assembly", "101", "101", null, "HT-MAT-01", "Bypass attempt"));
+        }
+
+        // 3. Receiving Yard Admin approves Receiving Entry cleanly -> Approved - Pending QA -> Complete
+        var recAdmin = new ReceivingLogModel(db, env, snAdmin);
+        AttachHttpContext(recAdmin);
+        await recAdmin.OnPostApproveInspectionAsync(recEntry.Id, "Admin approved storage");
+        await recAdmin.OnPostApproveQaMtrAsync(recEntry.Id, "MRR-501");
+        Assert.Equal("Complete", (await db.ReceivingLogs.FindAsync(recEntry.Id))!.Status);
+
+        // 4. Create Pick List via Shipping as Kitter -> Kit & Submit -> Verify 403 Forbid for all floor roles on Exit & Driver Dispatch -> Yard Admin succeeds!
+        var shipSvc = new ShippingService(db);
+        var syncSvc = new KittingSyncService(db, shipSvc);
+        var kitterShip = new ShippingModel(db, snKitter, syncSvc);
+        AttachHttpContext(kitterShip);
+        var createPickRes = await kitterShip.OnPostCreatePickListAsync(
+            jobNumber: "251078C",
+            originYard: "Shep North",
+            destinationDepartment: "Driver / External Client",
+            destinationYard: null,
+            shipTo: "CNRL Site",
+            type: "Shiploose",
+            priorities: "101",
+            controlNumber: null,
+            notes: "Persona matrix pick list",
+            linesJson: JsonSerializer.Serialize(new[]
+            {
+                new { SourceMaterialItemId = mat.Id, BomId = mat.BomId, Description = mat.Description, Quantity = 3m, JobNumber = "251078C", IsCustomLine = false }
+            })) as JsonResult;
+        Assert.NotNull(createPickRes);
+
+        var bol = await db.BillsOfLading.SingleAsync();
+        var kEntry = await db.KittingLogs.Include(k => k.LineItems).SingleAsync(k => k.BillOfLadingId == bol.Id);
+
+        var kitFloorPage = new KittingLogModel(db, syncSvc, shipSvc, snKitter);
+        AttachHttpContext(kitFloorPage);
+        await kitFloorPage.OnPostStartKittingAsync(kEntry.Id);
+        await kitFloorPage.OnPostSavePickProgressAsync(kEntry.Id, new List<KittingPickLineUpdate>
+        {
+            new() { KittingLineItemId = kEntry.LineItems[0].Id, QuantityPicked = 3m, KitContainerType = "Pallet", KitLocation = "Pallet 1", StageBaseLocation = "Walkway" }
+        });
+        await kitFloorPage.OnPostSubmitStagedAsync(kEntry.Id);
+
+        // Unloader, Receiver, Kitter all get 403 Forbid on Kitting Exit / Return / Shipping Edit / Dispatch / Deduct
+        foreach (var floorSvc in new[] { snUnloader, snReceiver, snKitter })
+        {
+            var kFloor = new KittingLogModel(db, syncSvc, shipSvc, floorSvc);
+            AttachHttpContext(kFloor);
+            Assert.IsType<ForbidResult>(await kFloor.OnPostApproveExitAsync(kEntry.Id, "Driver / External Client", "Driver", null));
+            Assert.IsType<ForbidResult>(await kFloor.OnPostReturnToKitterAsync(kEntry.Id, "Attempt return"));
+
+            var sFloor = new ShippingModel(db, floorSvc, syncSvc);
+            AttachHttpContext(sFloor);
+            Assert.IsType<ForbidResult>(await sFloor.OnPostSignAndDispatchAsync(bol.Id, bol.BolNumber, "D1", "C1", "T1", null, "data:image/png;base64,iVBORw0KGgo=", null));
+            Assert.IsType<ForbidResult>(await sFloor.OnPostDeductInventoryAsync(bol.Id));
+        }
+
+        // Now Shep North Admin approves Exit to Driver and signs Driver Dispatch!
+        var kitAdminPage = new KittingLogModel(db, syncSvc, shipSvc, snAdmin);
+        AttachHttpContext(kitAdminPage);
+        await kitAdminPage.OnPostApproveExitAsync(kEntry.Id, "Driver / External Client", "Alstar Driver", "Admin cleared exit");
+
+        var adminShip = new ShippingModel(db, snAdmin, syncSvc);
+        AttachHttpContext(adminShip);
+        await adminShip.OnPostSignAndDispatchAsync(bol.Id, bol.BolNumber, "J. Mercer", "Alstar Fleet", "TRK-77", null, "data:image/png;base64,iVBORw0KGgo=", null);
+
+        var finalKit = await db.KittingLogs.FindAsync(kEntry.Id);
+        Assert.Equal("Dispatched to Driver", finalKit!.Status);
+        var trail = KittingSyncService.ParsePaperTrail(finalKit.CustodyPaperTrailJson);
+        Assert.Contains(trail, t => t.Action == "Pick List Created");
+        Assert.Contains(trail, t => t.Action == "Submitted as Staged");
+        Assert.Contains(trail, t => t.Action == "Admin Approved for Driver");
+        Assert.Contains(trail, t => t.Action == "Signed & Dispatched to Driver");
+    }
+
+    [Fact]
+    public async Task FullWorkflow_CartPickList_CustomLines_LiveKittingStaging_AdminLiveEditConflict_LockAndShopExitCustodyTrail()
+    {
+        var options = new DbContextOptionsBuilder<AppDbContext>()
+            .UseInMemoryDatabase($"FullKittingCartE2E_{Guid.NewGuid()}")
+            .Options;
+
+        await using var db = new AppDbContext(options);
+        var snKitter = new UserPersonaService("shep-north-kitter");
+        var snAdmin = new UserPersonaService("shep-north");
+
+        var matCnrl = new MaterialItem
+        {
+            JobNumber = "251078C",
+            PoNumber = "251078C0435",
+            BomId = "PIPE-4-SMLS",
+            Description = "4\" Seamless Pipe A333 Gr.6",
+            QuantityShipped = 8,
+            QuantityReceived = 8,
+            Unit = "EA",
+            HeatNumber = "HT-P4-01, HT-P4-02",
+            BinLocation = "Warehouse Floor: Aisle 1",
+            YardName = "Shep North",
+            TransactionType = "Rec",
+            Status = "Received"
+        };
+        var matConoco = new MaterialItem
+        {
+            JobNumber = "261037C",
+            PoNumber = "261037C5100",
+            BomId = "FLG-2-300",
+            Description = "2\" 300# Flange",
+            QuantityShipped = 5,
+            QuantityReceived = 5,
+            Unit = "EA",
+            HeatNumber = "HT-CON-99",
+            BinLocation = "Modyard",
+            YardName = "Shep North",
+            TransactionType = "Rec",
+            Status = "Received"
+        };
+        db.Materials.AddRange(matCnrl, matConoco);
+        await db.SaveChangesAsync();
+
+        var shipSvc = new ShippingService(db);
+        var syncSvc = new KittingSyncService(db, shipSvc);
+
+        // 1. Single-job rule rejects combining CNRL 251078C + CONOCO 261037C inventory items in 1 Pick List
+        var crossJobReq = new PickListCreateRequest
+        {
+            JobNumber = "251078C",
+            OriginYard = "Shep North",
+            DestinationDepartment = "Hydro",
+            Lines =
+            {
+                new() { SourceMaterialItemId = matCnrl.Id, BomId = matCnrl.BomId, Description = matCnrl.Description, Quantity = 4m, JobNumber = "251078C", IsCustomLine = false },
+                new() { SourceMaterialItemId = matConoco.Id, BomId = matConoco.BomId, Description = matConoco.Description, Quantity = 2m, JobNumber = "261037C", IsCustomLine = false }
+            }
+        };
+        var (crossOk, crossErr, _, _) = await syncSvc.CreatePickListAsync(crossJobReq, snKitter);
+        Assert.False(crossOk);
+        Assert.Contains("single Job #", crossErr, StringComparison.OrdinalIgnoreCase);
+
+        // 2. Create valid Single-Job Cart Pick List (8 EA stock + 1 Custom Prefab Spool Line) -> Staged == 0 initially
+        var invKitter = new InventoryLogModel(db, snKitter, syncSvc) { SelectedTab = "rollup" };
+        AttachHttpContext(invKitter);
+        await invKitter.OnPostCreateBolFromSelectionAsync(
+            selectedItemsJson: JsonSerializer.Serialize(new object[]
+            {
+                new { ItemId = matCnrl.Id, Quantity = 8m, BomId = matCnrl.BomId, Description = matCnrl.Description, JobNumber = "251078C", IsCustomLine = false },
+                new { ItemId = 0, Quantity = 1m, BomId = "CUSTOM-SPOOL", Description = "Prefab Spool SP-99 & Sharpies", Unit = "LOT", IsCustomLine = true, Notes = "Non-inventory custom item" }
+            }),
+            jobNumber: "251078C",
+            shipTo: "Hydro Test Bay",
+            kitter: snKitter.CurrentPersona.DisplayName,
+            type: "Department Issue",
+            notes: "Includes custom spool",
+            itemIds: null,
+            quantities: null,
+            locations: null,
+            destinationDepartment: "Hydro");
+
+        await invKitter.OnGetAsync();
+        Assert.Equal(8m, invKitter.RolledUpItems.Single(r => r.BomId == "PIPE-4-SMLS").AvailableOnHand);
+        Assert.Equal(0m, invKitter.RolledUpItems.Single(r => r.BomId == "PIPE-4-SMLS").StagedQty);
+
+        var kEntry = await db.KittingLogs.Include(k => k.LineItems).SingleAsync();
+        var stockKLine = kEntry.LineItems.Single(l => !l.IsCustomLine);
+        var customKLine = kEntry.LineItems.Single(l => l.IsCustomLine);
+
+        // 3. Kitter packs 5 EA into Assembly Cart 1 staged at Warehouse Bin: 1C23 -> LIVE inventory adjustment 8 -> 3!
+        var kitKitter = new KittingLogModel(db, syncSvc, shipSvc, snKitter);
+        AttachHttpContext(kitKitter);
+        await kitKitter.OnPostSavePickProgressAsync(kEntry.Id, new List<KittingPickLineUpdate>
+        {
+            // Missing detail on Warehouse Bin MUST fail!
+            new() { KittingLineItemId = stockKLine.Id, QuantityPicked = 5m, KitContainerType = "Assembly Cart", KitLocation = "Assembly Cart 1", StageBaseLocation = "Warehouse Bin", StageLocationDetail = "" }
+        });
+        await invKitter.OnGetAsync();
+        Assert.Equal(8m, invKitter.RolledUpItems.Single(r => r.BomId == "PIPE-4-SMLS").AvailableOnHand); // Rejected invalid detail
+
+        await kitKitter.OnPostSavePickProgressAsync(kEntry.Id, new List<KittingPickLineUpdate>
+        {
+            new() { KittingLineItemId = stockKLine.Id, QuantityPicked = 5m, SelectedHeatNumber = "HT-P4-02", KitContainerType = "Assembly Cart", KitLocation = "Assembly Cart 1", StageBaseLocation = "Warehouse Bin", StageLocationDetail = "1C23" },
+            new() { KittingLineItemId = customKLine.Id, QuantityPicked = 1m, KitContainerType = "Box", KitLocation = "Box 1", StageBaseLocation = "Other", StageLocationDetail = "Issued to Tyler W. (Hydro/Yard)" }
+        });
+
+        await invKitter.OnGetAsync();
+        var liveAfterPick = invKitter.RolledUpItems.Single(r => r.BomId == "PIPE-4-SMLS");
+        Assert.Equal(3m, liveAfterPick.AvailableOnHand);
+        Assert.Equal(5m, liveAfterPick.StagedQty);
+        Assert.Equal(1, (await db.KittingLogs.FindAsync(kEntry.Id))!.AssemblyCartCount);
+        Assert.Equal(1, (await db.KittingLogs.FindAsync(kEntry.Id))!.BoxCount);
+
+        // 4. Admin live-edits active Pick List on Shipping (lowers stock qty 8 -> 4 while 5 is already kitted -> CONFLICT!)
+        var adminShip = new ShippingModel(db, snAdmin, syncSvc);
+        AttachHttpContext(adminShip);
+        var editRes = await adminShip.OnPostEditPickListAsync(
+            bolId: kEntry.BillOfLadingId,
+            jobNumber: "251078C",
+            destinationDepartment: "Hydro",
+            destinationYard: null,
+            shipTo: "Hydro Test Bay",
+            type: "Department Issue",
+            priorities: "101",
+            controlNumber: null,
+            notes: "Reduced pipe count",
+            linesJson: JsonSerializer.Serialize(new PickListLineInput[]
+            {
+                new() { ExistingKittingLineId = stockKLine.Id, SourceMaterialItemId = matCnrl.Id, BomId = matCnrl.BomId, Description = matCnrl.Description, Quantity = 4m, JobNumber = "251078C", IsCustomLine = false },
+                new() { ExistingKittingLineId = customKLine.Id, SourceMaterialItemId = null, BomId = customKLine.BomId, Description = customKLine.Description, Quantity = 1m, JobNumber = "251078C", IsCustomLine = true }
+            })) as JsonResult;
+        Assert.NotNull(editRes);
+
+        var revCheck = await kitKitter.OnGetCheckRevisionAsync(kEntry.Id, 1) as JsonResult;
+        Assert.NotNull(revCheck);
+        var revJson = JsonSerializer.Serialize(revCheck!.Value);
+        Assert.Contains("\"revisionVersion\":2", revJson);
+        Assert.Contains("\"changed\":true", revJson);
+
+        var reloadedStockLine = await db.KittingLines.FindAsync(stockKLine.Id);
+        Assert.True(reloadedStockLine!.WasModifiedByAdmin);
+        Assert.True(reloadedStockLine.HasPickedConflict);
+        Assert.Equal(8m, reloadedStockLine.PreviousOrderedQuantity);
+        Assert.Equal(4m, reloadedStockLine.QuantityOrdered);
+
+        // 5. Kitter adjusts 5 -> 4 live (un-staging 1 EA -> Available returns 3 -> 4!) and Submits Staged
+        await kitKitter.OnPostSavePickProgressAsync(kEntry.Id, new List<KittingPickLineUpdate>
+        {
+            new() { KittingLineItemId = stockKLine.Id, QuantityPicked = 4m, SelectedHeatNumber = "HT-P4-02", KitContainerType = "Assembly Cart", KitLocation = "Assembly Cart 1", StageBaseLocation = "Warehouse Bin", StageLocationDetail = "1C23" }
+        });
+        await invKitter.OnGetAsync();
+        Assert.Equal(4m, invKitter.RolledUpItems.Single(r => r.BomId == "PIPE-4-SMLS").AvailableOnHand);
+        Assert.Equal(4m, invKitter.RolledUpItems.Single(r => r.BomId == "PIPE-4-SMLS").StagedQty);
+
+        await kitKitter.OnPostSubmitStagedAsync(kEntry.Id);
+        Assert.Equal("Staged - Pending Admin Review", (await db.KittingLogs.FindAsync(kEntry.Id))!.Status);
+
+        // Admin edit is now LOCKED after Kitter submission!
+        var lockedEditRes = await adminShip.OnPostEditPickListAsync(
+            kEntry.BillOfLadingId, "251078C", "Hydro", null, "Hydro Test Bay", "Department Issue", "101", null, "Locked?",
+            JsonSerializer.Serialize(new[]
+            {
+                new { ExistingKittingLineId = stockKLine.Id, SourceMaterialItemId = matCnrl.Id, BomId = matCnrl.BomId, Description = matCnrl.Description, Quantity = 2m, JobNumber = "251078C", IsCustomLine = false }
+            }));
+        Assert.IsType<BadRequestObjectResult>(lockedEditRes);
+
+        // 6. Admin approves custody exit to Hydro -> Staged permanently converts to Kitted // Issued + permanent paper trail!
+        var kitAdmin = new KittingLogModel(db, syncSvc, shipSvc, snAdmin);
+        AttachHttpContext(kitAdmin);
+        await kitAdmin.OnPostApproveExitAsync(kEntry.Id, "Hydro", "Tyler W.", "Hydro bay custody handoff");
+
+        var completedEntry = await db.KittingLogs.FindAsync(kEntry.Id);
+        Assert.Equal("Complete - Custody Transferred", completedEntry!.Status);
+        Assert.Equal("Hydro: Tyler W.", completedEntry.CustodyTransferredTo);
+        Assert.Equal(0, await db.Materials.CountAsync(m => m.LinkedBolId == kEntry.BillOfLadingId && m.TransactionType == "Staged"));
+        var issuedRow = await db.Materials.SingleAsync(m => m.LinkedBolId == kEntry.BillOfLadingId && m.TransactionType == "Kitted // Issued");
+        Assert.Equal(4m, issuedRow.QuantityReceived);
+        Assert.Equal("Hydro", issuedRow.KittingType);
+        Assert.Contains("Tyler W.", issuedRow.Notes);
     }
 }

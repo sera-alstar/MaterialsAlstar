@@ -299,7 +299,7 @@ public class ErrorLogTests
         Assert.Equal("Quarantine", matBefore.TransactionType);
         Assert.Equal("Quarantine", matBefore.BinLocation);
 
-        // Resolve error with "Approved for Use" and releaseBin "Bay 3 - Walkway"
+        // Resolve error with "Approved for Use" and canonical releaseBin "Warehouse Bin: 1C23"
         var resolveResult = await pageModel.OnPostResolveErrorAsync(
             errorId: error.Id,
             resolutionAction: "Approved for Use",
@@ -310,7 +310,8 @@ public class ErrorLogTests
             markScmSubmitted: true,
             scmSubmittedAt: DateTime.Now,
             scmNotes: "Line cleared",
-            releaseBin: "Bay 3 - Walkway");
+            releaseBin: "Warehouse Bin",
+            releaseBinDetail: "1C23");
 
         Assert.IsType<RedirectToPageResult>(resolveResult);
 
@@ -326,7 +327,7 @@ public class ErrorLogTests
         Assert.NotNull(matAfter);
         Assert.Equal("Rec", matAfter.TransactionType);
         Assert.Equal("Released from Quarantine", matAfter.Status);
-        Assert.Equal("Bay 3 - Walkway", matAfter.BinLocation);
+        Assert.Equal("Warehouse Bin: 1C23", matAfter.BinLocation);
         Assert.Contains("Approved for Use", matAfter.Notes);
 
         // Verify routing history recorded final resolution
@@ -589,12 +590,18 @@ public class ErrorLogTests
 
         var shepNorthPage = new ErrorLogModel(db, service, new UserPersonaService("shep-north"));
 
-        // 1. Shep North CAN view and horizontally route the Shep North -> Shep South error
+        // 1. Shep North CAN view the Shep North -> Shep South error, but gets Forbid() trying to route or resolve Shep South's error
         await shepNorthPage.OnGetAsync();
         Assert.Single(shepNorthPage.Errors);
 
-        var routeResult = await shepNorthPage.OnPostRouteErrorAsync(interYardError.Id, "Project Manager", "Marcus Vance", "Origin yard reviewing packaging logs");
-        Assert.IsType<RedirectToPageResult>(routeResult);
+        var routeForbid = await shepNorthPage.OnPostRouteErrorAsync(interYardError.Id, "Project Manager", "Marcus Vance", "Non-owning origin yard routing blocked");
+        Assert.IsType<ForbidResult>(routeForbid);
+        Assert.Equal("Materials / QA Admin", (await db.InspectionErrors.FindAsync(interYardError.Id))!.BallInCourt);
+
+        // Owning yard Admin (shep-south) CAN route the error
+        var shepSouthPage = new ErrorLogModel(db, service, new UserPersonaService("shep-south"));
+        var routeAllowed = await shepSouthPage.OnPostRouteErrorAsync(interYardError.Id, "Project Manager", "Elena Rostova", "Receiving yard routing to PM");
+        Assert.IsType<RedirectToPageResult>(routeAllowed);
         Assert.Equal("Project Manager", (await db.InspectionErrors.FindAsync(interYardError.Id))!.BallInCourt);
 
         // 2. Shep North gets Forbid() trying to resolve/release Shep South's quarantine
@@ -754,15 +761,15 @@ public class ErrorLogTests
         await service.SyncQuarantineInventoryAsync(rmaErr);
         Assert.Equal(2, await db.Materials.CountAsync(m => m.TransactionType == "Quarantine"));
 
-        // 1. Resolve with "Accepted As-Is (Minor Discrepancy)" -> releases to Rec
+        // 1. Resolve with "Accepted As-Is (Minor Discrepancy)" -> releases to canonical "1W Pad"
         await pageModel.OnPostResolveErrorAsync(
             acceptAsIsErr.Id, "Accepted As-Is (Minor Discrepancy)", "Minor cosmetic", "Aaron Victoria",
-            true, null, false, null, null, "Bay 2");
+            true, null, false, null, null, "1W Pad");
 
         var mat1 = await db.Materials.SingleAsync(m => m.LinkedErrorId == acceptAsIsErr.Id);
         Assert.Equal("Rec", mat1.TransactionType);
         Assert.Equal("Released from Quarantine", mat1.Status);
-        Assert.Equal("Bay 2", mat1.BinLocation);
+        Assert.Equal("1W Pad", mat1.BinLocation);
         Assert.False((await db.InspectionErrors.FindAsync(acceptAsIsErr.Id))!.IsQuarantinedInInventory);
 
         // 2. Resolve with "Return to Vendor (RMA)" -> retires Quarantine to Transfer Out
@@ -1242,31 +1249,34 @@ public class ErrorLogTests
         var algXfer = await db.InspectionErrors.SingleAsync(e =>
             e.JobNumber == "251048C" && e.OriginYard == "Shep South" && e.YardName == "Leduc");
 
-        // Shep South persona sees it & can route horizontally, but gets Forbid() resolving Leduc's quarantine
+        // Shep South (non-owning origin yard) sees it, but gets Forbid() trying to route or resolve Leduc's quarantine
         var shepSouthPage = new ErrorLogModel(db, service, new UserPersonaService("shep-south"));
         await shepSouthPage.OnGetAsync();
         Assert.Contains(shepSouthPage.Errors, e => e.Id == algXfer.Id);
 
-        var routeRes = await shepSouthPage.OnPostRouteErrorAsync(algXfer.Id, "Client", "Elena Rostova", "Escalating AltaGas inter-yard damage to Client");
-        Assert.IsType<RedirectToPageResult>(routeRes);
-        Assert.Equal("Client", (await db.InspectionErrors.FindAsync(algXfer.Id))!.BallInCourt);
+        var forbidRoute = await shepSouthPage.OnPostRouteErrorAsync(algXfer.Id, "Client", "Elena Rostova", "Non-owning origin yard attempt");
+        Assert.IsType<ForbidResult>(forbidRoute);
 
         var forbidResolve = await shepSouthPage.OnPostResolveErrorAsync(
             algXfer.Id, "Approved for Use", "Unauthorized", "Elena Rostova", true, null, false, null, null, "Walkway");
         Assert.IsType<ForbidResult>(forbidResolve);
 
-        // Leduc (receiving yard) resolves as "Approved for Use" -> releases Quarantine back to Rec inside Leduc
+        // Leduc (owning receiving yard Admin) CAN route externally and resolve as "Approved for Use" -> releases Quarantine back to Rec inside Leduc
         var leducPage = new ErrorLogModel(db, service, new UserPersonaService("leduc"));
+        var routeRes = await leducPage.OnPostRouteErrorAsync(algXfer.Id, "Client", "Tasha Sterling", "Escalating AltaGas inter-yard damage to Client");
+        Assert.IsType<RedirectToPageResult>(routeRes);
+        Assert.Equal("Client", (await db.InspectionErrors.FindAsync(algXfer.Id))!.BallInCourt);
+
         await leducPage.OnPostResolveErrorAsync(
             algXfer.Id, "Approved for Use", "AltaGas client approved re-machined threads", "Tasha Sterling",
-            true, "QA released", false, null, null, "Rack B2");
+            true, "QA released", false, null, null, "Warehouse Bin", "B2");
 
         var leducReleased = await db.Materials.FindAsync(qLeduc.Id);
         Assert.NotNull(leducReleased);
         Assert.Equal("Rec", leducReleased!.TransactionType);
         Assert.Equal("Released from Quarantine", leducReleased.Status);
         Assert.Equal("Leduc", leducReleased.YardName);
-        Assert.Equal("Rack B2", leducReleased.BinLocation);
+        Assert.Equal("Warehouse Bin: B2", leducReleased.BinLocation);
 
         // 2. Fulton Cenovus 261072C quarantine error disposed via RMA -> Transfer Out
         var cenovusErr = await db.InspectionErrors.SingleAsync(e =>
@@ -1416,5 +1426,147 @@ public class ErrorLogTests
 
         var jobAMat = await db.Materials.FindAsync(reopened.QuarantineMaterialItemId!.Value);
         Assert.Equal("Rec", jobAMat!.TransactionType);
+    }
+
+    [Fact]
+    public async Task FloorTeam_EqualRecognitionLockedInternal_And_403ForbidOnExternalCustodyMutations()
+    {
+        var dbName = $"FloorVsAdmin_ErrorLog_{Guid.NewGuid()}";
+        await using var db = CreateInMemoryDbContext(dbName);
+        var service = new ErrorLogService(db);
+
+        // Test all 3 floor roles at Shep North: Unloader, Receiver, Kitter
+        var floorPersonaIds = new[] { "shep-north-unloader", "shep-north-receiver", "shep-north-kitter" };
+        for (int i = 0; i < floorPersonaIds.Length; i++)
+        {
+            var floorPage = new ErrorLogModel(db, service, new UserPersonaService(floorPersonaIds[i]));
+            Assert.False(floorPage.IsYardOrDevAdmin);
+            Assert.False(floorPage.CanApproveDepartmentExit("Shep North"));
+
+            // Floor worker CAN log manual discrepancy, even attempting to supply external BallInCourt/QC/SCM flags
+            var createResult = await floorPage.OnPostCreateManualErrorAsync(
+                jpKey: $"251078C09{i}1",
+                poNumber: $"09{i}1",
+                jobNumber: "251078C",
+                vendorName: "Comco Pipe",
+                packingSlipNumber: $"PS-FLR-{i}",
+                inspectorName: null,
+                errorType: "Damaged Goods",
+                errorDescription: "Floor worker flagged damage",
+                severity: "High",
+                affectedLineNumber: "1.00",
+                bomId: $"BOM-FLR-{i}",
+                itemDescription: "2\" Flange",
+                heatNumber: $"HT-FLR-{i}",
+                ballInCourt: "Vendor", // Must be ignored/locked to Materials / QA Admin!
+                quantityOrdered: 4,
+                quantityDue: 4,
+                quantityReceived: 4,
+                isQcChecked: true,       // Must be ignored!
+                isSubmittedToScm: true,  // Must be ignored!
+                yardName: "Shep North");
+
+            Assert.IsType<RedirectToPageResult>(createResult);
+            var created = await db.InspectionErrors.SingleAsync(e => e.JpKey == $"251078C09{i}1");
+            Assert.Equal("Materials / QA Admin", created.BallInCourt);
+            Assert.False(created.IsQcChecked);
+            Assert.False(created.IsSubmittedToScm);
+
+            // Floor worker CAN view the yard error
+            await floorPage.OnGetAsync();
+            Assert.Contains(floorPage.Errors, e => e.Id == created.Id);
+
+            // Floor worker gets 403 Forbid on RouteError, UpdateScmStatus, ResolveError, and ReopenError
+            Assert.IsType<ForbidResult>(await floorPage.OnPostRouteErrorAsync(created.Id, "Vendor", "Floor", "Bypass attempt"));
+            Assert.IsType<ForbidResult>(await floorPage.OnPostUpdateScmStatusAsync(created.Id, true, DateTime.Now, "Bypass SCM"));
+            Assert.IsType<ForbidResult>(await floorPage.OnPostResolveErrorAsync(
+                created.Id, "Approved for Use", "Bypass resolve", "Floor", true, null, false, null, null, "Walkway"));
+            Assert.IsType<ForbidResult>(await floorPage.OnPostReopenErrorAsync(created.Id, "Bypass reopen"));
+        }
+
+        // Now verify Shep North Admin succeeds across Route, UpdateScm, Resolve, and Reopen with custody audit trail
+        var adminPage = new ErrorLogModel(db, service, new UserPersonaService("shep-north"));
+        Assert.True(adminPage.IsYardOrDevAdmin);
+        Assert.True(adminPage.CanApproveDepartmentExit("Shep North"));
+
+        var targetErr = await db.InspectionErrors.FirstAsync(e => e.JpKey == "251078C0901");
+        Assert.IsType<RedirectToPageResult>(await adminPage.OnPostRouteErrorAsync(targetErr.Id, "Vendor", "Marcus Vance", "Sent NCR to vendor"));
+        Assert.IsType<RedirectToPageResult>(await adminPage.OnPostUpdateScmStatusAsync(targetErr.Id, true, DateTime.Now, "SCM claim logged"));
+        Assert.IsType<RedirectToPageResult>(await adminPage.OnPostResolveErrorAsync(
+            targetErr.Id, "Approved for Use", "Admin approved release", "Marcus Vance",
+            true, "QA verified", true, DateTime.Now, "SCM closed", "Walkway"));
+
+        var resolved = await db.InspectionErrors.FindAsync(targetErr.Id);
+        Assert.True(resolved!.IsResolved);
+        Assert.Equal("Resolved", resolved.BallInCourt);
+        var history = service.GetRoutingHistory(resolved);
+        Assert.Contains(history, h => h.ToStage == "Vendor" && h.Actor == "Marcus Vance");
+        Assert.Contains(history, h => h.ToStage == "Resolved" && h.Actor == "Marcus Vance");
+
+        Assert.IsType<RedirectToPageResult>(await adminPage.OnPostReopenErrorAsync(targetErr.Id, "Audit review"));
+        Assert.False((await db.InspectionErrors.FindAsync(targetErr.Id))!.IsResolved);
+    }
+
+    [Fact]
+    public async Task QuarantineRelease_Enforces23CanonicalLocations_AndConditionalDetail()
+    {
+        var dbName = $"CanonicalLocations_Release_{Guid.NewGuid()}";
+        await using var db = CreateInMemoryDbContext(dbName);
+        var service = new ErrorLogService(db);
+        var adminPage = new ErrorLogModel(db, service, new UserPersonaService("shep-north"));
+
+        var err = new InspectionError
+        {
+            JpKey = "251078C0995",
+            JobNumber = "251078C",
+            PoNumber = "0995",
+            VendorName = "Comco Pipe",
+            PackingSlipNumber = "PS-LOC-995",
+            ErrorType = "Spec / Quality Issue",
+            ErrorDescription = "Coating check",
+            YardName = "Shep North",
+            BomId = "FLG-LOC-995",
+            ItemDescription = "2\" Flange",
+            QuantityReceived = 4m
+        };
+        db.InspectionErrors.Add(err);
+        await db.SaveChangesAsync();
+        await service.SyncQuarantineInventoryAsync(err);
+
+        // 1. Warehouse Bin without detail MUST be rejected cleanly (stays unresolved & Quarantined)
+        await adminPage.OnPostResolveErrorAsync(
+            err.Id, "Approved for Use", "Missing bin code", "Marcus Vance",
+            true, null, false, null, null, releaseBin: "Warehouse Bin", releaseBinDetail: null);
+        Assert.False((await db.InspectionErrors.FindAsync(err.Id))!.IsResolved);
+        Assert.Equal("Quarantine", (await db.Materials.FindAsync(err.QuarantineMaterialItemId!.Value))!.TransactionType);
+
+        // 2. Warehouse Floor without detail & Other without detail & non-canonical bin MUST be rejected
+        await adminPage.OnPostResolveErrorAsync(
+            err.Id, "Approved for Use", "Missing aisle", "Marcus Vance",
+            true, null, false, null, null, releaseBin: "Warehouse Floor", releaseBinDetail: "");
+        Assert.False((await db.InspectionErrors.FindAsync(err.Id))!.IsResolved);
+
+        await adminPage.OnPostResolveErrorAsync(
+            err.Id, "Approved for Use", "Missing other detail", "Marcus Vance",
+            true, null, false, null, null, releaseBin: "Other", releaseBinDetail: "   ");
+        Assert.False((await db.InspectionErrors.FindAsync(err.Id))!.IsResolved);
+
+        await adminPage.OnPostResolveErrorAsync(
+            err.Id, "Approved for Use", "Non-canonical bay", "Marcus Vance",
+            true, null, false, null, null, releaseBin: "InvalidBay99", releaseBinDetail: null);
+        Assert.False((await db.InspectionErrors.FindAsync(err.Id))!.IsResolved);
+
+        // 3. Warehouse Bin WITH detail ("1C23") MUST succeed and format as "Warehouse Bin: 1C23"
+        await adminPage.OnPostResolveErrorAsync(
+            err.Id, "Approved for Use", "Released to Warehouse Bin 1C23", "Marcus Vance",
+            true, null, false, null, null, releaseBin: "Warehouse Bin", releaseBinDetail: "1C23");
+
+        var resolvedErr = await db.InspectionErrors.FindAsync(err.Id);
+        Assert.True(resolvedErr!.IsResolved);
+        Assert.False(resolvedErr.IsQuarantinedInInventory);
+
+        var releasedMat = await db.Materials.FindAsync(resolvedErr.QuarantineMaterialItemId!.Value);
+        Assert.Equal("Rec", releasedMat!.TransactionType);
+        Assert.Equal("Warehouse Bin: 1C23", releasedMat.BinLocation);
     }
 }

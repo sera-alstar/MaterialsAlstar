@@ -820,5 +820,8 @@ public static class DbInitializer
                 }
             }
         }
+
+        // 4. Seed Kitting Log Pick Lists & linked Staged / Kitted // Issued records across all 4 yards
+        KittingMockDataSeeder.Seed(context);
     }
 }

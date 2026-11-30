@@ -67,7 +67,7 @@ public class ReceivingLogTests
                     IsDescriptionMatched = true,
                     HeatNumber = "HT-VALVE-01",
                     SerialNumber = "SN-991",
-                    StorageLocation = "Bay 1",
+                    StorageLocation = "1W Pad",
                     HasError = true,
                     Notes = "Damaged flange face"
                 }
@@ -148,7 +148,7 @@ public class ReceivingLogTests
             UnitOfMeasure = "EA",
             IsDescriptionMatched = true,
             HeatNumber = "HT-CLEAN",
-            StorageLocation = "Rack A-01",
+            StorageLocation = "Warehouse Bin: 1A01",
             HasError = false
         };
 
@@ -167,7 +167,7 @@ public class ReceivingLogTests
             UnitOfMeasure = "EA",
             IsDescriptionMatched = true,
             HeatNumber = "HT-FLAGGED",
-            StorageLocation = "Rack A-02",
+            StorageLocation = "Warehouse Bin: 1A02",
             HasError = true,
             Notes = "Crack detected on sealing face"
         };
@@ -209,7 +209,7 @@ public class ReceivingLogTests
         Assert.Equal("Rec", cleanMat.TransactionType);
         Assert.Equal("PS-9902", cleanMat.FormNumber);
         Assert.Equal("Flanges & Fittings", cleanMat.Category);
-        Assert.Equal("Rack A-01", cleanMat.BinLocation);
+        Assert.Equal("Warehouse Bin: 1A01", cleanMat.BinLocation);
         Assert.Equal(6, cleanMat.QuantityReceived);
         Assert.Equal("Received - Pending QA", cleanMat.Status);
         Assert.Null(cleanMat.LinkedErrorId);
@@ -555,7 +555,7 @@ public class ReceivingLogTests
                     QuantityDue = 2,
                     QuantityReceivedThisShipment = 2,
                     HeatNumber = "HT-INTERYARD-01",
-                    StorageLocation = "Pipeyard",
+                    StorageLocation = "1W Pad",
                     HasError = true,
                     Notes = "Transit damage on actuator"
                 }
@@ -629,7 +629,7 @@ public class ReceivingLogTests
             QuantityDue = 8,
             QuantityReceivedThisShipment = 8,
             HeatNumber = "HT-PIPE-CLEAN",
-            StorageLocation = "Pipeyard",
+            StorageLocation = "1W Pad",
             HasError = false
         };
 
@@ -643,7 +643,7 @@ public class ReceivingLogTests
             QuantityDue = 2,
             QuantityReceivedThisShipment = 2,
             HeatNumber = "HT-PIPE-DMG",
-            StorageLocation = "Pipeyard",
+            StorageLocation = "1W Pad",
             HasError = true,
             Notes = "Damaged bevel in transit"
         };
@@ -679,12 +679,12 @@ public class ReceivingLogTests
         Assert.Equal("Delivered to Shep South", updatedOutbound.Status);
         Assert.Contains("Received at Shep South", updatedOutbound.Notes);
 
-        // 2. Clean received items in Shep South inventory as Transfer In at Pipeyard
+        // 2. Clean received items in Shep South inventory as Transfer In at 1W Pad
         var transferIn = await db.Materials.FirstOrDefaultAsync(m =>
             m.TransactionType == "Transfer In" && m.YardName == "Shep South");
         Assert.NotNull(transferIn);
         Assert.Equal("Received", transferIn.Status);
-        Assert.Equal("Pipeyard", transferIn.BinLocation);
+        Assert.Equal("1W Pad", transferIn.BinLocation);
         Assert.Equal("Shep North", transferIn.OriginYard);
         Assert.Equal(99, transferIn.LinkedBolId);
         Assert.Equal(8, transferIn.QuantityReceived);
@@ -749,8 +749,8 @@ public class ReceivingLogTests
 
         Assert.Contains("SS-Rack-7", bins);
         Assert.Contains("Walkway", bins);
-        Assert.Contains("Pipeyard", bins);
-        Assert.Contains("1A11", bins);
+        Assert.Contains("1W Pad", bins);
+        Assert.Contains("Warehouse Bin", bins);
         Assert.Contains("Quarantine", bins);
         Assert.DoesNotContain("SN-Custom-9", bins);
         Assert.DoesNotContain("FUL-Bay-4", bins);
@@ -785,7 +785,7 @@ public class ReceivingLogTests
         // Act & Assert: Every mutating and JSON handler returns ForbidResult
         Assert.IsType<ForbidResult>(await southModel.OnPostApproveShipmentAsync(501, "251078", "Pipe", "Walkway", null));
         Assert.IsType<ForbidResult>(await southModel.OnPostStartInspectionAsync(501, "Elena"));
-        Assert.IsType<ForbidResult>(await southModel.OnPostUpdateStagingAsync(501, "Bay 2"));
+        Assert.IsType<ForbidResult>(await southModel.OnPostUpdateStagingAsync(501, "2W Pad"));
         Assert.IsType<ForbidResult>(await southModel.OnGetInspectionDataAsync(501, "Elena"));
         Assert.IsType<ForbidResult>(await southModel.OnPostSaveInspectionDraftAsync(new InspectionDraftRequest { EntryId = 501 }));
         Assert.IsType<ForbidResult>(await southModel.OnPostSubmitInspectionAsync(new InspectionSubmitRequest { EntryId = 501 }));
@@ -915,7 +915,7 @@ public class ReceivingLogTests
             QuantityOrdered = 5,
             QuantityDue = 5,
             QuantityReceivedThisShipment = 5,
-            StorageLocation = "1A11",
+            StorageLocation = "Warehouse Bin: 1A11",
             HasError = false
         });
         await db.SaveChangesAsync();
@@ -970,7 +970,7 @@ public class ReceivingLogTests
             YardName = "Shep South",
             OriginYard = "Shep North",
             SourceBolId = 888,
-            StagingLocation = "Pipeyard",
+            StagingLocation = "1W Pad",
             Status = "Pending Admin Approval"
         });
         db.InspectionLines.Add(new InspectionLineItem
@@ -982,7 +982,7 @@ public class ReceivingLogTests
             QuantityOrdered = 6,
             QuantityDue = 6,
             QuantityReceivedThisShipment = 4, // Partial: 4 of 6
-            StorageLocation = "Pipeyard",
+            StorageLocation = "1W Pad",
             SourceBolLineItemId = 42,
             HasError = false
         });
@@ -1030,7 +1030,7 @@ public class ReceivingLogTests
             BolNumber = "BOL-901",
             LoadType = "SNG",
             YardName = "Shep North",
-            StagingLocation = "1A11",
+            StagingLocation = "Warehouse Bin: 1A11",
             Status = "Pending Admin Approval"
         });
         db.InspectionLines.Add(new InspectionLineItem
@@ -1042,7 +1042,7 @@ public class ReceivingLogTests
             QuantityDue = 100,
             QuantityReceivedThisShipment = 80,
             IsDescriptionMatched = true,
-            StorageLocation = "1A11",
+            StorageLocation = "Warehouse Bin: 1A11",
             HasError = true,
             Notes = "Short 20 EA"
         });
@@ -1063,7 +1063,7 @@ public class ReceivingLogTests
         // Assert: 80 EA goes to Rec, 0 Quarantine rows created
         var rec = await db.Materials.SingleAsync(m => m.TransactionType == "Rec");
         Assert.Equal(80, rec.QuantityReceived);
-        Assert.Equal("1A11", rec.BinLocation);
+        Assert.Equal("Warehouse Bin: 1A11", rec.BinLocation);
         Assert.Empty(await db.Materials.Where(m => m.TransactionType == "Quarantine").ToListAsync());
     }
 
@@ -1146,7 +1146,7 @@ public class ReceivingLogTests
             PackingSlipNumber = "PS-960",
             BolNumber = "BOL-960",
             YardName = "Fulton",
-            StagingLocation = "Bay 2",
+            StagingLocation = "2W Pad",
             Status = "Pending Admin Approval"
         });
         db.InspectionLines.Add(new InspectionLineItem
@@ -1169,7 +1169,7 @@ public class ReceivingLogTests
 
         // Assert
         var mat = await db.Materials.SingleAsync(m => m.PoNumber == "0960");
-        Assert.Equal("Bay 2", mat.BinLocation);
+        Assert.Equal("2W Pad", mat.BinLocation);
         Assert.Equal("Fulton", mat.YardName);
     }
 
@@ -1512,7 +1512,7 @@ public class ReceivingLogTests
                     QuantityReceivedThisShipment = 10,
                     IsDescriptionMatched = true,
                     HeatNumber = $"HT-{s.Job}-1",
-                    StorageLocation = "2B14",
+                    StorageLocation = "Warehouse Bin: 2B14",
                     HasError = false
                 },
                 new()
@@ -1525,7 +1525,7 @@ public class ReceivingLogTests
                     QuantityReceivedThisShipment = s.UseShortage ? 8 : 10,
                     IsDescriptionMatched = true,
                     HeatNumber = $"HT-{s.Job}-2",
-                    StorageLocation = s.UseShortage ? "1A11" : "Quarantine",
+                    StorageLocation = s.UseShortage ? "Warehouse Bin: 1A11" : "Quarantine",
                     HasError = true,
                     Notes = s.UseShortage ? "Short 2 EA" : "Damaged sealing ring"
                 }
@@ -1636,7 +1636,7 @@ public class ReceivingLogTests
                 YardName = "Shep South",
                 OriginYard = "Shep North",
                 SourceBolId = 901,
-                StagingLocation = "Pipeyard",
+                StagingLocation = "1W Pad",
                 Status = "Pending Admin Approval"
             },
             new ReceivingLogEntry
@@ -1652,7 +1652,7 @@ public class ReceivingLogTests
                 YardName = "Leduc",
                 OriginYard = "Fulton",
                 SourceBolId = 902,
-                StagingLocation = "Bay 2",
+                StagingLocation = "2W Pad",
                 Status = "Pending Admin Approval"
             });
 
@@ -1666,7 +1666,7 @@ public class ReceivingLogTests
                 QuantityOrdered = 10,
                 QuantityDue = 10,
                 QuantityReceivedThisShipment = 10,
-                StorageLocation = "Pipeyard",
+                StorageLocation = "1W Pad",
                 SourceBolLineItemId = 9001,
                 HasError = false
             },
@@ -1679,7 +1679,7 @@ public class ReceivingLogTests
                 QuantityOrdered = 6,
                 QuantityDue = 6,
                 QuantityReceivedThisShipment = 4,
-                StorageLocation = "Bay 2",
+                StorageLocation = "2W Pad",
                 SourceBolLineItemId = 9002,
                 HasError = false
             });
@@ -1711,5 +1711,302 @@ public class ReceivingLogTests
         var enbridgeTransferIn = await db.Materials.SingleAsync(m => m.TransactionType == "Transfer In" && m.JobNumber == "261030C");
         Assert.Equal("Leduc", enbridgeTransferIn.YardName);
         Assert.Equal(4, enbridgeTransferIn.QuantityReceived);
+    }
+
+    [Fact]
+    public async Task CanonicalYardLocations_RequireConditionalDetail_AndEnforce23LocationsAcrossStagingAndStorage()
+    {
+        // Verify exact 23 canonical locations
+        Assert.Equal(23, YardLocationsCatalog.AllLocations.Count);
+
+        using var db = CreateInMemoryDbContext(Guid.NewGuid().ToString());
+        db.ReceivingLogs.AddRange(
+            new ReceivingLogEntry
+            {
+                Id = 3001,
+                JpKey = "251078C3001",
+                JobNumber = "251078C",
+                PoNumber = "3001",
+                VendorName = "Comco",
+                PackingSlipNumber = "PS-3001",
+                BolNumber = "BOL-3001",
+                YardName = "Shep North",
+                StagingLocation = "Walkway",
+                Status = "Landed - Pending Inspection",
+                IsAdminVerified = true
+            },
+            new ReceivingLogEntry
+            {
+                Id = 3002,
+                JpKey = "251078C3002",
+                JobNumber = "251078C",
+                PoNumber = "3002",
+                VendorName = "Comco",
+                PackingSlipNumber = "PS-3002",
+                BolNumber = "BOL-3002",
+                YardName = "Shep North",
+                StagingLocation = "Walkway",
+                Status = "Pending Admin Verification",
+                IsAdminVerified = false
+            });
+        await db.SaveChangesAsync();
+
+        var adminModel = new ReceivingLogModel(db, null!, new UserPersonaService("shep-north"))
+        {
+            TempData = new TempDataDictionary(new DefaultHttpContext(), new DummyTempDataProvider())
+        };
+
+        // 1. UpdateStaging rejects Warehouse Floor / Warehouse Bin / Other without detail
+        foreach (var detailReqLoc in new[] { "Warehouse Floor", "Warehouse Bin", "Other" })
+        {
+            await adminModel.OnPostUpdateStagingAsync(3001, detailReqLoc, null);
+            Assert.NotNull(adminModel.TempData["WarningMessage"]);
+            Assert.Equal("Walkway", (await db.ReceivingLogs.FindAsync(3001))!.StagingLocation);
+            adminModel.TempData.Clear();
+        }
+
+        // UpdateStaging accepts Warehouse Bin + 1C23 -> "Warehouse Bin: 1C23"
+        await adminModel.OnPostUpdateStagingAsync(3001, "Warehouse Bin", "1C23");
+        Assert.Equal("Warehouse Bin: 1C23", (await db.ReceivingLogs.FindAsync(3001))!.StagingLocation);
+
+        // 2. ApproveShipment rejects Other without detail, accepts with detail
+        await adminModel.OnPostApproveShipmentAsync(3002, "251078C", "Pipe", "Other", null, "   ");
+        Assert.NotNull(adminModel.TempData["WarningMessage"]);
+        Assert.False((await db.ReceivingLogs.FindAsync(3002))!.IsAdminVerified);
+
+        await adminModel.OnPostApproveShipmentAsync(3002, "251078C", "Pipe", "Other", null, "Stratus");
+        var verifiedEntry = await db.ReceivingLogs.FindAsync(3002);
+        Assert.True(verifiedEntry!.IsAdminVerified);
+        Assert.Equal("Other: Stratus", verifiedEntry.StagingLocation);
+
+        // 3. SubmitInspection rejects missing detail for Warehouse Bin, Warehouse Floor, Other AND rejects Quarantine on non-error line
+        foreach (var badLoc in new[] { "Warehouse Floor", "Warehouse Bin", "Other", "Quarantine" })
+        {
+            var badSubmit = new InspectionSubmitRequest
+            {
+                EntryId = 3001,
+                ReceiverName = "Priya Nair",
+                Lines = new List<InspectionLineDto>
+                {
+                    new()
+                    {
+                        PoLineNumber = "1",
+                        ItemDescription = "2\" Gate Valve",
+                        QuantityOrdered = 5,
+                        QuantityDue = 5,
+                        QuantityReceivedThisShipment = 5,
+                        IsDescriptionMatched = true,
+                        StorageLocation = badLoc,
+                        StorageLocationDetail = "",
+                        HasError = false
+                    }
+                }
+            };
+            var badRes = await adminModel.OnPostSubmitInspectionAsync(badSubmit);
+            Assert.IsType<BadRequestObjectResult>(badRes);
+        }
+
+        // SubmitInspection accepts Warehouse Bin + 1C23 and formats it canonically
+        var goodSubmit = new InspectionSubmitRequest
+        {
+            EntryId = 3001,
+            ReceiverName = "Priya Nair",
+            Lines = new List<InspectionLineDto>
+            {
+                new()
+                {
+                    PoLineNumber = "1",
+                    ItemDescription = "2\" Gate Valve",
+                    QuantityOrdered = 5,
+                    QuantityDue = 5,
+                    QuantityReceivedThisShipment = 5,
+                    IsDescriptionMatched = true,
+                    StorageLocation = "Warehouse Bin",
+                    StorageLocationDetail = "1C23",
+                    HasError = false
+                }
+            }
+        };
+        var goodRes = await adminModel.OnPostSubmitInspectionAsync(goodSubmit);
+        Assert.IsType<JsonResult>(goodRes);
+        var savedLine = await db.InspectionLines.SingleAsync(l => l.ReceivingLogEntryId == 3001);
+        Assert.Equal("Warehouse Bin: 1C23", savedLine.StorageLocation);
+
+        // ApproveInspection posts canonical "Warehouse Bin: 1C23" to Materials
+        await adminModel.OnPostApproveInspectionAsync(3001, null);
+        var mat = await db.Materials.SingleAsync(m => m.PoNumber == "3001");
+        Assert.Equal("Warehouse Bin: 1C23", mat.BinLocation);
+    }
+
+    [Fact]
+    public async Task FloorVsAdminAuthorizationMatrix_AllowsFloorOpsForAllYardRoles_AndForbidsFloorRolesFromAdminExitActions()
+    {
+        // Arrange: Shep North entries in each stage
+        using var db = CreateInMemoryDbContext(Guid.NewGuid().ToString());
+        db.ReceivingLogs.AddRange(
+            new ReceivingLogEntry
+            {
+                Id = 4001,
+                JpKey = "251078C4001",
+                JobNumber = "251078C",
+                PoNumber = "4001",
+                VendorName = "Comco",
+                PackingSlipNumber = "PS-4001",
+                BolNumber = "BOL-4001",
+                YardName = "Shep North",
+                StagingLocation = "Walkway",
+                Status = "Pending Admin Verification",
+                IsAdminVerified = false
+            },
+            new ReceivingLogEntry
+            {
+                Id = 4002,
+                JpKey = "251078C4002",
+                JobNumber = "251078C",
+                PoNumber = "4002",
+                VendorName = "Comco",
+                PackingSlipNumber = "PS-4002",
+                BolNumber = "BOL-4002",
+                YardName = "Shep North",
+                StagingLocation = "Walkway",
+                Status = "Landed - Pending Inspection",
+                IsAdminVerified = true
+            },
+            new ReceivingLogEntry
+            {
+                Id = 4003,
+                JpKey = "251078C4003",
+                JobNumber = "251078C",
+                PoNumber = "4003",
+                VendorName = "Comco",
+                PackingSlipNumber = "PS-4003",
+                BolNumber = "BOL-4003",
+                YardName = "Shep North",
+                StagingLocation = "1W Pad",
+                Status = "Approved - Pending QA",
+                IsAdminVerified = true
+            });
+        db.InspectionLines.Add(new InspectionLineItem
+        {
+            ReceivingLogEntryId = 4002,
+            PoLineNumber = "1",
+            ItemDescription = "Flange",
+            QuantityOrdered = 4,
+            QuantityDue = 4,
+            QuantityReceivedThisShipment = 4,
+            StorageLocation = "1W Pad",
+            HasError = false
+        });
+        await db.SaveChangesAsync();
+
+        var floorPersonas = new[] { "shep-north-unloader", "shep-north-receiver", "shep-north-kitter" };
+
+        foreach (var personaId in floorPersonas)
+        {
+            var floorModel = new ReceivingLogModel(db, null!, new UserPersonaService(personaId))
+            {
+                TempData = new TempDataDictionary(new DefaultHttpContext(), new DummyTempDataProvider())
+            };
+
+            // Floor Ops succeed for Unloader, Receiver, Kitter in Shep North
+            Assert.IsType<JsonResult>(await floorModel.OnGetInspectionDataAsync(4002, "Worker"));
+            Assert.IsType<RedirectToPageResult>(await floorModel.OnPostStartInspectionAsync(4002, "Worker"));
+            Assert.IsType<RedirectToPageResult>(await floorModel.OnPostUpdateStagingAsync(4002, "1W Pad"));
+            Assert.IsType<JsonResult>(await floorModel.OnPostSaveInspectionDraftAsync(new InspectionDraftRequest
+            {
+                EntryId = 4002,
+                ReceiverName = "Worker",
+                Lines = new List<InspectionLineDto>
+                {
+                    new() { PoLineNumber = "1", ItemDescription = "Flange", QuantityOrdered = 4, QuantityDue = 4, QuantityReceivedThisShipment = 4, StorageLocation = "1W Pad" }
+                }
+            }));
+            Assert.IsType<JsonResult>(await floorModel.OnPostSubmitInspectionAsync(new InspectionSubmitRequest
+            {
+                EntryId = 4002,
+                ReceiverName = "Worker",
+                Lines = new List<InspectionLineDto>
+                {
+                    new() { PoLineNumber = "1", ItemDescription = "Flange", QuantityOrdered = 4, QuantityDue = 4, QuantityReceivedThisShipment = 4, StorageLocation = "1W Pad" }
+                }
+            }));
+
+            // 403 Forbid on ALL Admin-Only Custody-Exit & QA Release handlers
+            Assert.IsType<ForbidResult>(await floorModel.OnPostApproveShipmentAsync(4001, "251078C", "Pipe", "Walkway", null));
+            Assert.IsType<ForbidResult>(await floorModel.OnPostApproveInspectionAsync(4002, "Attempted floor bypass"));
+            Assert.IsType<ForbidResult>(await floorModel.OnPostReturnInspectionAsync(4002, "Attempted return"));
+            Assert.IsType<ForbidResult>(await floorModel.OnPostApproveQaMtrAsync(4003, "MRR-BYPASS"));
+        }
+
+        // Yard Admin succeeds on ALL 4 Admin-Only handlers
+        var adminModel = new ReceivingLogModel(db, null!, new UserPersonaService("shep-north"))
+        {
+            TempData = new TempDataDictionary(new DefaultHttpContext(), new DummyTempDataProvider())
+        };
+
+        Assert.IsType<RedirectToPageResult>(await adminModel.OnPostApproveShipmentAsync(4001, "251078C", "Pipe", "Walkway", "Admin verified"));
+        Assert.True((await db.ReceivingLogs.FindAsync(4001))!.IsAdminVerified);
+
+        Assert.IsType<RedirectToPageResult>(await adminModel.OnPostReturnInspectionAsync(4002, "Verify heat number"));
+        Assert.Equal("Inspecting", (await db.ReceivingLogs.FindAsync(4002))!.Status);
+
+        Assert.IsType<RedirectToPageResult>(await adminModel.OnPostApproveInspectionAsync(4002, "Admin approved"));
+        Assert.Equal("Approved - Pending QA", (await db.ReceivingLogs.FindAsync(4002))!.Status);
+
+        Assert.IsType<RedirectToPageResult>(await adminModel.OnPostApproveQaMtrAsync(4003, "MRR-4003"));
+        Assert.Equal("Complete", (await db.ReceivingLogs.FindAsync(4003))!.Status);
+    }
+
+    [Fact]
+    public async Task OnPostSubmitInspectionAsync_WithBothCombinedStorageLocationAndDetail_FormatsCleanlyWithoutDoublePrefix()
+    {
+        using var db = CreateInMemoryDbContext(Guid.NewGuid().ToString());
+        db.ReceivingLogs.Add(new ReceivingLogEntry
+        {
+            Id = 4101,
+            JpKey = "251078C4101",
+            JobNumber = "251078C",
+            PoNumber = "4101",
+            VendorName = "Comco",
+            PackingSlipNumber = "PS-4101",
+            BolNumber = "BOL-4101",
+            LoadType = "Valves",
+            YardName = "Shep North",
+            StagingLocation = "Walkway",
+            IsAdminVerified = true,
+            Status = "Landed - Pending Inspection"
+        });
+        await db.SaveChangesAsync();
+
+        var model = new ReceivingLogModel(db, null!, new UserPersonaService("shep-north-receiver"))
+        {
+            TempData = new TempDataDictionary(new DefaultHttpContext(), new DummyTempDataProvider())
+        };
+
+        var result = await model.OnPostSubmitInspectionAsync(new ReceivingLogModel.InspectionSubmitRequest
+        {
+            EntryId = 4101,
+            ReceiverName = "Priya Nair",
+            Lines = new List<InspectionLineDto>
+            {
+                new()
+                {
+                    PoLineNumber = "1",
+                    BomId = "VLV-4101",
+                    ItemDescription = "2\" Gate Valve",
+                    QuantityOrdered = 5,
+                    QuantityDue = 5,
+                    QuantityReceivedThisShipment = 5,
+                    IsDescriptionMatched = true,
+                    StorageLocation = "Warehouse Bin: 1C23",
+                    StorageLocationDetail = "1C23",
+                    HasError = false
+                }
+            }
+        });
+
+        Assert.IsType<JsonResult>(result);
+        var line = await db.InspectionLines.SingleAsync(l => l.ReceivingLogEntryId == 4101);
+        Assert.Equal("Warehouse Bin: 1C23", line.StorageLocation);
     }
 }

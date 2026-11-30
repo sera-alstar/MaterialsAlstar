@@ -19,6 +19,18 @@ public interface IErrorLogService
     List<RoutingHistoryEntry> GetRoutingHistory(InspectionError error);
     void AppendRoutingHistory(InspectionError error, string fromStage, string toStage, string actor, string? note);
     Task RouteErrorAsync(InspectionError error, string toStage, string actor, string? note);
+    Task<(bool Success, string? ErrorMessage)> ResolveErrorAsync(
+        InspectionError error,
+        string resolutionAction,
+        string resolutionNotes,
+        string resolvedBy,
+        bool markQcChecked,
+        string? qcNotes,
+        bool markScmSubmitted,
+        DateTime? scmSubmittedAt,
+        string? scmNotes,
+        string? releaseBin = null,
+        string? releaseBinDetail = null);
     bool ShouldQuarantine(InspectionError error);
     Task SyncQuarantineInventoryAsync(InspectionError error, string? releaseBin = null);
     Task ReconcileErrorsWithInspectionLinesAsync();
@@ -84,6 +96,107 @@ public class ErrorLogService : IErrorLogService
         await _context.SaveChangesAsync();
     }
 
+    public async Task<(bool Success, string? ErrorMessage)> ResolveErrorAsync(
+        InspectionError error,
+        string resolutionAction,
+        string resolutionNotes,
+        string resolvedBy,
+        bool markQcChecked,
+        string? qcNotes,
+        bool markScmSubmitted,
+        DateTime? scmSubmittedAt,
+        string? scmNotes,
+        string? releaseBin = null,
+        string? releaseBinDetail = null)
+    {
+        var effectiveAction = string.IsNullOrWhiteSpace(resolutionAction) ? "Approved for Use" : resolutionAction.Trim();
+        string? formattedReleaseBin = null;
+
+        if (IsReleaseResolution(effectiveAction))
+        {
+            var rawBase = string.IsNullOrWhiteSpace(releaseBin) ? "Walkway" : releaseBin.Trim();
+            if (!YardLocationsCatalog.TryFormatLocation(rawBase, releaseBinDetail, out var formatted, out var locError))
+            {
+                return (false, locError ?? "Please choose a valid storage location from the 23 standard yard options.");
+            }
+            formattedReleaseBin = formatted;
+        }
+
+        var prevStage = string.IsNullOrWhiteSpace(error.BallInCourt) ? "Materials / QA Admin" : error.BallInCourt;
+
+        error.IsResolved = true;
+        error.Status = "Resolved";
+        error.BallInCourt = "Resolved";
+        error.ResolvedAt = DateTime.Now;
+        error.ResolvedBy = string.IsNullOrWhiteSpace(resolvedBy) ? "Aaron Victoria" : resolvedBy.Trim();
+        error.ResolutionAction = effectiveAction;
+        error.ResolutionNotes = resolutionNotes?.Trim();
+
+        AppendRoutingHistory(
+            error,
+            prevStage,
+            "Resolved",
+            error.ResolvedBy,
+            $"{error.ResolutionAction}: {error.ResolutionNotes}");
+
+        if (markQcChecked)
+        {
+            error.IsQcChecked = true;
+            error.QcCheckedAt ??= DateTime.Now;
+            if (!string.IsNullOrWhiteSpace(qcNotes))
+            {
+                error.QcNotes = qcNotes.Trim();
+            }
+        }
+
+        if (markScmSubmitted)
+        {
+            error.IsSubmittedToScm = true;
+            error.ScmSubmittedAt = scmSubmittedAt ?? DateTime.Now;
+            if (!string.IsNullOrWhiteSpace(scmNotes))
+            {
+                error.ScmNotes = scmNotes.Trim();
+            }
+        }
+
+        // Automatic Yard-Scoped Quarantine Release / Disposal Sync
+        await SyncQuarantineInventoryAsync(error, formattedReleaseBin);
+
+        // Sync with linked ReceivingLogEntry if present
+        if (error.ReceivingLogEntryId > 0)
+        {
+            var entry = await _context.ReceivingLogs.FindAsync(error.ReceivingLogEntryId);
+            if (entry != null)
+            {
+                if (markQcChecked)
+                {
+                    entry.QcMtrCheck = "Complete";
+                    if (!string.IsNullOrWhiteSpace(qcNotes))
+                    {
+                        entry.QcMtrComments = qcNotes.Trim();
+                    }
+                }
+
+                if (markScmSubmitted)
+                {
+                    entry.IsSubmittedToScm = true;
+                    entry.ScmSubmittedAt = error.ScmSubmittedAt;
+                    if (!string.IsNullOrWhiteSpace(scmNotes))
+                    {
+                        entry.ScmNotes = scmNotes.Trim();
+                    }
+                }
+
+                entry.Notes = string.IsNullOrWhiteSpace(entry.Notes)
+                    ? $"[Inspection Error Resolved]: {error.ResolutionAction} - {error.ResolutionNotes}"
+                    : $"{entry.Notes} | [Inspection Error Resolved]: {error.ResolutionAction}";
+            }
+        }
+
+        await _context.SaveChangesAsync();
+        return (true, null);
+    }
+
     public bool ShouldQuarantine(InspectionError error)
     {
         // Pure Quantity Shortages never lock received good units into Quarantine
@@ -95,7 +208,7 @@ public class ErrorLogService : IErrorLogService
         return true;
     }
 
-    private static bool IsReleaseResolution(string? resolutionAction)
+    public static bool IsReleaseResolution(string? resolutionAction)
     {
         if (string.IsNullOrWhiteSpace(resolutionAction)) return false;
 

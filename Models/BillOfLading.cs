@@ -75,6 +75,20 @@ public class BillOfLading
     public bool InventoryStaged { get; set; } = false;
     public string? ControlNumber { get; set; }
 
+    // Additive Pick List, Kitting Log, Live Edit Revisioning & Custody Paper Trail
+    public int? KittingLogEntryId { get; set; } = null;
+    public string PickListStatus { get; set; } = "Ready for Driver";
+    public string DestinationDepartment { get; set; } = "Driver / External Client";
+    public int AssemblyCartCount { get; set; } = 0;
+    public int BoxCount { get; set; } = 0;
+    public int RevisionVersion { get; set; } = 1;
+    public DateTime? LastAdminEditedAt { get; set; } = null;
+    public string? LastAdminEditedBy { get; set; } = null;
+    public string? AdminApprovedBy { get; set; } = null;
+    public DateTime? AdminApprovedAt { get; set; } = null;
+    public string? CustodyTransferredTo { get; set; } = null;
+    public string? CustodyPaperTrailJson { get; set; } = null;
+
     public static string GenerateNextBolNumber(IEnumerable<string> existingBolNumbers, DateTime now)
     {
         string yy = (now.Year % 100).ToString("00");

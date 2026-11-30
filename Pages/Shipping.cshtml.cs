@@ -12,21 +12,30 @@ public class ShippingModel : PageModel
 {
     private readonly AppDbContext _context;
     private readonly ShippingService _shippingService;
+    private readonly KittingSyncService _kittingSyncService;
     private readonly IUserPersonaService _personaService;
 
-    public ShippingModel(AppDbContext context, IUserPersonaService? personaService = null)
+    public ShippingModel(
+        AppDbContext context,
+        IUserPersonaService? personaService = null,
+        KittingSyncService? kittingSyncService = null)
     {
         _context = context;
         _shippingService = new ShippingService(context);
         _personaService = personaService ?? new UserPersonaService();
+        _kittingSyncService = kittingSyncService ?? new KittingSyncService(context, _shippingService);
     }
 
     private bool IsInMemoryProvider =>
         string.Equals(_context.Database.ProviderName, "Microsoft.EntityFrameworkCore.InMemory", StringComparison.OrdinalIgnoreCase);
 
-    public UserPersona CurrentPersona { get; private set; } = new();
-    public bool IsDevAdmin { get; private set; }
+    public UserPersona CurrentPersona => _personaService.CurrentPersona;
+    public bool IsDevAdmin => CurrentPersona.IsDevAdmin;
+    public bool IsYardOrDevAdmin => CurrentPersona.IsYardOrDevAdmin;
     public List<string> YardOptions { get; private set; } = new();
+    public IReadOnlyList<string> StandardLocations => YardLocationsCatalog.AllLocations;
+    public IReadOnlyList<string> DestinationDepartmentOptions => YardLocationsCatalog.DestinationDepartments;
+    public List<ActiveJobDefinition> ActiveJobsForPickList { get; private set; } = new();
 
     [BindProperty(SupportsGet = true)]
     public string? SearchTerm { get; set; }
@@ -38,7 +47,7 @@ public class ShippingModel : PageModel
     public string JobFilter { get; set; } = "all";
 
     [BindProperty(SupportsGet = true)]
-    public string StatusFilter { get; set; } = "all"; // "all", "Draft", "Ready for Driver", "Signed & Dispatched"
+    public string StatusFilter { get; set; } = "all"; // "all", "Pick List", "Draft", "Ready for Driver", "Signed & Dispatched"
 
     [BindProperty(SupportsGet = true)]
     public string YardFilter { get; set; } = "all";
@@ -68,6 +77,7 @@ public class ShippingModel : PageModel
 
     // KPI Metrics
     public int TotalBolsCount { get; set; }
+    public int PickListCount { get; set; }
     public int ShiplooseCount { get; set; }
     public int AssemblyCount { get; set; }
     public int TotalPalletsCount { get; set; }
@@ -78,6 +88,16 @@ public class ShippingModel : PageModel
     public int IncomingTransferCount { get; set; }
 
     public bool CanModifyBol(BillOfLading bol) => _personaService.CanAccessYard(bol.OriginYard);
+    public bool CanCreatePickList(string? yardName = null) => _personaService.CanPerformFloorOps(yardName ?? CurrentPersona.AssignedYard ?? "Shep North");
+    public bool CanApproveExit(BillOfLading bol) => _personaService.CanApproveDepartmentExit(bol.OriginYard);
+    public bool CanEditPickList(BillOfLading bol) =>
+        string.Equals(bol.Status, "Pick List", StringComparison.OrdinalIgnoreCase) &&
+        !KittingSyncService.IsPickListLockedForAdminEdit(bol.PickListStatus) &&
+        _personaService.CanEditActivePickList(bol.OriginYard);
+    public bool CanDispatchBol(BillOfLading bol) =>
+        _personaService.CanApproveDepartmentExit(bol.OriginYard) &&
+        string.Equals(bol.Status, "Ready for Driver", StringComparison.OrdinalIgnoreCase) &&
+        !bol.InventoryDeducted;
 
     private void SafeSetTempData(string key, string value)
     {
@@ -103,9 +123,11 @@ public class ShippingModel : PageModel
 
     public async Task OnGetAsync()
     {
-        CurrentPersona = _personaService.CurrentPersona;
-        IsDevAdmin = CurrentPersona.IsDevAdmin;
         YardOptions = _personaService.Yards.ToList();
+        ActiveJobsForPickList = ActiveJobsCatalog.Jobs
+            .Where(j => _personaService.MatchesClientJobScope(j.ClientName, j.JobNumber))
+            .OrderBy(j => j.JobNumber)
+            .ToList();
 
         if (!IsInMemoryProvider)
         {
@@ -185,6 +207,7 @@ public class ShippingModel : PageModel
         }
 
         TotalBolsCount = scopedBols.Count;
+        PickListCount = scopedBols.Count(b => string.Equals(b.Status, "Pick List", StringComparison.OrdinalIgnoreCase));
         ShiplooseCount = scopedBols.Count(b => string.Equals(b.Type, "Shiploose", StringComparison.OrdinalIgnoreCase));
         AssemblyCount = scopedBols.Count(b => string.Equals(b.Type, "Assembly", StringComparison.OrdinalIgnoreCase));
         TotalPalletsCount = scopedBols.Sum(b => b.PalletCount);
@@ -281,6 +304,9 @@ public class ShippingModel : PageModel
                 b.JobNumber.Contains(term, StringComparison.OrdinalIgnoreCase) ||
                 b.OriginYard.Contains(term, StringComparison.OrdinalIgnoreCase) ||
                 (b.DestinationYard != null && b.DestinationYard.Contains(term, StringComparison.OrdinalIgnoreCase)) ||
+                (b.DestinationDepartment != null && b.DestinationDepartment.Contains(term, StringComparison.OrdinalIgnoreCase)) ||
+                (b.PickListStatus != null && b.PickListStatus.Contains(term, StringComparison.OrdinalIgnoreCase)) ||
+                (b.CustodyTransferredTo != null && b.CustodyTransferredTo.Contains(term, StringComparison.OrdinalIgnoreCase)) ||
                 (b.ControlNumber != null && b.ControlNumber.Contains(term, StringComparison.OrdinalIgnoreCase)) ||
                 b.ShipFrom.Contains(term, StringComparison.OrdinalIgnoreCase) ||
                 b.ShipTo.Contains(term, StringComparison.OrdinalIgnoreCase) ||
@@ -320,6 +346,15 @@ public class ShippingModel : PageModel
         BillsOfLading = query.ToList();
     }
 
+    private async Task PersistBolsIfFileDbAsync()
+    {
+        if (!IsInMemoryProvider)
+        {
+            var allSaved = await _context.BillsOfLading.Include(b => b.LineItems).ToListAsync();
+            BillOfLading.SavePersistedBols(allSaved);
+        }
+    }
+
     public async Task<IActionResult> OnPostCreateBolAsync(
         string jobNumber,
         string? shipFrom,
@@ -336,7 +371,8 @@ public class ShippingModel : PageModel
         string? originYard = null,
         string? destinationYard = null,
         string? controlNumber = null,
-        string? stagingLocation = "Walkway")
+        string? stagingLocation = "Walkway",
+        string? stagingLocationDetail = null)
     {
         if (!string.IsNullOrWhiteSpace(originYard) && !_personaService.CanAccessYard(originYard))
         {
@@ -364,6 +400,33 @@ public class ShippingModel : PageModel
         {
             // Creation starts at Draft or Ready for Driver; Sign & Dispatch is via signature handoff
             bolStatus = "Ready for Driver";
+        }
+
+        // Custody-Exit Authorization: Floor workers may only create Draft/Pick List;
+        // staging a BOL directly as Ready for Driver requires Yard/Dev Admin exit approval.
+        bool isDraftOrPickList = string.Equals(bolStatus, "Draft", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(bolStatus, "Pick List", StringComparison.OrdinalIgnoreCase);
+        if (isDraftOrPickList)
+        {
+            if (!_personaService.CanPerformFloorOps(effectiveOriginYard))
+            {
+                return Forbid();
+            }
+        }
+        else if (!_personaService.CanApproveDepartmentExit(effectiveOriginYard))
+        {
+            return Forbid();
+        }
+
+        string effectiveStageBase = string.IsNullOrWhiteSpace(stagingLocation) ? "Walkway" : stagingLocation.Trim();
+        string formattedStagingLocation = "Walkway";
+        if (string.Equals(bolStatus, "Ready for Driver", StringComparison.OrdinalIgnoreCase) || !string.IsNullOrWhiteSpace(stagingLocationDetail))
+        {
+            if (!YardLocationsCatalog.TryFormatLocation(effectiveStageBase, stagingLocationDetail, out formattedStagingLocation, out var locErr))
+            {
+                SafeSetTempData("WarningMessage", locErr ?? "Invalid staging location.");
+                return RedirectWithFilters();
+            }
         }
 
         var parsedLineItems = new List<BolLineItem>();
@@ -463,7 +526,7 @@ public class ShippingModel : PageModel
         // Only stage inventory when Status == "Ready for Driver" (NEVER stage Draft BOLs!)
         if (string.Equals(bolStatus, "Ready for Driver", StringComparison.OrdinalIgnoreCase) && newBol.LineItems.Count > 0)
         {
-            var (stagedOk, stageErr) = await _shippingService.TryStageBolInventoryAsync(newBol, stagingLocation ?? "Walkway");
+            var (stagedOk, stageErr) = await _shippingService.TryStageBolInventoryAsync(newBol, formattedStagingLocation);
             if (!stagedOk && !string.IsNullOrWhiteSpace(stageErr))
             {
                 SafeSetTempData("WarningMessage", stageErr);
@@ -471,11 +534,7 @@ public class ShippingModel : PageModel
             }
         }
 
-        if (!IsInMemoryProvider)
-        {
-            var allSaved = await _context.BillsOfLading.Include(b => b.LineItems).ToListAsync();
-            BillOfLading.SavePersistedBols(allSaved);
-        }
+        await PersistBolsIfFileDbAsync();
 
         SafeSetTempData("SuccessMessage", $"Bill of Lading {newBol.BolNumber} created for Job {newBol.JobNumber} ({newBol.OriginYard}" +
             (newBol.IsInterYardTransfer ? $" -> {newBol.DestinationYard}" : "") + ").");
@@ -500,7 +559,8 @@ public class ShippingModel : PageModel
         string? originYard = null,
         string? destinationYard = null,
         string? controlNumber = null,
-        string? stagingLocation = "Walkway")
+        string? stagingLocation = "Walkway",
+        string? stagingLocationDetail = null)
     {
         var bol = await _context.BillsOfLading
             .Include(b => b.LineItems)
@@ -519,12 +579,13 @@ public class ShippingModel : PageModel
             return RedirectWithFilters();
         }
 
-        if (!_personaService.CanAccessYard(bol.OriginYard))
+        if (!_personaService.CanAccessYard(bol.OriginYard) || !_personaService.CanApproveDepartmentExit(bol.OriginYard))
         {
             return Forbid();
         }
 
-        if (!string.IsNullOrWhiteSpace(originYard) && !_personaService.CanAccessYard(originYard))
+        if (!string.IsNullOrWhiteSpace(originYard) &&
+            (!_personaService.CanAccessYard(originYard) || !_personaService.CanApproveDepartmentExit(originYard)))
         {
             return Forbid();
         }
@@ -557,6 +618,118 @@ public class ShippingModel : PageModel
             await _context.SaveChangesAsync();
             SafeSetTempData("SuccessMessage", $"Notes updated on dispatched BOL {bol.BolNumber}.");
             return RedirectWithFilters();
+        }
+
+        // Route Pick List BOLs through KittingSyncService so KittingLineItem FKs and revision history remain intact
+        if (bol.KittingLogEntryId.HasValue && string.Equals(bol.Status, "Pick List", StringComparison.OrdinalIgnoreCase))
+        {
+            if (KittingSyncService.IsPickListLockedForAdminEdit(bol.PickListStatus))
+            {
+                SafeSetTempData("WarningMessage", $"Pick List {bol.BolNumber} is '{bol.PickListStatus}' and locked. Open /KittingLog?openId={bol.KittingLogEntryId} to return it to kitter before editing.");
+                return RedirectWithFilters();
+            }
+
+            var editLines = new List<PickListLineInput>();
+            if (!string.IsNullOrWhiteSpace(lineItemsJson))
+            {
+                try
+                {
+                    var parsed = JsonSerializer.Deserialize<List<BolLineItem>>(lineItemsJson, new JsonSerializerOptions
+                    {
+                        PropertyNameCaseInsensitive = true
+                    }) ?? new List<BolLineItem>();
+
+                    var kLinesByBolLineId = await _context.KittingLines
+                        .AsNoTracking()
+                        .Where(kl => kl.KittingLogEntryId == bol.KittingLogEntryId)
+                        .ToDictionaryAsync(kl => kl.BolLineItemId, kl => kl.Id);
+
+                    editLines = parsed.Select(li => new PickListLineInput
+                    {
+                        ExistingKittingLineId = li.Id > 0 && kLinesByBolLineId.TryGetValue(li.Id, out var kId) ? kId : null,
+                        SourceMaterialItemId = li.SourceMaterialItemId,
+                        BomId = li.BomId,
+                        Description = li.Description,
+                        Category = li.Category,
+                        Quantity = li.Quantity,
+                        Unit = li.Unit,
+                        HeatNumber = li.HeatNumber,
+                        SourceLocation = li.SourceLocation,
+                        JobNumber = bol.JobNumber,
+                        IsCustomLine = li.IsCustomLine,
+                        Notes = li.Notes
+                    }).ToList();
+                }
+                catch
+                {
+                }
+            }
+            else
+            {
+                var kittingEntry = await _context.KittingLogs
+                    .Include(k => k.LineItems)
+                    .FirstOrDefaultAsync(k => k.BillOfLadingId == bol.Id);
+
+                if (kittingEntry != null)
+                {
+                    editLines = kittingEntry.LineItems
+                        .Where(kl => !kl.WasRemovedByAdmin)
+                        .Select(kl => new PickListLineInput
+                        {
+                            ExistingKittingLineId = kl.Id,
+                            SourceMaterialItemId = kl.SourceMaterialItemId,
+                            BomId = kl.BomId,
+                            Description = kl.Description,
+                            Category = kl.Category,
+                            Quantity = kl.QuantityOrdered,
+                            Unit = kl.Unit,
+                            HeatNumber = kl.SelectedHeatNumber,
+                            SourceLocation = kl.SourceBinLocation,
+                            JobNumber = bol.JobNumber,
+                            IsCustomLine = kl.IsCustomLine,
+                            Notes = kl.Notes
+                        }).ToList();
+                }
+            }
+
+            var editReq = new PickListCreateRequest
+            {
+                JobNumber = bol.JobNumber,
+                OriginYard = bol.OriginYard,
+                DestinationDepartment = bol.DestinationDepartment ?? "Driver / External Client",
+                DestinationYard = destinationYard ?? bol.DestinationYard,
+                ShipTo = shipTo ?? bol.ShipTo,
+                Type = type,
+                Priorities = priorities,
+                ControlNumber = controlNumber ?? bol.ControlNumber,
+                Notes = notes ?? bol.Notes,
+                Lines = editLines
+            };
+
+            var (pickOk, pickErr) = await _kittingSyncService.AdminEditPickListAsync(bol.Id, editReq, _personaService);
+            if (!pickOk)
+            {
+                SafeSetTempData("WarningMessage", pickErr ?? $"Could not update Pick List {bol.BolNumber}.");
+                return RedirectWithFilters();
+            }
+
+            await PersistBolsIfFileDbAsync();
+            SafeSetTempData("SuccessMessage", $"Pick List {bol.BolNumber} updated (Revision v{bol.RevisionVersion}).");
+            return RedirectWithFilters();
+        }
+
+        string effectiveStageBase = string.IsNullOrWhiteSpace(stagingLocation) ? "Walkway" : stagingLocation.Trim();
+        string formattedStagingLocation = "Walkway";
+        string targetStatusForStageCheck = string.IsNullOrWhiteSpace(status) ? bol.Status : status.Trim();
+        if (string.Equals(targetStatusForStageCheck, "Ready for Driver", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(targetStatusForStageCheck, "Signed & Dispatched", StringComparison.OrdinalIgnoreCase) ||
+            !string.IsNullOrWhiteSpace(stagingLocationDetail))
+        {
+            if (!YardLocationsCatalog.TryFormatLocation(effectiveStageBase, stagingLocationDetail, out formattedStagingLocation, out var locErr))
+            {
+                SafeSetTempData("WarningMessage", locErr ?? "Invalid staging location.");
+                return RedirectWithFilters();
+            }
         }
 
         string previousStatus = bol.Status;
@@ -619,7 +792,7 @@ public class ShippingModel : PageModel
 
                 if (parsedItems != null)
                 {
-                    var (updatedOk, updateErr) = await _shippingService.TryUpdateBolLineItemsAsync(bol, parsedItems, stagingLocation ?? "Walkway");
+                    var (updatedOk, updateErr) = await _shippingService.TryUpdateBolLineItemsAsync(bol, parsedItems, formattedStagingLocation);
                     if (!updatedOk)
                     {
                         SafeSetTempData("WarningMessage", updateErr ?? "Could not update BOL line items.");
@@ -663,7 +836,7 @@ public class ShippingModel : PageModel
                      bol.LineItems != null && bol.LineItems.Count > 0)
             {
                 // Transitioning Draft -> Ready for Driver: validate & stage inventory
-                var (stagedOk, stageErr) = await _shippingService.TryStageBolInventoryAsync(bol, stagingLocation ?? "Walkway");
+                var (stagedOk, stageErr) = await _shippingService.TryStageBolInventoryAsync(bol, formattedStagingLocation);
                 if (!stagedOk && !string.IsNullOrWhiteSpace(stageErr))
                 {
                     bol.Status = previousStatus;
@@ -687,17 +860,16 @@ public class ShippingModel : PageModel
                     row.ControlNumber = bol.ControlNumber;
                     row.Priority = bol.Priorities;
                     row.KittingType = bol.Type;
+                    if (!string.IsNullOrWhiteSpace(formattedStagingLocation))
+                    {
+                        row.BinLocation = formattedStagingLocation;
+                    }
                 }
             }
         }
 
         await _context.SaveChangesAsync();
-
-        if (!IsInMemoryProvider)
-        {
-            var allSaved = await _context.BillsOfLading.Include(b => b.LineItems).ToListAsync();
-            BillOfLading.SavePersistedBols(allSaved);
-        }
+        await PersistBolsIfFileDbAsync();
 
         SafeSetTempData("SuccessMessage", $"Bill of Lading {bol.BolNumber} updated.");
         return RedirectWithFilters();
@@ -725,9 +897,22 @@ public class ShippingModel : PageModel
             return RedirectWithFilters();
         }
 
-        if (!_personaService.CanAccessYard(bol.OriginYard))
+        if (!_personaService.CanAccessYard(bol.OriginYard) || !_personaService.CanApproveDepartmentExit(bol.OriginYard))
         {
             return Forbid();
+        }
+
+        if (!string.Equals(bol.Status, "Ready for Driver", StringComparison.OrdinalIgnoreCase))
+        {
+            SafeSetTempData("WarningMessage", $"BOL {bol.BolNumber} has status '{bol.Status}' and cannot be dispatched until Admin approves exit ('Ready for Driver').");
+            return RedirectWithFilters();
+        }
+
+        if (bol.KittingLogEntryId.HasValue &&
+            !string.Equals(bol.PickListStatus, "Approved - Ready for Driver", StringComparison.OrdinalIgnoreCase))
+        {
+            SafeSetTempData("WarningMessage", $"Pick List {bol.BolNumber} is '{bol.PickListStatus ?? "Pending"}' and requires Admin Review approval in Kitting Log (/KittingLog?openId={bol.KittingLogEntryId}) before driver dispatch.");
+            return RedirectWithFilters();
         }
 
         if (!ShippingService.IsValidPngDataUrl(signatureDataUrl))
@@ -736,14 +921,20 @@ public class ShippingModel : PageModel
             return RedirectWithFilters();
         }
 
+        string resolvedShipper = string.IsNullOrWhiteSpace(shipperSignedBy)
+            ? CurrentPersona.DisplayName
+            : shipperSignedBy.Trim();
+
         await _shippingService.SignAndDispatchAsync(
             bol.Id,
             driverName,
             carrierName,
             truckNumber,
-            shipperSignedBy,
+            resolvedShipper,
             signatureDataUrl,
             receiverName);
+
+        await PersistBolsIfFileDbAsync();
 
         SafeSetTempData("SuccessMessage", bol.IsInterYardTransfer
             ? $"BOL {bol.BolNumber} signed & dispatched. Outbound stock logged for {bol.OriginYard} and Expected Order signaled to {bol.DestinationYard}."
@@ -763,9 +954,22 @@ public class ShippingModel : PageModel
             return RedirectWithFilters();
         }
 
-        if (!_personaService.CanAccessYard(bol.OriginYard))
+        if (!_personaService.CanAccessYard(bol.OriginYard) || !_personaService.CanApproveDepartmentExit(bol.OriginYard))
         {
             return Forbid();
+        }
+
+        if (!string.Equals(bol.Status, "Ready for Driver", StringComparison.OrdinalIgnoreCase))
+        {
+            SafeSetTempData("WarningMessage", $"BOL {bol.BolNumber} has status '{bol.Status}' and cannot deduct inventory until 'Ready for Driver'.");
+            return RedirectWithFilters();
+        }
+
+        if (bol.KittingLogEntryId.HasValue &&
+            !string.Equals(bol.PickListStatus, "Approved - Ready for Driver", StringComparison.OrdinalIgnoreCase))
+        {
+            SafeSetTempData("WarningMessage", $"Pick List {bol.BolNumber} requires Admin Review approval in Kitting Log (/KittingLog?openId={bol.KittingLogEntryId}) before inventory deduction.");
+            return RedirectWithFilters();
         }
 
         bool deducted = await _shippingService.DeductShopInventoryAsync(bol);
@@ -781,7 +985,7 @@ public class ShippingModel : PageModel
         return RedirectWithFilters();
     }
 
-    public async Task<IActionResult> OnGetAvailableStockAsync(string? search, string? yard = null)
+    public async Task<IActionResult> OnGetAvailableStockAsync(string? search, string? yard = null, string? jobNumber = null)
     {
         var persona = _personaService.CurrentPersona;
         if (!string.IsNullOrWhiteSpace(yard) &&
@@ -792,10 +996,15 @@ public class ShippingModel : PageModel
         }
 
         string? effectiveYard = persona.IsDevAdmin ? yard : persona.AssignedYard;
+        string? trimmedJob = string.IsNullOrWhiteSpace(jobNumber) || string.Equals(jobNumber, "all", StringComparison.OrdinalIgnoreCase)
+            ? null
+            : UserPersonaService.NormalizeJobBase(jobNumber);
+
         var items = await _shippingService.GetAvailableShiplooseStockAsync(
             search,
             effectiveYard,
-            jobNum => _personaService.MatchesClientJobScope(null, jobNum));
+            jobNum => _personaService.MatchesClientJobScope(null, jobNum) &&
+                      (trimmedJob == null || string.Equals(UserPersonaService.NormalizeJobBase(jobNum), trimmedJob, StringComparison.OrdinalIgnoreCase)));
         return new JsonResult(items);
     }
 
@@ -816,7 +1025,7 @@ public class ShippingModel : PageModel
             return NotFound(new { success = false, message = "BOL not found" });
         }
 
-        if (!_personaService.CanAccessYard(bol.OriginYard))
+        if (!_personaService.CanAccessYard(bol.OriginYard) || !_personaService.CanApproveDepartmentExit(bol.OriginYard))
         {
             return Forbid();
         }
@@ -824,6 +1033,15 @@ public class ShippingModel : PageModel
         if (bol.InventoryDeducted || string.Equals(bol.Status, "Signed & Dispatched", StringComparison.OrdinalIgnoreCase))
         {
             return BadRequest(new { success = false, message = $"BOL {bol.BolNumber} is Signed & Dispatched and line items are locked." });
+        }
+
+        if (bol.KittingLogEntryId.HasValue || string.Equals(bol.Status, "Pick List", StringComparison.OrdinalIgnoreCase))
+        {
+            return BadRequest(new
+            {
+                success = false,
+                message = $"BOL {bol.BolNumber} is linked to Kitting Pick List #{bol.KittingLogEntryId} and cannot be overwritten directly. Use the Pick List Editor or Kitting Log."
+            });
         }
 
         try
@@ -839,6 +1057,8 @@ public class ShippingModel : PageModel
                 return BadRequest(new { success = false, message = errorMsg ?? "Validation failed." });
             }
 
+            await PersistBolsIfFileDbAsync();
+
             return new JsonResult(new
             {
                 success = true,
@@ -851,5 +1071,262 @@ public class ShippingModel : PageModel
         {
             return BadRequest(new { success = false, message = ex.Message });
         }
+    }
+
+    public async Task<IActionResult> OnPostCreatePickListAsync(
+        string jobNumber,
+        string? originYard,
+        string? destinationDepartment,
+        string? destinationYard,
+        string? shipTo,
+        string? type,
+        string? priorities,
+        string? controlNumber,
+        string? notes,
+        string linesJson)
+    {
+        if (!string.IsNullOrWhiteSpace(originYard) && !_personaService.CanAccessYard(originYard))
+        {
+            return Forbid();
+        }
+
+        var persona = _personaService.CurrentPersona;
+        string effectiveYard = persona.IsDevAdmin
+            ? (UserPersonaService.NormalizeYardName(originYard) ?? "Shep North")
+            : (persona.AssignedYard ?? "Shep North");
+
+        if (!_personaService.CanPerformFloorOps(effectiveYard))
+        {
+            return Forbid();
+        }
+
+        List<PickListLineInput> lines;
+        try
+        {
+            lines = string.IsNullOrWhiteSpace(linesJson)
+                ? new List<PickListLineInput>()
+                : (JsonSerializer.Deserialize<List<PickListLineInput>>(linesJson, new JsonSerializerOptions
+                {
+                    PropertyNameCaseInsensitive = true
+                }) ?? new List<PickListLineInput>());
+        }
+        catch
+        {
+            return BadRequest(new { success = false, message = "Invalid Pick List lines payload." });
+        }
+
+        var req = new PickListCreateRequest
+        {
+            JobNumber = jobNumber?.Trim() ?? string.Empty,
+            OriginYard = effectiveYard,
+            DestinationDepartment = string.IsNullOrWhiteSpace(destinationDepartment) ? "Driver / External Client" : destinationDepartment,
+            DestinationYard = destinationYard,
+            ShipTo = shipTo ?? string.Empty,
+            Type = type ?? "Shiploose",
+            Priorities = priorities,
+            ControlNumber = controlNumber,
+            Notes = notes,
+            Lines = lines
+        };
+
+        var (ok, errorMsg, bol, kittingEntry) = await _kittingSyncService.CreatePickListAsync(req, _personaService);
+        if (!ok || bol == null)
+        {
+            return BadRequest(new { success = false, message = errorMsg ?? "Could not create Pick List." });
+        }
+
+        await PersistBolsIfFileDbAsync();
+
+        return new JsonResult(new
+        {
+            success = true,
+            bolId = bol.Id,
+            bolNumber = bol.BolNumber,
+            kittingEntryId = kittingEntry?.Id,
+            status = bol.Status,
+            pickListStatus = bol.PickListStatus,
+            message = $"Pick List {bol.BolNumber} created for Job {bol.JobNumber} ({bol.OriginYard})."
+        });
+    }
+
+    public async Task<IActionResult> OnGetPickListDetailsAsync(int bolId)
+    {
+        var bol = await _context.BillsOfLading
+            .Include(b => b.LineItems)
+            .FirstOrDefaultAsync(b => b.Id == bolId);
+
+        if (bol == null)
+        {
+            return NotFound(new { success = false, message = "Pick List BOL not found." });
+        }
+
+        bool canRead = _personaService.CanAccessYard(bol.OriginYard) ||
+                       (bol.IsInterYardTransfer && _personaService.CanAccessYard(bol.DestinationYard));
+        if (!canRead)
+        {
+            return Forbid();
+        }
+
+        var entry = await _context.KittingLogs
+            .Include(k => k.LineItems)
+            .FirstOrDefaultAsync(k => k.BillOfLadingId == bol.Id);
+
+        string effectivePickStatus = entry?.Status ?? bol.PickListStatus ?? bol.Status;
+        bool isLocked = KittingSyncService.IsPickListLockedForAdminEdit(effectivePickStatus) || bol.InventoryDeducted;
+
+        var lines = entry != null
+            ? entry.LineItems
+                .Where(k => !k.WasRemovedByAdmin)
+                .OrderBy(k => k.Id)
+                .Select(k => new
+                {
+                    existingKittingLineId = (int?)k.Id,
+                    sourceMaterialItemId = k.SourceMaterialItemId,
+                    bomId = k.BomId,
+                    description = k.Description,
+                    category = k.Category,
+                    quantity = k.QuantityOrdered,
+                    quantityPicked = k.QuantityPicked,
+                    unit = k.Unit,
+                    heatNumber = k.SelectedHeatNumber,
+                    sourceLocation = k.SourceBinLocation,
+                    jobNumber = bol.JobNumber,
+                    isCustomLine = k.IsCustomLine,
+                    notes = k.Notes,
+                    wasModifiedByAdmin = k.WasModifiedByAdmin,
+                    wasAddedByAdmin = k.WasAddedByAdmin,
+                    hasPickedConflict = k.HasPickedConflict,
+                    adminEditNote = k.AdminEditNote
+                })
+                .ToList<object>()
+            : bol.LineItems
+                .Where(l => !l.WasRemovedByAdmin)
+                .OrderBy(l => l.Id)
+                .Select(l => new
+                {
+                    existingKittingLineId = (int?)null,
+                    sourceMaterialItemId = l.SourceMaterialItemId,
+                    bomId = l.BomId,
+                    description = l.Description,
+                    category = l.Category,
+                    quantity = l.Quantity,
+                    quantityPicked = l.QuantityPicked,
+                    unit = l.Unit,
+                    heatNumber = l.HeatNumber,
+                    sourceLocation = l.SourceLocation,
+                    jobNumber = bol.JobNumber,
+                    isCustomLine = l.IsCustomLine,
+                    notes = l.Notes,
+                    wasModifiedByAdmin = l.WasModifiedByAdmin,
+                    wasAddedByAdmin = l.WasAddedByAdmin,
+                    hasPickedConflict = l.HasPickedConflict,
+                    adminEditNote = l.AdminEditNote
+                })
+                .ToList<object>();
+
+        return new JsonResult(new
+        {
+            success = true,
+            bolId = bol.Id,
+            bolNumber = bol.BolNumber,
+            jobNumber = bol.JobNumber,
+            originYard = bol.OriginYard,
+            destinationDepartment = bol.DestinationDepartment ?? "Driver / External Client",
+            destinationYard = bol.DestinationYard ?? string.Empty,
+            shipTo = bol.ShipTo,
+            type = bol.Type,
+            priorities = bol.Priorities,
+            controlNumber = bol.ControlNumber ?? string.Empty,
+            notes = bol.Notes ?? string.Empty,
+            status = bol.Status,
+            pickListStatus = effectivePickStatus,
+            revisionVersion = entry?.RevisionVersion ?? bol.RevisionVersion,
+            kittingLogEntryId = entry?.Id ?? bol.KittingLogEntryId,
+            isLockedForAdminEdit = isLocked,
+            canEdit = CanEditPickList(bol),
+            lines,
+            paperTrail = KittingSyncService.ParsePaperTrail(entry?.CustodyPaperTrailJson ?? bol.CustodyPaperTrailJson)
+        });
+    }
+
+    public async Task<IActionResult> OnPostEditPickListAsync(
+        int bolId,
+        string? jobNumber,
+        string? destinationDepartment,
+        string? destinationYard,
+        string? shipTo,
+        string? type,
+        string? priorities,
+        string? controlNumber,
+        string? notes,
+        string linesJson)
+    {
+        var bol = await _context.BillsOfLading.FirstOrDefaultAsync(b => b.Id == bolId);
+        if (bol == null)
+        {
+            return NotFound(new { success = false, message = "Pick List BOL not found." });
+        }
+
+        if (!_personaService.CanApproveDepartmentExit(bol.OriginYard) || !_personaService.CanEditActivePickList(bol.OriginYard))
+        {
+            return Forbid();
+        }
+
+        List<PickListLineInput> lines;
+        try
+        {
+            lines = string.IsNullOrWhiteSpace(linesJson)
+                ? new List<PickListLineInput>()
+                : (JsonSerializer.Deserialize<List<PickListLineInput>>(linesJson, new JsonSerializerOptions
+                {
+                    PropertyNameCaseInsensitive = true
+                }) ?? new List<PickListLineInput>());
+        }
+        catch
+        {
+            return BadRequest(new { success = false, message = "Invalid Pick List lines payload." });
+        }
+
+        var editReq = new PickListCreateRequest
+        {
+            JobNumber = string.IsNullOrWhiteSpace(jobNumber) ? bol.JobNumber : jobNumber.Trim(),
+            OriginYard = bol.OriginYard,
+            DestinationDepartment = string.IsNullOrWhiteSpace(destinationDepartment)
+                ? (bol.DestinationDepartment ?? "Driver / External Client")
+                : destinationDepartment,
+            DestinationYard = destinationYard,
+            ShipTo = shipTo ?? bol.ShipTo,
+            Type = type ?? bol.Type,
+            Priorities = priorities,
+            ControlNumber = controlNumber,
+            Notes = notes,
+            Lines = lines
+        };
+
+        var (ok, errorMsg) = await _kittingSyncService.AdminEditPickListAsync(bolId, editReq, _personaService);
+        if (!ok)
+        {
+            bool locked = KittingSyncService.IsPickListLockedForAdminEdit(bol.PickListStatus);
+            return BadRequest(new
+            {
+                success = false,
+                locked,
+                kittingLogEntryId = bol.KittingLogEntryId,
+                message = errorMsg ?? "Could not update Pick List."
+            });
+        }
+
+        await PersistBolsIfFileDbAsync();
+
+        var refreshed = await _context.BillsOfLading.AsNoTracking().FirstOrDefaultAsync(b => b.Id == bolId);
+        return new JsonResult(new
+        {
+            success = true,
+            bolId,
+            bolNumber = bol.BolNumber,
+            revisionVersion = refreshed?.RevisionVersion ?? bol.RevisionVersion,
+            pickListStatus = refreshed?.PickListStatus ?? bol.PickListStatus,
+            message = $"Pick List {bol.BolNumber} updated (Revision v{refreshed?.RevisionVersion ?? bol.RevisionVersion})."
+        });
     }
 }

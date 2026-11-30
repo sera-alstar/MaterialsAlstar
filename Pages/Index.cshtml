@@ -101,7 +101,7 @@
                 </div>
             </div>
 
-            <!-- TIER 2: CORE 5 IN-SCOPE MODULES -->
+            <!-- TIER 2: CORE 6 IN-SCOPE MODULES -->
             <div class="pipeline-tier-label text-uppercase small fw-bold text-primary mb-2 mt-3">
                 <i class="bi bi-diagram-3-fill me-1"></i>In-Scope Core Operations Pipeline
             </div>
@@ -190,11 +190,32 @@
 
                 <div class="pipeline-arrow" aria-hidden="true"><i class="bi bi-arrow-right-circle-fill"></i></div>
 
-                <!-- 5. Shipping Log -->
-                <div class="pipeline-node node-in-scope" tabindex="0" role="button" data-node-id="mod-shipping">
+                <!-- 5. Kitting Log -->
+                <div class="pipeline-node node-in-scope" tabindex="0" role="button" data-node-id="mod-kitting">
                     <div class="d-flex justify-content-between align-items-center mb-2">
                         <span class="badge badge-in-scope">IN SCOPE</span>
                         <span class="badge bg-primary-subtle text-primary">Step 5</span>
+                    </div>
+                    <h6 class="fw-bold text-dark mb-1">
+                        <i class="bi bi-cart-check text-primary me-1"></i>Kitting Log
+                    </h6>
+                    <div class="pipeline-metrics my-2">
+                        <div class="metric-pill"><span>Open Pick Lists</span><strong>@Model.KittingOpenCount</strong></div>
+                        <div class="metric-pill"><span>In Progress</span><strong class="text-primary">@Model.KittingInProgressCount</strong></div>
+                        <div class="metric-pill"><span>Pending Admin</span><strong class="text-warning-emphasis">@Model.KittingPendingApprovalCount</strong></div>
+                    </div>
+                    <a asp-page="/KittingLog" class="btn btn-sm btn-outline-primary w-100 mt-1">
+                        Open Kitting Log &rarr;
+                    </a>
+                </div>
+
+                <div class="pipeline-arrow" aria-hidden="true"><i class="bi bi-arrow-right-circle-fill"></i></div>
+
+                <!-- 6. Shipping Log -->
+                <div class="pipeline-node node-in-scope" tabindex="0" role="button" data-node-id="mod-shipping">
+                    <div class="d-flex justify-content-between align-items-center mb-2">
+                        <span class="badge badge-in-scope">IN SCOPE</span>
+                        <span class="badge bg-primary-subtle text-primary">Step 6</span>
                     </div>
                     <h6 class="fw-bold text-dark mb-1">
                         <i class="bi bi-truck text-dark me-1"></i>Shipping (BOL)
@@ -232,15 +253,15 @@
             </div>
             <div class="row g-3 justify-content-center">
                 <div class="col-12 col-md-5">
-                    <div class="pipeline-node node-out-scope" tabindex="0" role="button" data-node-id="ext-kitting">
+                    <div class="pipeline-node node-out-scope" tabindex="0" role="button" data-node-id="ext-shop-dept">
                         <div class="d-flex justify-content-between align-items-start mb-1">
                             <span class="badge badge-out-scope">OUT OF SCOPE</span>
                             <i class="bi bi-tools text-secondary"></i>
                         </div>
-                        <div class="fw-bold text-dark">Kitting Log (Fab / Assembly / Shiploose)</div>
-                        <div class="small text-muted">Shop fabrication &amp; assembly spool consumption outside warehouse storage</div>
+                        <div class="fw-bold text-dark">Shop Departments &amp; QA Custody Exits</div>
+                        <div class="small text-muted">Assembly, Fabrication, Hydro, Structural, Paint, QA &amp; Subcontractors outside Materials care</div>
                         <div class="pipeline-connector-hint text-primary small mt-2">
-                            <i class="bi bi-arrow-up-short"></i>Exits <strong>Inventory Log</strong> via <code>Kitted // Issued</code> (<code>ControlNumber</code> / <code>Priority</code>)
+                            <i class="bi bi-arrow-up-short"></i>Receives Admin-approved custody from <strong>Kitting Log</strong> (<code>Kitted // Issued</code>)
                         </div>
                     </div>
                 </div>
@@ -389,10 +410,10 @@
                 related: ['mod-receiving', 'mod-inventory']
             },
             'mod-inventory': {
-                title: 'Inventory Log (Yard Stock, Kitting & BOL Staging)',
+                title: 'Inventory Log (Yard Stock, Cart Pick Lists & Ledger)',
                 inScope: true,
                 url: '/InventoryLog',
-                desc: 'Tracks yard-isolated stock by Shipment/Packing Slip, Summed BOM ID, and Outbound In-Transit. Logs permanent Kitting exits and stages items into Walkway for Outgoing BOLs.',
+                desc: 'Tracks yard-isolated & job-isolated stock by Shipment/Packing Slip, Summed BOM ID, and Outbound In-Transit. Features an Amazon-style Single-Job Pick List Cart sending live Pick Lists to Kitting Log & Shipping.',
                 upstream: [
                     { label: 'Receiving Log (Rec / Transfer In)', scope: 'IN SCOPE' },
                     { label: 'Error Log (Quarantine / Released stock)', scope: 'IN SCOPE' },
@@ -400,19 +421,36 @@
                     { label: 'Drafting / MMT (Control # & Priority)', scope: 'OUT OF SCOPE' }
                 ],
                 downstream: [
-                    { label: 'Shipping Log (Stages BOL items in Walkway)', scope: 'IN SCOPE' },
-                    { label: 'Kitting Log (Permanent Fab/Assm/Shiploose exit)', scope: 'OUT OF SCOPE' }
+                    { label: 'Kitting Log (Amazon Cart Pick Lists & Live Staged updates)', scope: 'IN SCOPE' },
+                    { label: 'Shipping Log (Pick Lists & BOL Staging)', scope: 'IN SCOPE' }
                 ],
-                keys: ['YardName', 'BomId', 'HeatNumber', 'SourceBolLineItemId', 'ControlNumber'],
-                related: ['mod-receiving', 'mod-error', 'mod-shipping', 'ext-review', 'ext-drafting', 'ext-kitting', 'loop-interyard']
+                keys: ['YardName', 'JobNumber', 'BomId', 'HeatNumber', 'ControlNumber'],
+                related: ['mod-receiving', 'mod-error', 'mod-kitting', 'mod-shipping', 'ext-review', 'ext-drafting', 'loop-interyard']
+            },
+            'mod-kitting': {
+                title: 'Kitting Log (Live Picking, Staging & Admin Custody Sign-Off)',
+                inScope: true,
+                url: '/KittingLog',
+                desc: 'Reverse Receiving Log keyed by BolNumber (AOxx.BOLxxx) for a single Job #. Floor roles pick heat numbers, pack containers, and stage across 23 canonical yard locations with live Inventory adjustment before Admin custody-exit approval.',
+                upstream: [
+                    { label: 'Inventory Log (Amazon-Style Pick List Cart)', scope: 'IN SCOPE' },
+                    { label: 'Shipping Log (Pick List Manager & Live Admin Edits)', scope: 'IN SCOPE' }
+                ],
+                downstream: [
+                    { label: 'Shipping Log (Approved -> Ready for Driver)', scope: 'IN SCOPE' },
+                    { label: 'Shop Departments & QA (Admin Custody Exit -> Kitted // Issued)', scope: 'OUT OF SCOPE' }
+                ],
+                keys: ['BolNumber', 'JobNumber', 'KittingLogEntryId', 'StageLocation', 'CustodyPaperTrailJson'],
+                related: ['mod-inventory', 'mod-shipping', 'ext-shop-dept', 'ext-drafting']
             },
             'mod-shipping': {
-                title: 'Shipping Log (Outgoing BOL & Driver Sign-Off)',
+                title: 'Shipping Log (Pick Lists, Outgoing BOL & Driver Sign-Off)',
                 inScope: true,
                 url: '/Shipping',
-                desc: 'Builds Shiploose/Assembly BOL manifests and captures digital driver signatures. Sign-off transitions Staged -> Outbound (Inter-Yard Loop) or Staged -> Shipped (External Client).',
+                desc: 'Builds/edits Pick Lists synced with Kitting Log and captures Admin-approved Driver signatures. Sign-off transitions Staged -> Outbound (Inter-Yard Loop) or Staged -> Shipped (External Client).',
                 upstream: [
-                    { label: 'Inventory Log (Staged BOL items in Walkway)', scope: 'IN SCOPE' },
+                    { label: 'Kitting Log (Approved - Ready for Driver)', scope: 'IN SCOPE' },
+                    { label: 'Inventory Log (Pick List Cart)', scope: 'IN SCOPE' },
                     { label: 'Drafting / MMT (Priority 101 Lists)', scope: 'OUT OF SCOPE' }
                 ],
                 downstream: [
@@ -420,7 +458,7 @@
                     { label: 'External Client / Field Site (Final Shipped exit)', scope: 'OUT OF SCOPE' }
                 ],
                 keys: ['BolNumber (AOyy.BOL###)', 'OriginYard -> DestinationYard', 'SourceBolId', 'DriverSignature'],
-                related: ['mod-inventory', 'mod-ordering', 'ext-drafting', 'ext-client', 'loop-interyard']
+                related: ['mod-kitting', 'mod-inventory', 'mod-ordering', 'ext-drafting', 'ext-client', 'loop-interyard']
             },
             'loop-interyard': {
                 title: 'Inter-Yard Transfer Closed Loop (Shipping -> Ordering -> Receiving)',
@@ -435,15 +473,15 @@
                 keys: ['SourceBolId', 'SourceBolLineItemId', 'OriginYard -> DestinationYard', 'IsOutboundCleared'],
                 related: ['mod-shipping', 'mod-ordering', 'mod-receiving', 'mod-inventory']
             },
-            'ext-kitting': {
-                title: 'Kitting Log (Fab / Assembly / Shiploose)',
+            'ext-shop-dept': {
+                title: 'Shop Departments & QA Custody Exits (Assembly / Fab / Hydro / Paint / QA)',
                 inScope: false,
                 url: null,
-                desc: 'Downstream fabrication bay & assembly kitting consumption. Permanently deducts stock from Inventory Log via Kitted // Issued.',
-                upstream: [{ label: 'Inventory Log (OnPostLogKittingAsync)', scope: 'IN SCOPE' }],
-                downstream: [{ label: 'Shop Spool Fabrication & Client Assembly', scope: 'OUT OF SCOPE' }],
-                keys: ['KittingType', 'ControlNumber', 'Priority', 'Approved Heat #'],
-                related: ['mod-inventory']
+                desc: 'Downstream shop & subcontractor destinations receiving permanent material custody upon Materials Admin sign-off in Kitting Log (Kitted // Issued).',
+                upstream: [{ label: 'Kitting Log (Admin Custody Exit Approval)', scope: 'IN SCOPE' }],
+                downstream: [{ label: 'Spool Fabrication, Hydrotesting & Field Construction', scope: 'OUT OF SCOPE' }],
+                keys: ['DestinationDepartment', 'CustodyTransferredTo', 'Kitted // Issued', 'CustodyPaperTrailJson'],
+                related: ['mod-kitting', 'mod-inventory']
             },
             'ext-client': {
                 title: 'External Client / Field Site (CNRL / Cenovus)',

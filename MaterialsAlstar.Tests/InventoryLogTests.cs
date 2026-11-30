@@ -315,7 +315,7 @@ public class InventoryLogTests
         };
         string selectionJson = JsonSerializer.Serialize(selection);
 
-        // Create Inter-Yard BOL (Shep North -> Shep South)
+        // Create Inter-Yard Pick List (Shep North -> Shep South) via Amazon Cart -> KittingSyncService
         var result = await pageModel.OnPostCreateBolFromSelectionAsync(
             selectedItemsJson: selectionJson,
             jobNumber: "251078C",
@@ -331,7 +331,7 @@ public class InventoryLogTests
         );
 
         var redirect = Assert.IsType<RedirectToPageResult>(result);
-        Assert.Equal("/Shipping", redirect.PageName);
+        Assert.Equal("/KittingLog", redirect.PageName);
 
         var createdBol = await db.BillsOfLading.FirstOrDefaultAsync();
         Assert.NotNull(createdBol);
@@ -339,9 +339,39 @@ public class InventoryLogTests
         Assert.Equal("Shep North", createdBol.OriginYard);
         Assert.Equal("Shep South", createdBol.DestinationYard);
         Assert.Equal("Alstar Group - Shep South Yard", createdBol.ShipTo);
-        Assert.Equal("Ready for Driver", createdBol.Status);
+        Assert.Equal("Pick List", createdBol.Status);
+        Assert.Equal("Open - Pending Kitting", createdBol.PickListStatus);
+        Assert.False(createdBol.InventoryStaged);
+        Assert.False(createdBol.InventoryDeducted); // MUST NOT be deducted or staged before Kitter actually picks!
+
+        // Inventory stays available until Kitter picks items live in Kitting Log
+        var kittingEntry = await db.KittingLogs.Include(k => k.LineItems).SingleAsync(k => k.BillOfLadingId == createdBol.Id);
+        Assert.Empty(await db.Materials.Where(m => m.TransactionType == "Staged").ToListAsync());
+
+        // Kitter picks & stages live, then Yard Admin approves exit for Driver
+        var kitterPersona = new UserPersonaService("shep-north-kitter");
+        var kittingSync = new KittingSyncService(db, new ShippingService(db));
+        var startRes = await kittingSync.StartKittingAsync(kittingEntry.Id, kitterPersona);
+        Assert.True(startRes.Success, startRes.ErrorMessage);
+
+        var kLine1 = kittingEntry.LineItems.Single(l => l.BomId == "VALVE-100");
+        var kLine2 = kittingEntry.LineItems.Single(l => l.BomId == "FLG-200");
+        var pickRes = await kittingSync.UpdatePickProgressAsync(kittingEntry.Id, new[]
+        {
+            new KittingPickLineUpdate { KittingLineItemId = kLine1.Id, QuantityPicked = 4, KitContainerType = "Pallet", KitLocation = "Pallet 1", StageBaseLocation = "Walkway" },
+            new KittingPickLineUpdate { KittingLineItemId = kLine2.Id, QuantityPicked = 8, KitContainerType = "Pallet", KitLocation = "Pallet 2", StageBaseLocation = "Walkway" }
+        }, kitterPersona);
+        Assert.True(pickRes.Success, pickRes.ErrorMessage);
+
+        var submitRes = await kittingSync.SubmitStagedKittingAsync(kittingEntry.Id, kitterPersona);
+        Assert.True(submitRes.Success, submitRes.ErrorMessage);
+        var approveRes = await kittingSync.ApproveDepartmentExitAsync(kittingEntry.Id, "Driver / Inter-Yard", "Mike Driver", "Approved for shuttle", persona);
+        Assert.True(approveRes.Success, approveRes.ErrorMessage);
+
+        createdBol = await db.BillsOfLading.FindAsync(createdBol.Id);
+        Assert.Equal("Ready for Driver", createdBol!.Status);
         Assert.True(createdBol.InventoryStaged);
-        Assert.False(createdBol.InventoryDeducted); // MUST NOT be deducted before driver signs!
+        Assert.False(createdBol.InventoryDeducted);
         Assert.Equal(2, createdBol.PalletCount);
         Assert.Equal(0, createdBol.CrateCount);
 
@@ -360,7 +390,7 @@ public class InventoryLogTests
         Assert.Equal(2, stagedRows.Count);
         Assert.All(stagedRows, s =>
         {
-            Assert.Equal("Staged for Shipping", s.Status);
+            Assert.Equal("Staged in Kitting", s.Status);
             Assert.Equal("Shep North", s.YardName);
             Assert.Equal("Shep North", s.OriginYard);
             Assert.Equal("Shep South", s.DestinationYard);
@@ -709,18 +739,26 @@ public class InventoryLogTests
         db.Materials.Add(recItem);
         await db.SaveChangesAsync();
 
-        var snModel = new InventoryLogModel(db, new UserPersonaService("shep-north"));
+        var snPersona = new UserPersonaService("shep-north");
+        var snModel = new InventoryLogModel(db, snPersona);
 
-        // Stage 4 -> succeeds (2 left)
+        // Pick List #1 -> Kitter picks 4 live -> 2 EA left
         var payload1 = JsonSerializer.Serialize(new[] { new { ItemId = recItem.Id, Quantity = 4m, Location = "Pallet 1" } });
         await snModel.OnPostCreateBolFromSelectionAsync(payload1, "251078C", "Cenovus", "Marcus", "Shiploose", null, null, null, null);
         Assert.Single(await db.BillsOfLading.ToListAsync());
 
-        // Second BOL tries to stage 4 more (total 8 > 6) -> rejected (prevents multi-BOL double-staging!)
+        var kEntry = await db.KittingLogs.Include(k => k.LineItems).SingleAsync();
+        var sync = new KittingSyncService(db, new ShippingService(db));
+        await sync.UpdatePickProgressAsync(kEntry.Id, new[]
+        {
+            new KittingPickLineUpdate { KittingLineItemId = kEntry.LineItems[0].Id, QuantityPicked = 4m, KitContainerType = "Pallet", KitLocation = "Pallet 1", StageBaseLocation = "Walkway" }
+        }, snPersona);
+
+        // Second Pick List tries to reserve 4 more (only 2 left) -> rejected (prevents multi-BOL double-staging!)
         var payload2 = JsonSerializer.Serialize(new[] { new { ItemId = recItem.Id, Quantity = 4m, Location = "Pallet 2" } });
         var overResult = await snModel.OnPostCreateBolFromSelectionAsync(payload2, "251078C", "Cenovus", "Marcus", "Shiploose", null, null, null, null);
         var redirect = Assert.IsType<RedirectToPageResult>(overResult);
-        Assert.Null(redirect.PageName); // Redirects back to InventoryLog, not /Shipping
+        Assert.Null(redirect.PageName); // Redirects back to InventoryLog, not /KittingLog
         Assert.Single(await db.BillsOfLading.ToListAsync());
         Assert.Single(await db.Materials.Where(m => m.TransactionType == "Staged").ToListAsync());
 
@@ -928,7 +966,7 @@ public class InventoryLogTests
         Assert.Equal(0m, step1.TotalIssuedShipped);
         Assert.Equal(0m, step1.OutboundQty);
 
-        // Step 2: Stage 10 for Inter-Yard BOL (Shep North -> Shep South) -> Avail 54, Staged 10, Shipped 0
+        // Step 2: Create Inter-Yard Pick List (10 EA) and stage via Kitter + Admin -> Avail 54, Staged 10, Shipped 0
         var payload = JsonSerializer.Serialize(new[] { new { ItemId = recItem.Id, Quantity = 10m, Location = "Pallet 1" } });
         await snModel.OnPostCreateBolFromSelectionAsync(
             selectedItemsJson: payload,
@@ -942,6 +980,16 @@ public class InventoryLogTests
             locations: null,
             destinationYard: "Shep South",
             stagingLocation: "Walkway");
+
+        var xferKitting = await db.KittingLogs.Include(k => k.LineItems).SingleAsync();
+        var xferSync = new KittingSyncService(db, new ShippingService(db));
+        var northAdmin = new UserPersonaService("shep-north", true, activeClient: "CONOCO", activeJob: "261037C");
+        await xferSync.UpdatePickProgressAsync(xferKitting.Id, new[]
+        {
+            new KittingPickLineUpdate { KittingLineItemId = xferKitting.LineItems[0].Id, QuantityPicked = 10m, KitContainerType = "Pallet", KitLocation = "Pallet 1", StageBaseLocation = "Walkway" }
+        }, northAdmin);
+        await xferSync.SubmitStagedKittingAsync(xferKitting.Id, northAdmin);
+        await xferSync.ApproveDepartmentExitAsync(xferKitting.Id, "Driver / Inter-Yard", "Mike Driver", null, northAdmin);
 
         await snModel.OnGetAsync();
         var step2 = snModel.RolledUpItems.Single(r => r.BomId == "FLG2-1RFWNST350");
@@ -1213,5 +1261,114 @@ public class InventoryLogTests
         Assert.Equal(1, indexModel.ReceivingPendingApprovalCount);
         Assert.Equal(invModel.TotalUniqueBomCount, indexModel.InventoryUniqueBomCount);
         Assert.Equal(2, indexModel.InventoryUniqueBomCount);
+    }
+
+    [Fact]
+    public async Task AmazonCartPickList_SingleJobEnforcement_RejectsCrossJobInventory_WhileAllowingCustomLines()
+    {
+        await using var db = CreateInMemoryDbContext($"Test_CartSingleJob_{Guid.NewGuid()}");
+        var conocoItem = new MaterialItem { JobNumber = "261037C", YardName = "Shep North", BomId = "FLG-A", Description = "CONOCO Flange", QuantityReceived = 10m, TransactionType = "Rec", BinLocation = "1A11" };
+        var cnrlItem = new MaterialItem { JobNumber = "251078C", YardName = "Shep North", BomId = "FLG-B", Description = "CNRL Flange", QuantityReceived = 10m, TransactionType = "Rec", BinLocation = "1A12" };
+        db.Materials.AddRange(conocoItem, cnrlItem);
+        await db.SaveChangesAsync();
+
+        var model = new InventoryLogModel(db, new UserPersonaService("shep-north-kitter"));
+
+        // 1. Cross-job inventory mix must be rejected
+        var mixedPayload = JsonSerializer.Serialize(new[]
+        {
+            new { ItemId = conocoItem.Id, Quantity = 2m },
+            new { ItemId = cnrlItem.Id, Quantity = 2m }
+        });
+        var mixedResult = await model.OnPostCreateBolFromSelectionAsync(
+            mixedPayload, "261037C", null, null, null, null, null, null, null,
+            destinationDepartment: "Assembly", priorities: "101");
+        var backRedirect = Assert.IsType<RedirectToPageResult>(mixedResult);
+        Assert.Null(backRedirect.PageName);
+        Assert.Empty(await db.BillsOfLading.ToListAsync());
+        Assert.Empty(await db.KittingLogs.ToListAsync());
+
+        // 2. Single-job cart + Custom Line succeeds and creates linked Pick List on both /Shipping and /KittingLog without deducting stock prematurely
+        var singleJobPayload = JsonSerializer.Serialize(new[] { new { ItemId = conocoItem.Id, Quantity = 3m, Notes = "Heat verified" } });
+        var customPayload = JsonSerializer.Serialize(new[]
+        {
+            new { Description = "Completed Spool SP-10101A", Quantity = 2m, Unit = "SPOOL", Category = "Custom / Spool", Notes = "Cross-job shop extra" }
+        });
+
+        var okResult = await model.OnPostCreateBolFromSelectionAsync(
+            singleJobPayload, "261037C", "Assembly Lead", null, null, "Urgent spool cart",
+            null, null, null, customLinesJson: customPayload, destinationDepartment: "Assembly", priorities: "101", controlNumber: "10101A");
+        var kitRedirect = Assert.IsType<RedirectToPageResult>(okResult);
+        Assert.Equal("/KittingLog", kitRedirect.PageName);
+
+        var bol = await db.BillsOfLading.Include(b => b.LineItems).SingleAsync();
+        var kEntry = await db.KittingLogs.Include(k => k.LineItems).SingleAsync();
+        Assert.Equal("Pick List", bol.Status);
+        Assert.Equal("Open - Pending Kitting", bol.PickListStatus);
+        Assert.Equal("Assembly", bol.DestinationDepartment);
+        Assert.Equal(kEntry.Id, bol.KittingLogEntryId);
+        Assert.Equal(2, kEntry.LineItems.Count);
+        Assert.Contains(kEntry.LineItems, l => !l.IsCustomLine && l.BomId == "FLG-A" && l.QuantityOrdered == 3m);
+        Assert.Contains(kEntry.LineItems, l => l.IsCustomLine && l.BomId == "CUSTOM" && l.Description == "Completed Spool SP-10101A" && l.QuantityOrdered == 2m);
+        Assert.Empty(await db.Materials.Where(m => m.TransactionType == "Staged").ToListAsync());
+    }
+
+    [Theory]
+    [InlineData("shep-north-unloader")]
+    [InlineData("shep-north-receiver")]
+    [InlineData("shep-north-kitter")]
+    public async Task FloorRoles_CanCreateCartPickList_WhileDirectKittingReturnsForbidResult(string floorPersonaId)
+    {
+        await using var db = CreateInMemoryDbContext($"Test_FloorBoundary_{floorPersonaId}_{Guid.NewGuid()}");
+        var mat = new MaterialItem { JobNumber = "261037C", YardName = "Shep North", BomId = "FLG-CUSTODY", Description = "2\" Flange", QuantityReceived = 12m, TransactionType = "Rec", BinLocation = "Walkway" };
+        db.Materials.Add(mat);
+        await db.SaveChangesAsync();
+
+        var floorModel = new InventoryLogModel(db, new UserPersonaService(floorPersonaId));
+
+        // Floor role CAN create a Cart Pick List for Kitting Log (CanPerformFloorOps == true)
+        var cartPayload = JsonSerializer.Serialize(new[] { new { ItemId = mat.Id, Quantity = 4m } });
+        var cartResult = await floorModel.OnPostCreateBolFromSelectionAsync(
+            cartPayload, "261037C", null, null, null, null, null, null, null,
+            destinationDepartment: "Fabrication");
+        var redirect = Assert.IsType<RedirectToPageResult>(cartResult);
+        Assert.Equal("/KittingLog", redirect.PageName);
+        Assert.Single(await db.KittingLogs.ToListAsync());
+
+        // Floor role CANNOT execute direct custody exit (OnPostLogKittingAsync -> ForbidResult!)
+        var directKitResult = await floorModel.OnPostLogKittingAsync(mat.Id, 2m, "Fabrication", "10101A", "101", null, null, "Unauthorized exit");
+        Assert.IsType<ForbidResult>(directKitResult);
+        Assert.Empty(await db.Materials.Where(m => m.TransactionType == "Kitted // Issued").ToListAsync());
+
+        // Cross-yard floor role CANNOT create a Cart Pick List in Shep North (ForbidResult!)
+        var crossYardModel = new InventoryLogModel(db, new UserPersonaService("shep-south-kitter"));
+        var crossYardResult = await crossYardModel.OnPostCreateBolFromSelectionAsync(cartPayload, "261037C", null, null, null, null, null, null, null);
+        Assert.IsType<ForbidResult>(crossYardResult);
+    }
+
+    [Fact]
+    public async Task IndexModel_KittingLogCounts_TrackOpenInProgressAndPendingAdminApproval()
+    {
+        await using var db = CreateInMemoryDbContext($"Test_IndexKitting_{Guid.NewGuid()}");
+        db.KittingLogs.AddRange(
+            new KittingLogEntry { BolNumber = "AO26.BOL501", ClientName = "CONOCO", JobNumber = "261037C", OriginYard = "Shep North", Status = "Open - Pending Kitting" },
+            new KittingLogEntry { BolNumber = "AO26.BOL502", ClientName = "CONOCO", JobNumber = "261037C", OriginYard = "Shep North", Status = "In Progress - Kitting" },
+            new KittingLogEntry { BolNumber = "AO26.BOL503", ClientName = "CONOCO", JobNumber = "261037C", OriginYard = "Shep North", Status = "Staged - Pending Admin Review" },
+            new KittingLogEntry { BolNumber = "AO26.BOL504", ClientName = "Enbridge", JobNumber = "261030C", OriginYard = "Shep South", Status = "Open - Pending Kitting" },
+            new KittingLogEntry { BolNumber = "AO26.BOL505", ClientName = "CONOCO", JobNumber = "261037C", OriginYard = "Shep North", Status = "Complete - Custody Transferred" }
+        );
+        await db.SaveChangesAsync();
+
+        var northIndex = new IndexModel(db, new UserPersonaService("shep-north"));
+        await northIndex.OnGetAsync();
+        Assert.Equal(1, northIndex.KittingOpenCount);
+        Assert.Equal(1, northIndex.KittingInProgressCount);
+        Assert.Equal(1, northIndex.KittingPendingApprovalCount);
+        Assert.Equal(3, northIndex.KittingQueueCount);
+
+        var devIndex = new IndexModel(db, new UserPersonaService("dev-admin"));
+        await devIndex.OnGetAsync();
+        Assert.Equal(2, devIndex.KittingOpenCount);
+        Assert.Equal(4, devIndex.KittingQueueCount);
     }
 }

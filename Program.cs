@@ -16,6 +16,7 @@ builder.Services.AddScoped<MaterialsAlstar.Services.IUserPersonaService>(sp =>
         sp.GetRequiredService<IWebHostEnvironment>()));
 builder.Services.AddScoped<MaterialsAlstar.Services.IErrorLogService, MaterialsAlstar.Services.ErrorLogService>();
 builder.Services.AddScoped<MaterialsAlstar.Services.ShippingService>();
+builder.Services.AddScoped<MaterialsAlstar.Services.KittingSyncService>();
 
 // Configure EF Core with In-Memory Database for local testing
 builder.Services.AddDbContext<AppDbContext>(options =>

@@ -146,7 +146,21 @@ public class SharedContractSmokeTests
 
         Assert.False(prodSvc.IsPersonaSwitcherEnabled);
         Assert.False(prodSvc.CurrentPersona.IsDevAdmin);
+        Assert.False(prodSvc.CurrentPersona.IsYardOrDevAdmin);
         Assert.Equal("Shep North", prodSvc.CurrentPersona.AssignedYard);
+
+        // 1b. Authenticated Production user with only a "yard" claim resolves to least-privilege Unloader (never Yard Admin!)
+        var claimCtx = new DefaultHttpContext
+        {
+            User = new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity(
+                new[] { new System.Security.Claims.Claim("yard", "Fulton") },
+                authenticationType: "TestSso"))
+        };
+        var claimSvc = new UserPersonaService(new HttpContextAccessor { HttpContext = claimCtx }, new FakeEnv("Production"));
+        Assert.Equal("fulton-unloader", claimSvc.CurrentPersona.Id);
+        Assert.False(claimSvc.CurrentPersona.IsYardOrDevAdmin);
+        Assert.True(claimSvc.CanPerformFloorOps("Fulton"));
+        Assert.False(claimSvc.CanApproveDepartmentExit("Fulton"));
 
         // 2. Development POST must ignore ?persona=dev-admin query string escalation
         var devPostCtx = new DefaultHttpContext();

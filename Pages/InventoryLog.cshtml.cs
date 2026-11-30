@@ -13,15 +13,21 @@ public class InventoryLogModel : PageModel
 {
     private readonly AppDbContext _context;
     private readonly IUserPersonaService _personaService;
+    private readonly KittingSyncService _kittingSyncService;
 
-    public InventoryLogModel(AppDbContext context, IUserPersonaService? personaService = null)
+    public InventoryLogModel(
+        AppDbContext context,
+        IUserPersonaService? personaService = null,
+        KittingSyncService? kittingSyncService = null)
     {
         _context = context;
         _personaService = personaService ?? new UserPersonaService();
+        _kittingSyncService = kittingSyncService ?? new KittingSyncService(context, new ShippingService(context));
     }
 
     public UserPersona CurrentPersona => _personaService.CurrentPersona;
     public bool IsDevAdmin => CurrentPersona.IsDevAdmin;
+    public bool CanApproveCustodyExit => CurrentPersona.IsYardOrDevAdmin;
     public IReadOnlyList<string> YardOptions => _personaService.Yards;
     public string? ActiveClient => _personaService.ActiveClient;
     public string? ActiveJob => _personaService.ActiveJob;
@@ -133,6 +139,21 @@ public class InventoryLogModel : PageModel
         public int ItemId { get; set; }
         public decimal Quantity { get; set; }
         public string? Location { get; set; }
+        public string? Notes { get; set; }
+        public bool IsCustomLine { get; set; }
+        public string? BomId { get; set; }
+        public string? Description { get; set; }
+        public string? Unit { get; set; }
+        public string? Category { get; set; }
+        public string? JobNumber { get; set; }
+    }
+
+    public class CustomPickLineDto
+    {
+        public string Description { get; set; } = string.Empty;
+        public decimal Quantity { get; set; } = 1m;
+        public string? Unit { get; set; } = "EA";
+        public string? Category { get; set; } = "Custom / Spool";
         public string? Notes { get; set; }
     }
 
@@ -672,6 +693,11 @@ public class InventoryLogModel : PageModel
         string? yardFilter = null,
         string? selectedTab = null)
     {
+        if (!CurrentPersona.IsYardOrDevAdmin)
+        {
+            return Forbid();
+        }
+
         string targetTab = string.IsNullOrWhiteSpace(selectedTab) ? "ledger" : selectedTab;
         string targetYard = string.IsNullOrWhiteSpace(yardFilter) ? YardFilter : yardFilter;
 
@@ -688,7 +714,7 @@ public class InventoryLogModel : PageModel
             return RedirectToPage(new { SelectedTab = targetTab, YardFilter = targetYard, SortBy, SortDir });
         }
 
-        if (!_personaService.CanAccessYard(sourceMat.YardName))
+        if (!_personaService.CanApproveDepartmentExit(sourceMat.YardName))
         {
             return Forbid();
         }
@@ -721,9 +747,9 @@ public class InventoryLogModel : PageModel
 
         string destBin = normalizedKittingType switch
         {
-            "Assembly" => "Assembly Bay",
+            "Assembly" => "Assembly",
             "Shiploose" => "Walkway",
-            _ => "Fab Shop"
+            _ => "Fabrication"
         };
 
         var kittingEntry = new MaterialItem
@@ -770,10 +796,10 @@ public class InventoryLogModel : PageModel
     }
 
     /// <summary>
-    /// Multi-Select Create Outgoing BOL Workflow:
-    /// Validates strict yard authorization, single-yard selection, and AvailableOnHand per group,
-    /// then stages selected items in the origin yard's staging location (default "Walkway") with
-    /// TransactionType = "Staged", SourceBolLineItemId = line.Id, InventoryStaged = true, InventoryDeducted = false.
+    /// Amazon-Style Pick List Cart Workflow:
+    /// Enforces yard floor authorization (CanPerformFloorOps) and strict single-job cart rules
+    /// (while supporting rare cross-job/spool Custom Lines), then delegates to KittingSyncService.CreatePickListAsync
+    /// so Pick Lists open live in /KittingLog and /Shipping without pre-staging stock before kitting.
     /// </summary>
     public async Task<IActionResult> OnPostCreateBolFromSelectionAsync(
         string? selectedItemsJson,
@@ -788,31 +814,52 @@ public class InventoryLogModel : PageModel
         string? destinationYard = null,
         string? stagingLocation = "Walkway",
         string? yardFilter = null,
-        string? selectedTab = null)
+        string? selectedTab = null,
+        string? customLinesJson = null,
+        string? destinationDepartment = null,
+        string? priorities = null,
+        string? controlNumber = null)
     {
         string targetTab = string.IsNullOrWhiteSpace(selectedTab) ? "rollup" : selectedTab;
         string targetYard = string.IsNullOrWhiteSpace(yardFilter) ? YardFilter : yardFilter;
 
-        var selectionList = ParseSelectionDtos(selectedItemsJson, itemIds, quantities, locations);
+        var parsedSelections = ParseSelectionDtos(selectedItemsJson, itemIds, quantities, locations);
+        var inventorySelections = parsedSelections.Where(s => !s.IsCustomLine && s.ItemId > 0).ToList();
+        var customLines = ParseCustomLineDtos(customLinesJson);
 
-        if (selectionList.Count == 0)
+        foreach (var inlineCustom in parsedSelections.Where(s => s.IsCustomLine || s.ItemId <= 0))
         {
-            SetTempData("WarningMessage", "Please select at least one inventory item to create a Bill of Lading.");
+            if (!string.IsNullOrWhiteSpace(inlineCustom.Description) && inlineCustom.Quantity > 0)
+            {
+                customLines.Add(new CustomPickLineDto
+                {
+                    Description = inlineCustom.Description.Trim(),
+                    Quantity = inlineCustom.Quantity,
+                    Unit = string.IsNullOrWhiteSpace(inlineCustom.Unit) ? "EA" : inlineCustom.Unit.Trim(),
+                    Category = string.IsNullOrWhiteSpace(inlineCustom.Category) ? "Custom / Spool" : inlineCustom.Category.Trim(),
+                    Notes = inlineCustom.Notes
+                });
+            }
+        }
+
+        if (inventorySelections.Count == 0 && customLines.Count == 0)
+        {
+            SetTempData("WarningMessage", "Please add at least one inventory item or custom line to the Pick List Cart.");
             return RedirectToPage(new { SelectedTab = targetTab, YardFilter = targetYard, SortBy, SortDir });
         }
 
-        var targetIds = selectionList.Select(s => s.ItemId).Distinct().ToList();
-        var materials = await _context.Materials
-            .Where(m => targetIds.Contains(m.Id))
-            .ToListAsync();
+        var targetIds = inventorySelections.Select(s => s.ItemId).Distinct().ToList();
+        var materials = targetIds.Count > 0
+            ? await _context.Materials.Where(m => targetIds.Contains(m.Id)).ToListAsync()
+            : new List<MaterialItem>();
 
-        if (materials.Count == 0)
+        if (targetIds.Count > 0 && materials.Count == 0)
         {
             SetTempData("WarningMessage", "Selected items could not be found in the inventory database.");
             return RedirectToPage(new { SelectedTab = targetTab, YardFilter = targetYard, SortBy, SortDir });
         }
 
-        if (materials.Any(m => !_personaService.CanAccessYard(m.YardName)))
+        if (materials.Any(m => !_personaService.CanPerformFloorOps(m.YardName)))
         {
             return Forbid();
         }
@@ -824,16 +871,23 @@ public class InventoryLogModel : PageModel
 
         if (distinctSourceYards.Count > 1)
         {
-            SetTempData("WarningMessage", $"Cannot mix items from multiple yards ({string.Join(", ", distinctSourceYards)}) into a single Bill of Lading.");
+            SetTempData("WarningMessage", $"Cannot mix items from multiple yards ({string.Join(", ", distinctSourceYards)}) into a single Pick List.");
             return RedirectToPage(new { SelectedTab = targetTab, YardFilter = targetYard, SortBy, SortDir });
         }
 
-        string originYard = distinctSourceYards[0];
+        string originYard = distinctSourceYards.Count == 1
+            ? distinctSourceYards[0]
+            : (CurrentPersona.IsDevAdmin
+                ? (UserPersonaService.NormalizeYardName(targetYard) ?? "Shep North")
+                : (CurrentPersona.AssignedYard ?? "Shep North"));
 
-        var requestedByGroup = new Dictionary<string, (decimal RequestedQty, string BomId)>(StringComparer.OrdinalIgnoreCase);
-        var resolvedSelections = new List<(BolItemSelectionDto Sel, MaterialItem Mat, string PkgLoc)>();
+        if (!_personaService.CanPerformFloorOps(originYard))
+        {
+            return Forbid();
+        }
 
-        foreach (var sel in selectionList)
+        var pickLines = new List<PickListLineInput>();
+        foreach (var sel in inventorySelections)
         {
             var mat = materials.FirstOrDefault(m => m.Id == sel.ItemId);
             if (mat == null)
@@ -850,141 +904,85 @@ public class InventoryLogModel : PageModel
 
             if (!IsAvailableSourceTransaction(mat.TransactionType))
             {
-                SetTempData("WarningMessage", $"Cannot stage from a '{mat.TransactionType}' row ({mat.BomId}); select approved 'Rec' or 'Transfer In' inventory.");
+                SetTempData("WarningMessage", $"Cannot pick from a '{mat.TransactionType}' row ({mat.BomId}); select approved 'Rec' or 'Transfer In' inventory.");
                 return RedirectToPage(new { SelectedTab = targetTab, YardFilter = targetYard, SortBy, SortDir });
             }
 
-            string groupKey = GetGroupKey(mat);
-            if (requestedByGroup.TryGetValue(groupKey, out var existing))
+            pickLines.Add(new PickListLineInput
             {
-                requestedByGroup[groupKey] = (existing.RequestedQty + sel.Quantity, existing.BomId);
-            }
-            else
-            {
-                requestedByGroup[groupKey] = (sel.Quantity, mat.BomId);
-            }
-
-            string pkgLoc = string.IsNullOrWhiteSpace(sel.Location) ? "Pallet 1" : sel.Location.Trim();
-            resolvedSelections.Add((sel, mat, pkgLoc));
-        }
-
-        foreach (var kvp in requestedByGroup)
-        {
-            decimal availableOnHand = await ComputeAvailableOnHandForGroupAsync(originYard, kvp.Key);
-            if (kvp.Value.RequestedQty > availableOnHand)
-            {
-                SetTempData("WarningMessage", $"Cannot stage {kvp.Value.RequestedQty:N0} of {kvp.Value.BomId} in {originYard}: only {availableOnHand:N0} available on hand.");
-                return RedirectToPage(new { SelectedTab = targetTab, YardFilter = targetYard, SortBy, SortDir });
-            }
-        }
-
-        var existingBolNumbers = await _context.BillsOfLading
-            .Select(b => b.BolNumber)
-            .ToListAsync();
-
-        var now = DateTime.Now;
-        var autoBolNumber = BillOfLading.GenerateNextBolNumber(existingBolNumbers, now);
-
-        var assignedLocations = resolvedSelections.Select(r => r.PkgLoc).ToList();
-        var (palletCount, crateCount) = CountPalletsAndCrates(assignedLocations);
-
-        string? normalizedDestYard = UserPersonaService.NormalizeYardName(destinationYard);
-        string effectiveStagingLoc = string.IsNullOrWhiteSpace(stagingLocation) ? "Walkway" : stagingLocation.Trim();
-
-        string effectiveJobNumber = string.IsNullOrWhiteSpace(jobNumber) ? "251078C" : jobNumber.Trim();
-        string effectiveShipTo = normalizedDestYard != null
-            ? $"Alstar Group - {normalizedDestYard} Yard"
-            : (string.IsNullOrWhiteSpace(shipTo) ? "Cenovus" : shipTo.Trim());
-        string effectiveKitter = string.IsNullOrWhiteSpace(kitter) ? CurrentPersona.DisplayName : kitter.Trim();
-        string effectiveType = string.Equals(type, "Assembly", StringComparison.OrdinalIgnoreCase) ? "Assembly" : "Shiploose";
-
-        var newBol = new BillOfLading
-        {
-            BolNumber = autoBolNumber,
-            JobNumber = effectiveJobNumber,
-            OriginYard = originYard,
-            DestinationYard = normalizedDestYard,
-            ShipFrom = $"Alstar Group - {originYard} Yard",
-            ShipTo = effectiveShipTo,
-            Type = effectiveType,
-            Kitter = effectiveKitter,
-            PalletCount = palletCount,
-            CrateCount = crateCount,
-            DateCreated = now,
-            Status = "Ready for Driver",
-            InventoryStaged = true,
-            InventoryDeducted = false,
-            Notes = string.IsNullOrWhiteSpace(notes)
-                ? $"Staged in {originYard} ({effectiveStagingLoc}) from Inventory Log multi-selection ({resolvedSelections.Count} items)."
-                : notes.Trim()
-        };
-
-        _context.BillsOfLading.Add(newBol);
-        await _context.SaveChangesAsync();
-
-        var linePairs = new List<(BolItemSelectionDto Sel, MaterialItem Mat, BolLineItem Line, string PkgLoc)>();
-        foreach (var (sel, mat, pkgLoc) in resolvedSelections)
-        {
-            var line = new BolLineItem
-            {
-                BillOfLadingId = newBol.Id,
-                BolNumber = newBol.BolNumber,
+                SourceMaterialItemId = mat.Id,
                 BomId = mat.BomId,
                 Description = mat.Description,
                 Category = mat.Category,
                 Quantity = sel.Quantity,
                 Unit = string.IsNullOrWhiteSpace(mat.Unit) ? "EA" : mat.Unit,
                 HeatNumber = mat.HeatNumber,
-                SerialOrTagNumber = mat.SerialNumber,
                 SourceLocation = mat.BinLocation,
-                KittedLocation = pkgLoc,
-                Notes = sel.Notes ?? $"Staged from {mat.BinLocation} (Form {mat.FormNumber})",
-                SourceMaterialItemId = mat.Id
-            };
-            linePairs.Add((sel, mat, line, pkgLoc));
-        }
-
-        _context.BolLineItems.AddRange(linePairs.Select(p => p.Line));
-        await _context.SaveChangesAsync();
-
-        var stagedMaterials = new List<MaterialItem>();
-        foreach (var (sel, mat, line, pkgLoc) in linePairs)
-        {
-            string matYard = NormalizeYardOrDefault(mat.YardName);
-            stagedMaterials.Add(new MaterialItem
-            {
-                JobNumber = effectiveJobNumber,
-                PoNumber = mat.PoNumber,
-                ReceiverId = newBol.BolNumber,
-                VendorName = mat.VendorName,
-                Description = mat.Description,
-                BomId = mat.BomId,
-                QuantityShipped = sel.Quantity,
-                QuantityReceived = sel.Quantity,
-                Unit = string.IsNullOrWhiteSpace(mat.Unit) ? "EA" : mat.Unit,
-                HeatNumber = mat.HeatNumber,
-                SerialNumber = mat.SerialNumber,
-                PreviousBinLocation = mat.BinLocation,
-                BinLocation = effectiveStagingLoc,
-                YardName = matYard,
-                OriginYard = matYard,
-                DestinationYard = normalizedDestYard,
-                ReceivedBy = effectiveKitter,
-                ReceivedDate = now,
-                Status = "Staged for Shipping",
-                TransactionType = "Staged",
-                FormNumber = newBol.BolNumber,
-                Category = mat.Category,
-                Subcategory = mat.Subcategory,
-                Dimensions = mat.Dimensions,
-                LinkedBolId = newBol.Id,
-                SourceBolLineItemId = line.Id,
-                Notes = $"Staged in {effectiveStagingLoc} from {mat.BinLocation} for BOL {newBol.BolNumber} ({pkgLoc})"
+                JobNumber = mat.JobNumber,
+                IsCustomLine = false,
+                Notes = sel.Notes
             });
         }
 
-        _context.Materials.AddRange(stagedMaterials);
-        await _context.SaveChangesAsync();
+        foreach (var custom in customLines.Where(c => !string.IsNullOrWhiteSpace(c.Description) && c.Quantity > 0))
+        {
+            pickLines.Add(new PickListLineInput
+            {
+                IsCustomLine = true,
+                BomId = "CUSTOM",
+                Description = custom.Description.Trim(),
+                Category = string.IsNullOrWhiteSpace(custom.Category) ? "Custom / Spool" : custom.Category.Trim(),
+                Quantity = custom.Quantity,
+                Unit = string.IsNullOrWhiteSpace(custom.Unit) ? "EA" : custom.Unit.Trim(),
+                SourceLocation = "Custom Entry",
+                Notes = custom.Notes
+            });
+        }
+
+        string? normalizedDestYard = UserPersonaService.NormalizeYardName(destinationYard);
+        string effectiveDept = !string.IsNullOrWhiteSpace(destinationDepartment)
+            ? destinationDepartment.Trim()
+            : (normalizedDestYard != null ? "Driver / Inter-Yard" : "Driver / External Client");
+
+        if (!string.Equals(effectiveDept, "Driver / Inter-Yard", StringComparison.OrdinalIgnoreCase))
+        {
+            normalizedDestYard = null;
+        }
+
+        string effectiveJobNumber = !string.IsNullOrWhiteSpace(jobNumber)
+            ? jobNumber.Trim()
+            : (materials.FirstOrDefault(m => !string.IsNullOrWhiteSpace(m.JobNumber))?.JobNumber
+               ?? _personaService.ActiveJob
+               ?? "251078C");
+
+        string effectiveType = !string.IsNullOrWhiteSpace(type)
+            ? type.Trim()
+            : (YardLocationsCatalog.IsDriverDestination(effectiveDept) ? "Shiploose" : "Department Issue");
+
+        var request = new PickListCreateRequest
+        {
+            JobNumber = effectiveJobNumber,
+            OriginYard = originYard,
+            DestinationYard = normalizedDestYard,
+            DestinationDepartment = effectiveDept,
+            ShipTo = normalizedDestYard != null
+                ? $"Alstar Group - {normalizedDestYard} Yard"
+                : (shipTo ?? string.Empty).Trim(),
+            Type = effectiveType,
+            Priorities = priorities,
+            ControlNumber = controlNumber,
+            Notes = string.IsNullOrWhiteSpace(notes)
+                ? $"Pick List created from Inventory Cart ({pickLines.Count} line(s))."
+                : notes.Trim(),
+            Lines = pickLines
+        };
+
+        var (success, errorMessage, createdBol, createdKitting) = await _kittingSyncService.CreatePickListAsync(request, _personaService);
+        if (!success || createdBol == null || createdKitting == null)
+        {
+            SetTempData("WarningMessage", errorMessage ?? "Unable to create Pick List from Cart.");
+            return RedirectToPage(new { SelectedTab = targetTab, YardFilter = targetYard, SortBy, SortDir });
+        }
 
         if (!string.Equals(_context.Database.ProviderName, "Microsoft.EntityFrameworkCore.InMemory", StringComparison.OrdinalIgnoreCase))
         {
@@ -992,9 +990,28 @@ public class InventoryLogModel : PageModel
             BillOfLading.SavePersistedBols(allBols);
         }
 
-        string transferLabel = normalizedDestYard != null ? $"Inter-Yard ({originYard} -> {normalizedDestYard})" : $"External ({effectiveShipTo})";
-        SetTempData("SuccessMessage", $"Outgoing Bill of Lading {newBol.BolNumber} ({transferLabel}) staged in {effectiveStagingLoc} with {linePairs.Count} line items and ready for driver signature.");
-        return RedirectToPage("/Shipping", new { YardFilter = targetYard });
+        string destLabel = normalizedDestYard != null ? $"Inter-Yard ({originYard} -> {normalizedDestYard})" : effectiveDept;
+        SetTempData("SuccessMessage", $"Pick List {createdBol.BolNumber} for Job {createdBol.JobNumber} ({destLabel}, {pickLines.Count} line(s)) sent live to Kitting Log & Shipping.");
+        return RedirectToPage("/KittingLog", new { openId = createdKitting.Id, YardFilter = targetYard });
+    }
+
+    private static List<CustomPickLineDto> ParseCustomLineDtos(string? customLinesJson)
+    {
+        var list = new List<CustomPickLineDto>();
+        if (string.IsNullOrWhiteSpace(customLinesJson)) return list;
+        try
+        {
+            var parsed = JsonSerializer.Deserialize<List<CustomPickLineDto>>(customLinesJson, new JsonSerializerOptions
+            {
+                PropertyNameCaseInsensitive = true
+            });
+            if (parsed != null)
+            {
+                list.AddRange(parsed);
+            }
+        }
+        catch (JsonException) { }
+        return list;
     }
 
     private static List<BolItemSelectionDto> ParseSelectionDtos(

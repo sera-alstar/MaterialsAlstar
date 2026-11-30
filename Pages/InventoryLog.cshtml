@@ -66,11 +66,15 @@
                     </select>
                 </form>
             }
+            <a asp-page="/KittingLog" class="btn btn-outline-primary btn-sm">
+                <i class="bi bi-cart-check me-1"></i> Kitting Log
+            </a>
             <a asp-page="/Shipping" class="btn btn-outline-secondary btn-sm">
                 <i class="bi bi-truck me-1"></i> Shipping Log (BOL)
             </a>
-            <button type="button" class="btn btn-primary btn-sm" onclick="triggerMultiBolModal()">
-                <i class="bi bi-plus-circle me-1"></i> Stage Outgoing BOL
+            <button type="button" class="btn btn-primary btn-sm" id="headerCartBtn" onclick="openPickListCartModal()">
+                <i class="bi bi-cart3 me-1"></i> Pick List Cart
+                <span class="badge bg-dark text-warning ms-1 font-monospace" id="headerCartCountBadge">0</span>
             </button>
         </div>
     </div>
@@ -223,6 +227,18 @@
                 </div>
             </div>
 
+            <div id="cartSingleJobBanner" class="alert alert-info py-2 px-3 small d-none justify-content-between align-items-center mb-3 shadow-sm">
+                <div>
+                    <i class="bi bi-lock-fill me-1"></i>
+                    <strong>Single-Job Pick List Cart Locked:</strong>
+                    Items must match Job <span class="badge bg-primary font-monospace" id="cartBannerJobLabel"></span>.
+                    <span class="text-muted">Use <strong>+ Add Custom Line</strong> inside the Cart Modal for rare cross-job or full-spool extras.</span>
+                </div>
+                <button type="button" class="btn btn-sm btn-primary fw-semibold" onclick="openPickListCartModal()">
+                    Open Cart (<span id="cartBannerCount">0</span>)
+                </button>
+            </div>
+
             <div class="card border-0 shadow-sm">
                 <div class="table-responsive">
                     <table class="table table-hover align-middle mb-0" id="rollupTable">
@@ -271,7 +287,7 @@
                                         Physical Bin Locations <span class="ms-auto">@Model.GetSortIndicator("locations")</span>
                                     </a>
                                 </th>
-                                <th class="text-end" style="width: 150px;">Actions</th>
+                                <th class="text-end" style="width: 245px;">Actions</th>
                             </tr>
                         </thead>
                         <tbody>
@@ -423,32 +439,55 @@
                                     <td class="text-end text-nowrap">
                                         @if (canShip)
                                         {
-                                            <button type="button"
-                                                    class="btn btn-outline-dark btn-sm py-0 px-2 me-1"
-                                                    data-id="@item.PrimaryMaterialItemId"
-                                                    data-yard="@item.YardName"
-                                                    data-bom="@item.BomId"
-                                                    data-desc="@item.Description"
-                                                    data-avail="@item.AvailableOnHand"
-                                                    data-heats="@string.Join(", ", item.ActiveHeatNumbers)"
-                                                    onclick="openKittingModalFromBtn(this)"
-                                                    title="Log Kitting Issue (Fab / Assm / Shiploose)">
-                                                <i class="bi bi-tools me-1"></i>Kit
-                                            </button>
-                                            <button type="button"
-                                                    class="btn btn-outline-primary btn-sm py-0 px-2"
-                                                    data-id="@item.PrimaryMaterialItemId"
-                                                    data-job="@item.PrimaryJobNumber"
-                                                    data-yard="@item.YardName"
-                                                    data-bom="@item.BomId"
-                                                    data-desc="@item.Description"
-                                                    data-avail="@item.AvailableOnHand"
-                                                    data-unit="@item.Unit"
-                                                    data-loc="@(item.ActiveLocations.FirstOrDefault() ?? "Pallet 1")"
-                                                    onclick="shipSingleItemFromBtn(this)"
-                                                    title="Stage BOL for this item">
-                                                <i class="bi bi-truck me-1"></i>Stage
-                                            </button>
+                                            <div class="d-inline-flex align-items-center justify-content-end gap-1">
+                                                @if (Model.CanApproveCustodyExit)
+                                                {
+                                                    <button type="button"
+                                                            class="btn btn-outline-dark btn-sm py-0 px-2"
+                                                            data-id="@item.PrimaryMaterialItemId"
+                                                            data-yard="@item.YardName"
+                                                            data-bom="@item.BomId"
+                                                            data-desc="@item.Description"
+                                                            data-avail="@item.AvailableOnHand"
+                                                            data-heats="@string.Join(", ", item.ActiveHeatNumbers)"
+                                                            onclick="openKittingModalFromBtn(this)"
+                                                            title="Admin Custody Exit: Log Direct Kitting Issue">
+                                                        <i class="bi bi-tools me-1"></i>Kit
+                                                    </button>
+                                                }
+                                                else
+                                                {
+                                                    <button type="button"
+                                                            class="btn btn-outline-secondary btn-sm py-0 px-2 opacity-50"
+                                                            disabled
+                                                            title="Materials Admin sign-off required for direct department custody exit. Use + Add to Cart to build a Pick List.">
+                                                        <i class="bi bi-lock-fill me-1"></i>Admin Exit
+                                                    </button>
+                                                }
+                                                <div class="d-inline-flex align-items-center cart-row-control"
+                                                     data-id="@item.PrimaryMaterialItemId"
+                                                     data-job="@item.PrimaryJobNumber">
+                                                    <button type="button"
+                                                            class="btn btn-outline-primary btn-sm py-0 px-2 add-to-cart-btn"
+                                                            data-id="@item.PrimaryMaterialItemId"
+                                                            data-job="@item.PrimaryJobNumber"
+                                                            data-yard="@item.YardName"
+                                                            data-bom="@item.BomId"
+                                                            data-desc="@item.Description"
+                                                            data-avail="@item.AvailableOnHand"
+                                                            data-unit="@item.Unit"
+                                                            data-loc="@(item.ActiveLocations.FirstOrDefault() ?? "Pallet 1")"
+                                                            onclick="addToCartFromBtn(this, 1)"
+                                                            title="Add to Pick List Cart">
+                                                        <i class="bi bi-cart-plus me-1"></i>Add to Cart
+                                                    </button>
+                                                    <div class="input-group input-group-sm qty-stepper-group d-none" style="width: 108px;">
+                                                        <button type="button" class="btn btn-outline-primary py-0 px-1" onclick="adjustCartQty(@item.PrimaryMaterialItemId, -1)" title="Decrease qty in cart">-</button>
+                                                        <input type="text" readonly class="form-control form-control-sm text-center font-monospace fw-bold px-1 cart-row-qty-display" value="0" aria-label="Cart Quantity" />
+                                                        <button type="button" class="btn btn-primary py-0 px-1" onclick="adjustCartQty(@item.PrimaryMaterialItemId, 1)" title="Increase qty in cart">+</button>
+                                                    </div>
+                                                </div>
+                                            </div>
                                         }
                                         else
                                         {
@@ -851,92 +890,114 @@
     </div>
 </div>
 
-<!-- Floating Action Bar for Outgoing BOL -->
+<!-- Floating Action Bar for Pick List Cart -->
 <div id="floatingBolBar" class="floating-bol-bar">
-    <div>
-        <span id="selectedCountBadge" class="badge bg-light text-dark fw-bold me-2">0</span>
-        <span class="small">items selected to stage for Outgoing BOL</span>
+    <div class="d-flex align-items-center gap-2">
+        <span id="selectedCountBadge" class="badge bg-warning text-dark fw-bold">0</span>
+        <span class="small">line(s) in Pick List Cart</span>
+        <span id="floatingCartJobBadge" class="badge bg-primary font-monospace d-none"></span>
     </div>
     <div class="d-flex align-items-center gap-2">
-        <button type="button" class="btn btn-warning btn-sm fw-bold px-3" onclick="openMultiBolModal()">
-            <i class="bi bi-truck me-1"></i> Stage Outgoing BOL
+        <button type="button" class="btn btn-warning btn-sm fw-bold px-3" onclick="openPickListCartModal()">
+            <i class="bi bi-cart-check me-1"></i> Review Cart &amp; Create Pick List
         </button>
         <button type="button" class="btn btn-outline-light btn-sm" onclick="clearSelections()">
-            Clear
+            Clear Cart
         </button>
     </div>
 </div>
 
-<!-- Modal 1: Stage Outgoing BOL from Selected Items -->
+<!-- Modal 1: Amazon-Style Pick List Cart -> Send to Kitting Log & Shipping -->
 <div class="modal fade" id="createBolModal" tabindex="-1" aria-labelledby="createBolModalLabel" aria-hidden="true">
     <div class="modal-dialog modal-xl modal-dialog-scrollable">
         <div class="modal-content">
             <form method="post" asp-page-handler="CreateBolFromSelection" id="createBolForm">
                 @Html.AntiForgeryToken()
                 <input type="hidden" name="SelectedItemsJson" id="selectedItemsJsonInput" />
+                <input type="hidden" name="CustomLinesJson" id="customLinesJsonInput" />
                 <input type="hidden" name="yardFilter" value="@Model.YardFilter" />
                 <input type="hidden" name="selectedTab" value="@Model.SelectedTab" />
                 <div class="modal-header bg-dark text-white">
-                    <h5 class="modal-title" id="createBolModalLabel">
-                        <i class="bi bi-truck me-2 text-warning"></i>Stage Outgoing Bill of Lading (BOL)
-                    </h5>
+                    <div class="d-flex align-items-center gap-2">
+                        <h5 class="modal-title mb-0" id="createBolModalLabel">
+                            <i class="bi bi-cart3 me-2 text-warning"></i>Pick List Cart &rarr; Send to Kitting Log &amp; Shipping
+                        </h5>
+                        <span class="badge bg-warning text-dark font-monospace d-none" id="modalCartJobLockBadge"></span>
+                    </div>
                     <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
                 </div>
                 <div class="modal-body">
                     <div class="row g-3 mb-3 bg-light p-3 rounded border">
                         <div class="col-md-2">
-                            <label class="form-label small fw-bold">Job Number</label>
-                            <input type="text" name="JobNumber" id="bolJobNumber" class="form-control form-control-sm" value="@(Model.ActiveJob ?? "251078C")" required />
+                            <label class="form-label small fw-bold">Job Number (Single-Job)</label>
+                            <input type="text" name="JobNumber" id="bolJobNumber" class="form-control form-control-sm font-mono" value="@(Model.ActiveJob ?? "251078C")" required />
                         </div>
                         <div class="col-md-3">
+                            <label class="form-label small fw-bold">Destination Department</label>
+                            <select name="destinationDepartment" id="destinationDepartmentSelect" class="form-select form-select-sm" onchange="onDestinationDepartmentChange(this)">
+                                @foreach (var dept in MaterialsAlstar.Services.YardLocationsCatalog.DestinationDepartments)
+                                {
+                                    <option value="@dept">@dept</option>
+                                }
+                            </select>
+                        </div>
+                        <div class="col-md-3 d-none" id="destinationYardWrapper">
                             <label class="form-label small fw-bold">Transfer Destination Yard</label>
                             <select name="DestinationYard" id="destinationYardSelect" class="form-select form-select-sm" onchange="onDestinationYardChange(this)">
-                                <option value="">External Client (Client Site)</option>
+                                <option value="">Select destination yard...</option>
                                 @foreach (var y in Model.YardOptions)
                                 {
                                     <option value="@y">Inter-Yard &rarr; @y</option>
                                 }
                             </select>
                         </div>
-                        <div class="col-md-3">
-                            <label class="form-label small fw-bold">Ship To</label>
-                            <input type="text" name="ShipTo" id="shipToInput" class="form-control form-control-sm" value="Cenovus" required />
+                        <div class="col-md-3" id="shipToWrapper">
+                            <label class="form-label small fw-bold">Ship To / Recipient</label>
+                            <input type="text" name="ShipTo" id="shipToInput" class="form-control form-control-sm" value="Client Field Site" placeholder="Client / Yard / Shop Lead" />
                         </div>
                         <div class="col-md-2">
-                            <label class="form-label small fw-bold">Staging Location</label>
-                            <input type="text" name="StagingLocation" class="form-control form-control-sm" value="Walkway" required />
-                        </div>
-                        <div class="col-md-2">
-                            <label class="form-label small fw-bold">BOL Type</label>
-                            <select name="Type" class="form-select form-select-sm">
+                            <label class="form-label small fw-bold">Pick List Type</label>
+                            <select name="Type" id="pickListTypeSelect" class="form-select form-select-sm">
                                 <option value="Shiploose" selected>Shiploose</option>
                                 <option value="Assembly">Assembly</option>
+                                <option value="Department Issue">Department Issue</option>
                             </select>
                         </div>
+                        <div class="col-md-2">
+                            <label class="form-label small fw-bold">Priority</label>
+                            <input type="text" name="priorities" id="pickListPriorityInput" class="form-control form-control-sm font-mono" value="101" placeholder="e.g. 101" />
+                        </div>
+                        <div class="col-md-2">
+                            <label class="form-label small fw-bold">Control # (Optional)</label>
+                            <input type="text" name="controlNumber" id="pickListControlInput" class="form-control form-control-sm font-mono" placeholder="e.g. 10101A" />
+                        </div>
                         <div class="col-md-3">
-                            <label class="form-label small fw-bold">Kitter / Shipper</label>
+                            <label class="form-label small fw-bold">Requested By</label>
                             <input type="text" name="Kitter" class="form-control form-control-sm" value="@Model.CurrentPersona.DisplayName" required />
                         </div>
-                        <div class="col-md-9">
-                            <label class="form-label small fw-bold">Dispatch Notes / Priority</label>
-                            <input type="text" name="Notes" class="form-control form-control-sm" placeholder="e.g. Priority 101 - Staged in Walkway awaiting driver signature" />
+                        <div class="col-md-7">
+                            <label class="form-label small fw-bold">Pick List Instructions / Notes</label>
+                            <input type="text" name="Notes" class="form-control form-control-sm" placeholder="e.g. Urgent morning assembly cart or priority flatbed dispatch" />
                         </div>
                     </div>
 
-                    <h6 class="fw-bold mb-2 text-dark">
-                        <i class="bi bi-card-checklist me-1 text-primary"></i>Selected Line Items &amp; Packaging Units
-                    </h6>
-                    <div class="table-responsive border rounded mb-2">
+                    <div class="d-flex justify-content-between align-items-center mb-2">
+                        <h6 class="fw-bold mb-0 text-dark">
+                            <i class="bi bi-boxes me-1 text-primary"></i>Cart Inventory Items (Single Job)
+                        </h6>
+                        <span class="small text-muted">Quantities are verified against yard + job <code>AvailableOnHand</code>; stock moves to <code>Staged</code> live as Kitters pick.</span>
+                    </div>
+                    <div class="table-responsive border rounded mb-3">
                         <table class="table table-sm table-hover align-middle mb-0" id="bolItemsTable">
                             <thead class="table-light small text-muted text-uppercase">
                                 <tr>
                                     <th>Yard</th>
+                                    <th>Job #</th>
                                     <th>BOM ID</th>
                                     <th>Description</th>
                                     <th>Available</th>
-                                    <th style="width: 120px;">Qty to Stage</th>
-                                    <th style="width: 170px;">Package (Pallet / Crate)</th>
-                                    <th>Notes</th>
+                                    <th style="width: 145px;">Pick Qty</th>
+                                    <th>Line Notes</th>
                                     <th style="width: 45px;"></th>
                                 </tr>
                             </thead>
@@ -944,17 +1005,42 @@
                         </table>
                     </div>
 
-                    <div class="alert alert-warning py-2 small mb-0 d-flex align-items-center">
-                        <i class="bi bi-hourglass-split me-2 fs-5"></i>
+                    <!-- Custom Lines Section -->
+                    <div class="d-flex justify-content-between align-items-center mb-2">
+                        <h6 class="fw-bold mb-0">
+                            <i class="bi bi-plus-square-dotted me-1 text-primary"></i>Custom Lines (Full Spools, Supplies &amp; Rare Cross-Job Extras)
+                        </h6>
+                        <button type="button" class="btn btn-outline-primary btn-sm" onclick="addCustomCartRow()">
+                            <i class="bi bi-plus-circle me-1"></i> + Add Custom Line
+                        </button>
+                    </div>
+                    <div class="table-responsive border rounded mb-3">
+                        <table class="table table-sm align-middle mb-0" id="customLinesTable">
+                            <thead class="small text-muted text-uppercase">
+                                <tr>
+                                    <th>Description *</th>
+                                    <th style="width: 95px;">Qty *</th>
+                                    <th style="width: 95px;">Unit</th>
+                                    <th style="width: 165px;">Category</th>
+                                    <th>Notes / Cross-Job Ref</th>
+                                    <th style="width: 45px;"></th>
+                                </tr>
+                            </thead>
+                            <tbody id="customLinesTableBody"></tbody>
+                        </table>
+                    </div>
+
+                    <div class="alert alert-info py-2 small mb-0 d-flex align-items-center">
+                        <i class="bi bi-cart-check me-2 fs-5"></i>
                         <div>
-                            <strong>Staging Rule:</strong> Creating this BOL moves items into <strong>Staged</strong> status at the origin yard's staging floor (e.g. <em>Walkway</em>). Items transition to <strong>Outbound</strong> (inter-yard) or <strong>Shipped</strong> (external client) only after the driver signs in <strong>/Shipping</strong>.
+                            <strong>Live Kitting Sync:</strong> Submitting creates a live <strong>Pick List</strong> (<code>Open - Pending Kitting</code>) visible on both <strong>/KittingLog</strong> and <strong>/Shipping</strong>. <code>AvailableOnHand</code> updates immediately as Kitters enter picked quantities, and Materials custody exits only upon <strong>Materials Admin</strong> sign-off.
                         </div>
                     </div>
                 </div>
                 <div class="modal-footer bg-light">
-                    <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Cancel</button>
+                    <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Keep Shopping</button>
                     <button type="submit" class="btn btn-primary btn-sm px-4 fw-bold" id="submitBolBtn">
-                        <i class="bi bi-check2-circle me-1"></i> Stage BOL &amp; Send to Shipping
+                        <i class="bi bi-send-check me-1"></i> Create Pick List &amp; Send to Kitting Log
                     </button>
                 </div>
             </form>
@@ -962,7 +1048,7 @@
     </div>
 </div>
 
-<!-- Modal 2: Log Kitting Issue -->
+<!-- Modal 2: Log Kitting Issue (Admin-Only Direct Custody Exit) -->
 <div class="modal fade" id="kittingModal" tabindex="-1" aria-labelledby="kittingModalLabel" aria-hidden="true">
     <div class="modal-dialog modal-lg">
         <div class="modal-content">
@@ -973,12 +1059,19 @@
                 <input type="hidden" name="selectedTab" value="ledger" />
                 <div class="modal-header bg-primary text-white">
                     <h5 class="modal-title" id="kittingModalLabel">
-                        <i class="bi bi-tools me-2"></i>Log Kitting Issue (Permanent Stock Exit)
+                        <i class="bi bi-tools me-2 text-warning"></i>Admin Direct Kitting Issue (Permanent Custody Exit)
                     </h5>
                     <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
                 </div>
                 <div class="modal-body">
-                    <div class="alert alert-light border mb-3 py-2">
+                    @if (!Model.CanApproveCustodyExit)
+                    {
+                        <div class="alert alert-warning small">
+                            <i class="bi bi-shield-lock-fill me-1"></i>
+                            <strong>Materials Admin Required:</strong> Direct custody exit out of the Materials Department requires Yard Admin or Dev Admin sign-off. Floor personnel should use <strong>+ Add to Cart</strong> to create a Pick List for Kitting Log.
+                        </div>
+                    }
+                    <div class="alert alert-light border mb-3 py-2 px-3">
                         <div class="d-flex justify-content-between align-items-center">
                             <div>
                                 <span class="badge bg-primary-subtle text-primary font-monospace me-1" id="kitBomDisplay"></span>
@@ -1016,7 +1109,7 @@
                             <datalist id="kitHeatSuggestions"></datalist>
                         </div>
                         <div class="col-md-4">
-                            <label class="form-label small fw-bold">Kitter</label>
+                            <label class="form-label small fw-bold">Admin Authorizing Exit</label>
                             <input type="text" name="kitter" class="form-control form-control-sm" value="@Model.CurrentPersona.DisplayName" required />
                         </div>
                         <div class="col-12">
@@ -1027,8 +1120,8 @@
                 </div>
                 <div class="modal-footer bg-light">
                     <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Cancel</button>
-                    <button type="submit" class="btn btn-primary btn-sm px-4 fw-bold">
-                        <i class="bi bi-check2-circle me-1"></i> Confirm Kitting Issue
+                    <button type="submit" class="btn btn-primary btn-sm px-4 fw-bold" disabled="@(!Model.CanApproveCustodyExit)">
+                        <i class="bi bi-check2-circle me-1"></i> Confirm Custody Exit
                     </button>
                 </div>
             </form>
@@ -1046,98 +1139,314 @@
 
 @section Scripts {
 <script>
+    const SINGLE_JOB_TOOLTIP = 'Pick Lists are single-job only. Use Custom Lines inside the Cart Modal for rare cross-job extras.';
     let selectedItems = new Map();
+    let customCartLines = [];
+
+    function normalizeJobBase(job) {
+        if (!job) return '';
+        let s = String(job).trim().toUpperCase();
+        while (s.endsWith('C')) s = s.slice(0, -1);
+        return s;
+    }
+
+    function getLockedJobInfo() {
+        for (const item of selectedItems.values()) {
+            const base = normalizeJobBase(item.jobNumber);
+            if (base) {
+                return { base, display: item.jobNumber };
+            }
+        }
+        return null;
+    }
+
+    function onDestinationDepartmentChange(selectEl) {
+        const dept = selectEl ? selectEl.value : 'Driver / External Client';
+        const yardWrap = document.getElementById('destinationYardWrapper');
+        const destYardSelect = document.getElementById('destinationYardSelect');
+        const shipToInput = document.getElementById('shipToInput');
+        const typeSelect = document.getElementById('pickListTypeSelect');
+
+        if (dept === 'Driver / Inter-Yard') {
+            if (yardWrap) yardWrap.classList.remove('d-none');
+            if (destYardSelect && destYardSelect.value && shipToInput) {
+                shipToInput.value = `Alstar Group - ${destYardSelect.value} Yard`;
+            }
+            if (typeSelect) typeSelect.value = 'Shiploose';
+        } else {
+            if (yardWrap) yardWrap.classList.add('d-none');
+            if (destYardSelect) destYardSelect.value = '';
+            if (dept === 'Assembly') {
+                if (typeSelect) typeSelect.value = 'Assembly';
+                if (shipToInput) shipToInput.value = 'Assembly Shop Lead';
+            } else if (dept === 'Driver / External Client') {
+                if (typeSelect) typeSelect.value = 'Shiploose';
+                if (shipToInput) shipToInput.value = 'Client Field Site';
+            } else {
+                if (typeSelect) typeSelect.value = 'Department Issue';
+                if (shipToInput) shipToInput.value = `${dept} Dept`;
+            }
+        }
+    }
 
     function onDestinationYardChange(selectEl) {
         const shipToInput = document.getElementById('shipToInput');
+        if (!shipToInput) return;
         if (selectEl.value) {
             shipToInput.value = `Alstar Group - ${selectEl.value} Yard`;
         } else {
-            shipToInput.value = 'Cenovus';
+            shipToInput.value = 'Alstar Inter-Yard Shuttle';
         }
     }
 
     function toggleSelectAll(masterCheckbox) {
-        const checkboxes = document.querySelectorAll('.item-select-checkbox:not(:disabled)');
+        const checkboxes = Array.from(document.querySelectorAll('.item-select-checkbox:not(:disabled)'));
+        if (!masterCheckbox.checked) {
+            checkboxes.forEach(cb => {
+                const id = parseInt(cb.getAttribute('data-id'), 10);
+                selectedItems.delete(id);
+                cb.checked = false;
+            });
+            refreshCartUi();
+            return;
+        }
+
+        let lock = getLockedJobInfo();
         checkboxes.forEach(cb => {
-            cb.checked = masterCheckbox.checked;
+            const job = cb.getAttribute('data-job') || '';
+            const base = normalizeJobBase(job);
+            if (!lock && base) {
+                lock = { base, display: job };
+            }
+            if (!lock || !base || base === lock.base) {
+                const id = parseInt(cb.getAttribute('data-id'), 10);
+                if (!selectedItems.has(id)) {
+                    const avail = parseFloat(cb.getAttribute('data-avail')) || 0;
+                    selectedItems.set(id, {
+                        itemId: id,
+                        jobNumber: job,
+                        yard: cb.getAttribute('data-yard') || 'Shep North',
+                        bomId: cb.getAttribute('data-bom') || 'N/A',
+                        description: cb.getAttribute('data-desc') || '',
+                        available: avail,
+                        quantity: avail > 0 ? Math.min(avail, 1) : 1,
+                        unit: cb.getAttribute('data-unit') || 'EA',
+                        notes: ''
+                    });
+                }
+                cb.checked = true;
+            }
         });
-        updateSelectionBar();
+        refreshCartUi();
     }
 
     function updateSelectionBar() {
-        const checkboxes = document.querySelectorAll('.item-select-checkbox:checked');
-        selectedItems.clear();
-
+        const checkboxes = document.querySelectorAll('.item-select-checkbox');
         checkboxes.forEach(cb => {
             const id = parseInt(cb.getAttribute('data-id'), 10);
-            selectedItems.set(id, {
-                itemId: id,
-                jobNumber: cb.getAttribute('data-job') || '',
-                yard: cb.getAttribute('data-yard') || 'Shep North',
-                bomId: cb.getAttribute('data-bom') || 'N/A',
-                description: cb.getAttribute('data-desc') || '',
-                available: parseFloat(cb.getAttribute('data-avail')) || 0,
-                unit: cb.getAttribute('data-unit') || 'EA'
-            });
+            if (cb.checked) {
+                const job = cb.getAttribute('data-job') || '';
+                const lock = getLockedJobInfo();
+                const base = normalizeJobBase(job);
+                if (lock && base && lock.base !== base) {
+                    cb.checked = false;
+                    alert(SINGLE_JOB_TOOLTIP);
+                    return;
+                }
+                if (!selectedItems.has(id)) {
+                    const avail = parseFloat(cb.getAttribute('data-avail')) || 0;
+                    selectedItems.set(id, {
+                        itemId: id,
+                        jobNumber: job,
+                        yard: cb.getAttribute('data-yard') || 'Shep North',
+                        bomId: cb.getAttribute('data-bom') || 'N/A',
+                        description: cb.getAttribute('data-desc') || '',
+                        available: avail,
+                        quantity: avail > 0 ? Math.min(avail, 1) : 1,
+                        unit: cb.getAttribute('data-unit') || 'EA',
+                        notes: ''
+                    });
+                }
+            } else {
+                selectedItems.delete(id);
+            }
         });
+        refreshCartUi();
+    }
+
+    function addToCartFromBtn(btn, delta) {
+        const d = btn.dataset;
+        const itemId = parseInt(d.id, 10);
+        const job = d.job || '';
+        const lock = getLockedJobInfo();
+        const base = normalizeJobBase(job);
+        if (lock && base && lock.base !== base) {
+            alert(SINGLE_JOB_TOOLTIP);
+            return;
+        }
+
+        const avail = parseFloat(d.avail) || 0;
+        if (selectedItems.has(itemId)) {
+            const existing = selectedItems.get(itemId);
+            const nextQty = Math.min(avail > 0 ? avail : 999999, (existing.quantity || 1) + delta);
+            if (nextQty <= 0) {
+                selectedItems.delete(itemId);
+            } else {
+                existing.quantity = nextQty;
+            }
+        } else {
+            selectedItems.set(itemId, {
+                itemId: itemId,
+                jobNumber: job,
+                yard: d.yard || 'Shep North',
+                bomId: d.bom || 'N/A',
+                description: d.desc || '',
+                available: avail,
+                quantity: avail > 0 ? Math.min(avail, Math.max(1, delta)) : 1,
+                unit: d.unit || 'EA',
+                notes: ''
+            });
+        }
+        refreshCartUi();
+    }
+
+    function adjustCartQty(itemId, delta) {
+        const existing = selectedItems.get(itemId);
+        if (!existing) return;
+        const nextQty = existing.quantity + delta;
+        if (nextQty <= 0) {
+            selectedItems.delete(itemId);
+        } else {
+            existing.quantity = Math.min(existing.available > 0 ? existing.available : 999999, nextQty);
+        }
+        refreshCartUi();
+    }
+
+    function refreshCartUi() {
+        const lock = getLockedJobInfo();
+        const totalCount = selectedItems.size + customCartLines.length;
+
+        const headerBadge = document.getElementById('headerCartCountBadge');
+        if (headerBadge) headerBadge.textContent = String(totalCount);
 
         const bar = document.getElementById('floatingBolBar');
         const badge = document.getElementById('selectedCountBadge');
-
-        if (selectedItems.size > 0) {
-            badge.innerText = selectedItems.size;
-            bar.classList.add('visible');
-        } else {
-            bar.classList.remove('visible');
+        const barJobBadge = document.getElementById('floatingCartJobBadge');
+        if (badge) badge.textContent = String(totalCount);
+        if (bar) bar.classList.toggle('visible', totalCount > 0);
+        if (barJobBadge) {
+            if (lock) {
+                barJobBadge.textContent = `Job ${lock.display}`;
+                barJobBadge.classList.remove('d-none');
+            } else {
+                barJobBadge.classList.add('d-none');
+            }
         }
+
+        const banner = document.getElementById('cartSingleJobBanner');
+        const bannerJob = document.getElementById('cartBannerJobLabel');
+        const bannerCount = document.getElementById('cartBannerCount');
+        if (banner) {
+            if (lock) {
+                banner.classList.remove('d-none');
+                banner.classList.add('d-flex');
+                if (bannerJob) bannerJob.textContent = lock.display;
+                if (bannerCount) bannerCount.textContent = String(totalCount);
+            } else {
+                banner.classList.add('d-none');
+                banner.classList.remove('d-flex');
+            }
+        }
+
+        document.querySelectorAll('.item-select-checkbox').forEach(cb => {
+            const id = parseInt(cb.getAttribute('data-id'), 10);
+            const avail = parseFloat(cb.getAttribute('data-avail')) || 0;
+            const jobBase = normalizeJobBase(cb.getAttribute('data-job'));
+            const conflict = !!(lock && jobBase && lock.base !== jobBase);
+
+            cb.checked = selectedItems.has(id);
+            cb.disabled = avail <= 0 || conflict;
+            cb.title = conflict ? SINGLE_JOB_TOOLTIP : (avail > 0 ? 'Select item for Pick List Cart' : 'Depleted');
+        });
+
+        document.querySelectorAll('.cart-row-control').forEach(ctrl => {
+            const id = parseInt(ctrl.getAttribute('data-id'), 10);
+            const jobBase = normalizeJobBase(ctrl.getAttribute('data-job'));
+            const conflict = !!(lock && jobBase && lock.base !== jobBase);
+            const item = selectedItems.get(id);
+
+            const addBtn = ctrl.querySelector('.add-to-cart-btn');
+            const stepper = ctrl.querySelector('.qty-stepper-group');
+            const qtyDisplay = ctrl.querySelector('.cart-row-qty-display');
+
+            if (item && addBtn && stepper && qtyDisplay) {
+                addBtn.classList.add('d-none');
+                stepper.classList.remove('d-none');
+                qtyDisplay.value = String(item.quantity);
+            } else if (addBtn && stepper) {
+                addBtn.classList.remove('d-none');
+                stepper.classList.add('d-none');
+                addBtn.disabled = conflict;
+                addBtn.classList.toggle('cart-job-locked', conflict);
+                addBtn.title = conflict ? SINGLE_JOB_TOOLTIP : 'Add to Pick List Cart';
+            }
+        });
     }
 
     function clearSelections() {
-        document.querySelectorAll('.item-select-checkbox').forEach(cb => cb.checked = false);
+        selectedItems.clear();
+        customCartLines = [];
         const master = document.getElementById('selectAllCheckbox');
         if (master) master.checked = false;
-        selectedItems.clear();
-        updateSelectionBar();
+        refreshCartUi();
     }
 
     function triggerMultiBolModal() {
-        if (selectedItems.size === 0) {
-            alert('Please select at least one available item from the table using the checkboxes.');
-            return;
-        }
-        openMultiBolModal();
-    }
-
-    function shipSingleItemFromBtn(btn) {
-        const d = btn.dataset;
-        const itemId = parseInt(d.id, 10);
-        selectedItems.clear();
-        selectedItems.set(itemId, {
-            itemId: itemId,
-            jobNumber: d.job || '',
-            yard: d.yard || 'Shep North',
-            bomId: d.bom || 'N/A',
-            description: d.desc || '',
-            available: parseFloat(d.avail) || 0,
-            unit: d.unit || 'EA'
-        });
-        openMultiBolModal();
+        openPickListCartModal();
     }
 
     function openMultiBolModal() {
+        openPickListCartModal();
+    }
+
+    function openPickListCartModal() {
+        renderCartModalItems();
+        renderCustomLinesTable();
+
+        const lock = getLockedJobInfo();
+        const jobInput = document.getElementById('bolJobNumber');
+        const lockBadge = document.getElementById('modalCartJobLockBadge');
+        if (jobInput && lock && lock.display) {
+            jobInput.value = lock.display;
+            jobInput.readOnly = true;
+            if (lockBadge) {
+                lockBadge.textContent = `Locked: Job ${lock.display}`;
+                lockBadge.classList.remove('d-none');
+            }
+        } else {
+            if (jobInput) jobInput.readOnly = false;
+            if (lockBadge) lockBadge.classList.add('d-none');
+        }
+
+        const deptSelect = document.getElementById('destinationDepartmentSelect');
+        if (deptSelect) onDestinationDepartmentChange(deptSelect);
+
+        new bootstrap.Modal(document.getElementById('createBolModal')).show();
+    }
+
+    function renderCartModalItems() {
         const tbody = document.getElementById('bolItemsTableBody');
         tbody.innerHTML = '';
 
         if (selectedItems.size === 0) {
-            alert('No items selected.');
+            const tr = document.createElement('tr');
+            const td = document.createElement('td');
+            td.colSpan = 8;
+            td.className = 'text-center text-muted small py-3';
+            td.textContent = 'No inventory items in cart yet. Add items from the table or use "+ Add Custom Line" below.';
+            tr.appendChild(td);
+            tbody.appendChild(tr);
             return;
-        }
-
-        const firstItem = selectedItems.values().next().value;
-        const jobInput = document.getElementById('bolJobNumber');
-        if (jobInput && firstItem && firstItem.jobNumber) {
-            jobInput.value = firstItem.jobNumber;
         }
 
         selectedItems.forEach((item) => {
@@ -1148,6 +1457,12 @@
             yardBadge.className = 'badge bg-light text-dark border';
             yardBadge.textContent = item.yard;
             tdYard.appendChild(yardBadge);
+
+            const tdJob = document.createElement('td');
+            const jobBadge = document.createElement('span');
+            jobBadge.className = 'badge bg-dark-subtle text-dark font-mono';
+            jobBadge.textContent = item.jobNumber || '-';
+            tdJob.appendChild(jobBadge);
 
             const tdBom = document.createElement('td');
             const bomBadge = document.createElement('span');
@@ -1170,32 +1485,30 @@
             const tdQty = document.createElement('td');
             const qtyInput = document.createElement('input');
             qtyInput.type = 'number';
-            qtyInput.className = 'form-control form-control-sm bol-item-qty';
+            qtyInput.className = 'form-control form-control-sm bol-item-qty font-mono';
             qtyInput.setAttribute('data-id', String(item.itemId));
-            qtyInput.value = String(item.available > 0 ? Math.min(item.available, 1) : 1);
+            qtyInput.value = String(item.quantity || 1);
             qtyInput.min = '0.01';
             qtyInput.step = 'any';
             qtyInput.max = String(item.available > 0 ? item.available : 999999);
             qtyInput.required = true;
+            qtyInput.addEventListener('change', () => {
+                item.quantity = Math.max(0.01, Math.min(item.available > 0 ? item.available : 999999, parseFloat(qtyInput.value) || 1));
+                qtyInput.value = String(item.quantity);
+                refreshCartUi();
+            });
             tdQty.appendChild(qtyInput);
-
-            const tdLoc = document.createElement('td');
-            const locInput = document.createElement('input');
-            locInput.type = 'text';
-            locInput.className = 'form-control form-control-sm bol-item-loc';
-            locInput.setAttribute('data-id', String(item.itemId));
-            locInput.setAttribute('list', 'packageLocationSuggestions');
-            locInput.value = 'Pallet 1';
-            locInput.placeholder = 'e.g. Pallet 1, Crate 1';
-            locInput.required = true;
-            tdLoc.appendChild(locInput);
 
             const tdNotes = document.createElement('td');
             const notesInput = document.createElement('input');
             notesInput.type = 'text';
             notesInput.className = 'form-control form-control-sm bol-item-notes';
             notesInput.setAttribute('data-id', String(item.itemId));
-            notesInput.placeholder = 'Line notes...';
+            notesInput.value = item.notes || '';
+            notesInput.placeholder = 'Kitter note...';
+            notesInput.addEventListener('input', () => {
+                item.notes = notesInput.value;
+            });
             tdNotes.appendChild(notesInput);
 
             const tdAct = document.createElement('td');
@@ -1204,33 +1517,130 @@
             delBtn.type = 'button';
             delBtn.className = 'btn btn-outline-danger btn-sm py-0 px-1';
             delBtn.addEventListener('click', function () {
-                removeModalItem(item.itemId, delBtn);
+                removeModalItem(item.itemId);
             });
             const trashIcon = document.createElement('i');
             trashIcon.className = 'bi bi-trash';
             delBtn.appendChild(trashIcon);
             tdAct.appendChild(delBtn);
 
-            tr.append(tdYard, tdBom, tdDesc, tdAvail, tdQty, tdLoc, tdNotes, tdAct);
+            tr.append(tdYard, tdJob, tdBom, tdDesc, tdAvail, tdQty, tdNotes, tdAct);
             tbody.appendChild(tr);
         });
-
-        new bootstrap.Modal(document.getElementById('createBolModal')).show();
     }
 
-    function removeModalItem(id, btn) {
+    function removeModalItem(id) {
         selectedItems.delete(id);
-        const row = btn.closest('tr');
-        if (row) row.remove();
-
-        const cb = document.querySelector(`.item-select-checkbox[data-id="${id}"]`);
-        if (cb) cb.checked = false;
-
-        updateSelectionBar();
-        if (selectedItems.size === 0) {
-            const modal = bootstrap.Modal.getInstance(document.getElementById('createBolModal'));
-            if (modal) modal.hide();
+        refreshCartUi();
+        renderCartModalItems();
+        const lock = getLockedJobInfo();
+        const jobInput = document.getElementById('bolJobNumber');
+        const lockBadge = document.getElementById('modalCartJobLockBadge');
+        if (!lock) {
+            if (jobInput) jobInput.readOnly = false;
+            if (lockBadge) lockBadge.classList.add('d-none');
         }
+    }
+
+    function addCustomCartRow() {
+        customCartLines.push({
+            description: '',
+            quantity: 1,
+            unit: 'EA',
+            category: 'Custom / Spool',
+            notes: ''
+        });
+        renderCustomLinesTable();
+        refreshCartUi();
+    }
+
+    function renderCustomLinesTable() {
+        const tbody = document.getElementById('customLinesTableBody');
+        tbody.innerHTML = '';
+
+        if (customCartLines.length === 0) {
+            const tr = document.createElement('tr');
+            const td = document.createElement('td');
+            td.colSpan = 6;
+            td.className = 'text-center text-muted small py-2';
+            td.textContent = 'No custom lines added. Click "+ Add Custom Line" for full spools, supplies, or rare cross-job entries.';
+            tr.appendChild(td);
+            tbody.appendChild(tr);
+            return;
+        }
+
+        customCartLines.forEach((line, idx) => {
+            const tr = document.createElement('tr');
+
+            const tdDesc = document.createElement('td');
+            const descInput = document.createElement('input');
+            descInput.type = 'text';
+            descInput.className = 'form-control form-control-sm custom-line-desc';
+            descInput.value = line.description;
+            descInput.placeholder = 'e.g. Completed Spool SP-10101A or Cross-Job Bolt Kit';
+            descInput.required = true;
+            descInput.addEventListener('input', () => { line.description = descInput.value; });
+            tdDesc.appendChild(descInput);
+
+            const tdQty = document.createElement('td');
+            const qtyInput = document.createElement('input');
+            qtyInput.type = 'number';
+            qtyInput.className = 'form-control form-control-sm custom-line-qty font-mono';
+            qtyInput.value = String(line.quantity || 1);
+            qtyInput.min = '0.01';
+            qtyInput.step = 'any';
+            qtyInput.required = true;
+            qtyInput.addEventListener('input', () => { line.quantity = parseFloat(qtyInput.value) || 1; });
+            tdQty.appendChild(qtyInput);
+
+            const tdUnit = document.createElement('td');
+            const unitInput = document.createElement('input');
+            unitInput.type = 'text';
+            unitInput.className = 'form-control form-control-sm custom-line-unit';
+            unitInput.value = line.unit || 'EA';
+            unitInput.addEventListener('input', () => { line.unit = unitInput.value; });
+            tdUnit.appendChild(unitInput);
+
+            const tdCat = document.createElement('td');
+            const catSelect = document.createElement('select');
+            catSelect.className = 'form-select form-select-sm custom-line-cat';
+            ['Custom / Spool', 'Office / Shop Supply', 'Cross-Job Exception'].forEach(optVal => {
+                const opt = document.createElement('option');
+                opt.value = optVal;
+                opt.textContent = optVal;
+                opt.selected = line.category === optVal;
+                catSelect.appendChild(opt);
+            });
+            catSelect.addEventListener('change', () => { line.category = catSelect.value; });
+            tdCat.appendChild(catSelect);
+
+            const tdNotes = document.createElement('td');
+            const noteInput = document.createElement('input');
+            noteInput.type = 'text';
+            noteInput.className = 'form-control form-control-sm custom-line-notes';
+            noteInput.value = line.notes || '';
+            noteInput.placeholder = 'Optional spool / exception note...';
+            noteInput.addEventListener('input', () => { line.notes = noteInput.value; });
+            tdNotes.appendChild(noteInput);
+
+            const tdDel = document.createElement('td');
+            tdDel.className = 'text-center';
+            const delBtn = document.createElement('button');
+            delBtn.type = 'button';
+            delBtn.className = 'btn btn-outline-danger btn-sm py-0 px-1';
+            delBtn.addEventListener('click', () => {
+                customCartLines.splice(idx, 1);
+                renderCustomLinesTable();
+                refreshCartUi();
+            });
+            const icon = document.createElement('i');
+            icon.className = 'bi bi-trash';
+            delBtn.appendChild(icon);
+            tdDel.appendChild(delBtn);
+
+            tr.append(tdDesc, tdQty, tdUnit, tdCat, tdNotes, tdDel);
+            tbody.appendChild(tr);
+        });
     }
 
     function openKittingModalFromBtn(btn) {
@@ -1266,28 +1676,36 @@
     }
 
     document.getElementById('createBolForm').addEventListener('submit', function (e) {
-        const rows = document.querySelectorAll('#bolItemsTableBody tr');
-        if (rows.length === 0) {
-            e.preventDefault();
-            alert('At least one item must be in the shipment.');
-            return;
-        }
-
         const itemsPayload = [];
-        rows.forEach(tr => {
-            const qtyInput = tr.querySelector('.bol-item-qty');
-            const locInput = tr.querySelector('.bol-item-loc');
-            const notesInput = tr.querySelector('.bol-item-notes');
-
+        selectedItems.forEach((item) => {
             itemsPayload.push({
-                itemId: parseInt(qtyInput.getAttribute('data-id'), 10),
-                quantity: parseFloat(qtyInput.value) || 1,
-                location: locInput.value.trim() || 'Pallet 1',
-                notes: notesInput ? notesInput.value.trim() : ''
+                itemId: item.itemId,
+                quantity: parseFloat(item.quantity) || 1,
+                notes: (item.notes || '').trim(),
+                jobNumber: item.jobNumber || ''
             });
         });
 
+        const validCustom = customCartLines
+            .filter(c => c.description && c.description.trim().length > 0 && (parseFloat(c.quantity) || 0) > 0)
+            .map(c => ({
+                description: c.description.trim(),
+                quantity: parseFloat(c.quantity) || 1,
+                unit: (c.unit || 'EA').trim(),
+                category: (c.category || 'Custom / Spool').trim(),
+                notes: (c.notes || '').trim()
+            }));
+
+        if (itemsPayload.length === 0 && validCustom.length === 0) {
+            e.preventDefault();
+            alert('Please add at least one inventory item or custom line before creating the Pick List.');
+            return;
+        }
+
         document.getElementById('selectedItemsJsonInput').value = JSON.stringify(itemsPayload);
+        document.getElementById('customLinesJsonInput').value = JSON.stringify(validCustom);
     });
+
+    document.addEventListener('DOMContentLoaded', refreshCartUi);
 </script>
 }
