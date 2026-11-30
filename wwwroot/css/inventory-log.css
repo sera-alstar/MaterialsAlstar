@@ -188,7 +188,17 @@
 .my-court-action.court-receiving { border-left-color: var(--accent-emerald); }
 .my-court-action.court-error     { border-left-color: var(--accent-crimson); }
 .my-court-action.court-inventory { border-left-color: var(--accent-cyan); }
+.my-court-action.court-kitting   { border-left-color: #8b5cf6; }
 .my-court-action.court-shipping  { border-left-color: var(--accent-amber); }
+
+.cart-job-locked {
+    opacity: 0.48;
+    cursor: not-allowed !important;
+}
+
+.qty-stepper-group .btn {
+    min-width: 28px;
+}
 
 .my-court-count {
     font-family: "JetBrains Mono", monospace;
