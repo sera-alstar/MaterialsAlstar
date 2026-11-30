@@ -126,7 +126,7 @@ public static class KittingMockDataSeeder
                 }),
                 Lines: new[]
                 {
-                    new SeedLine("TEE6-STDWPHY52", "6\" STD Seamless Tee WPHY-52", "Fittings", 4m, 0m, "EA", "Yard Row A", "HT-251078C-01, HT-251078C-02", "HT-251078C-01", "Pallet", "", "", false, null, false, false, false, false, null),
+                    new SeedLine("TEE6-STDWPHY52", "6\" STD Seamless Tee WPHY-52", "Fittings", 4m, 0m, "EA", "1W Pad", "HT-251078C-01, HT-251078C-02", "HT-251078C-01", "Pallet", "", "", false, null, false, false, false, false, null),
                     new SeedLine("GSK4-300SW316L", "4\" 300# Spiral Wound Gasket 316L/FG/CS", "SNG", 12m, 0m, "EA", "Warehouse Bin: 2B14", "HT-GSK-881, HT-GSK-882", "HT-GSK-881", "Box", "", "", false, null, false, false, false, false, null)
                 }
             ),
@@ -168,7 +168,7 @@ public static class KittingMockDataSeeder
                 }),
                 Lines: new[]
                 {
-                    new SeedLine("ELB3-90LRSTD-Y52", "3\" 90 Deg LR Elbow STD WPHY-52", "Fittings", 8m, 0m, "EA", "Pipeyard", "HT-261030C-01", "HT-261030C-01", "Pallet", "", "", false, null, false, false, false, false, null)
+                    new SeedLine("ELB3-90LRSTD-Y52", "3\" 90 Deg LR Elbow STD WPHY-52", "Fittings", 8m, 0m, "EA", "1W Pad", "HT-261030C-01", "HT-261030C-01", "Pallet", "", "", false, null, false, false, false, false, null)
                 }
             ),
 
@@ -241,7 +241,7 @@ public static class KittingMockDataSeeder
                 OriginYard: "Shep South",
                 DestYard: null,
                 DestDept: "Assembly",
-                ShipTo: "Shep South Assembly Bay 1",
+                ShipTo: "Shep South Assembly",
                 Type: "Assembly",
                 Priorities: "103",
                 BolStatus: "Pick List",
@@ -289,7 +289,7 @@ public static class KittingMockDataSeeder
                 Lines: new[]
                 {
                     new SeedLine("VLV2-800GATE-LF2", "2\" 800# Gate Valve Socket Weld A350-LF2", "Valve", 6m, 6m, "EA", "Warehouse Bin: 2B14", "HT-251079C-01, HT-251079C-02", "HT-251079C-01", "Assembly Cart", "Assembly Cart 1", "1W Tent", false, null, false, false, false, false, null),
-                    new SeedLine("GSK4-300SW316L", "4\" 300# Spiral Wound Gasket 316L/FG/CS", "SNG", 10m, 10m, "EA", "Rack B2", "HT-251079C-G1", "HT-251079C-G1", "Crate", "Crate 1", "Warehouse Floor: Aisle 2", false, null, false, false, false, false, null)
+                    new SeedLine("GSK4-300SW316L", "4\" 300# Spiral Wound Gasket 316L/FG/CS", "SNG", 10m, 10m, "EA", "Warehouse Bin: 2B22", "HT-251079C-G1", "HT-251079C-G1", "Crate", "Crate 1", "Warehouse Floor: Aisle 2", false, null, false, false, false, false, null)
                 }
             ),
 
@@ -348,7 +348,7 @@ public static class KittingMockDataSeeder
                 ),
                 Lines: new[]
                 {
-                    new SeedLine("PIPE4-80SMLS333", "4\" Sch 80 Seamless Pipe A333-Gr.6 NACE", "Pipe", 5m, 5m, "EA", "Pipeyard", "HT-261030C-P1", "HT-261030C-P1", "Pallet", "Pallet 1", "Walkway", false, null, false, false, false, false, null)
+                    new SeedLine("PIPE4-80SMLS333", "4\" Sch 80 Seamless Pipe A333-Gr.6 NACE", "Pipe", 5m, 5m, "EA", "1W Pad", "HT-261030C-P1", "HT-261030C-P1", "Pallet", "Pallet 1", "Walkway", false, null, false, false, false, false, null)
                 }
             ),
 
@@ -491,7 +491,7 @@ public static class KittingMockDataSeeder
                 }),
                 Lines: new[]
                 {
-                    new SeedLine("TEE6-STDWPHY52", "6\" STD Seamless Tee WPHY-52", "Fittings", 2m, 0m, "EA", "Yard Row A", "HT-251048C-T1", "HT-251048C-T1", "Pallet", "", "", false, null, false, false, false, false, null)
+                    new SeedLine("TEE6-STDWPHY52", "6\" STD Seamless Tee WPHY-52", "Fittings", 2m, 0m, "EA", "1W Pad", "HT-251048C-T1", "HT-251048C-T1", "Pallet", "", "", false, null, false, false, false, false, null)
                 }
             )
         };

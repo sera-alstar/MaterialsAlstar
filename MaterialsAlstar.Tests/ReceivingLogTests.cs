@@ -726,7 +726,7 @@ public class ReceivingLogTests
             PackingSlipNumber = "PS-999",
             BolNumber = "BOL-999",
             YardName = "Shep South",
-            StagingLocation = "Pipeyard",
+            StagingLocation = "1W Pad",
             Status = "Landed - Pending Inspection"
         });
         db.Materials.AddRange(
@@ -843,7 +843,7 @@ public class ReceivingLogTests
                 YardName = "Shep South",
                 OriginYard = "Shep North",
                 SourceBolId = 777,
-                StagingLocation = "Pipeyard",
+                StagingLocation = "1W Pad",
                 Status = "Landed - Pending Inspection",
                 ReceiveStartTime = null
             },
@@ -1223,8 +1223,8 @@ public class ReceivingLogTests
         using var db = CreateInMemoryDbContext(Guid.NewGuid().ToString());
         db.ReceivingLogs.AddRange(
             new ReceivingLogEntry { Id = 1101, JpKey = "251078C0002", JobNumber = "251078C", PoNumber = "0002", VendorName = "Bravo Supply", PackingSlipNumber = "PS-B", BolNumber = "BOL-2", PalletCount = 5, LoadType = "Pipe", StagingLocation = "Walkway", ArrivalDateTime = new DateTime(2026, 10, 2), YardName = "Shep North", IsAdminVerified = true, Status = "Inspecting" },
-            new ReceivingLogEntry { Id = 1102, JpKey = "251078C0001", JobNumber = "251078C", PoNumber = "0001", VendorName = "Charlie Valves", PackingSlipNumber = "PS-C", BolNumber = "BOL-1", PalletCount = 1, LoadType = "Valves", StagingLocation = "Bay 2", ArrivalDateTime = new DateTime(2026, 10, 3), YardName = "Shep North", IsAdminVerified = true, Status = "Landed - Pending Inspection" },
-            new ReceivingLogEntry { Id = 1103, JpKey = "251078C0003", JobNumber = "251078C", PoNumber = "0003", VendorName = "Alpha Pipe", PackingSlipNumber = "PS-A", BolNumber = "BOL-3", PalletCount = 3, LoadType = "SNG", StagingLocation = "Bay 1", ArrivalDateTime = new DateTime(2026, 10, 1), YardName = "Shep North", IsAdminVerified = true, Status = "Pending Admin Approval" }
+            new ReceivingLogEntry { Id = 1102, JpKey = "251078C0001", JobNumber = "251078C", PoNumber = "0001", VendorName = "Charlie Valves", PackingSlipNumber = "PS-C", BolNumber = "BOL-1", PalletCount = 1, LoadType = "Valves", StagingLocation = "Fabrication", ArrivalDateTime = new DateTime(2026, 10, 3), YardName = "Shep North", IsAdminVerified = true, Status = "Landed - Pending Inspection" },
+            new ReceivingLogEntry { Id = 1103, JpKey = "251078C0003", JobNumber = "251078C", PoNumber = "0003", VendorName = "Alpha Pipe", PackingSlipNumber = "PS-A", BolNumber = "BOL-3", PalletCount = 3, LoadType = "SNG", StagingLocation = "1W Tent", ArrivalDateTime = new DateTime(2026, 10, 1), YardName = "Shep North", IsAdminVerified = true, Status = "Pending Admin Approval" }
         );
         await db.SaveChangesAsync();
 
@@ -1475,7 +1475,7 @@ public class ReceivingLogTests
                 BolNumber = $"BOL-{s.Po}",
                 LoadType = "Valves",
                 YardName = s.Yard,
-                StagingLocation = "Bay 1",
+                StagingLocation = "1W Pad",
                 Status = "Landed - Pending Inspection",
                 IsAdminVerified = true
             });

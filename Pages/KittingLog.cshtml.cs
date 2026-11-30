@@ -714,6 +714,8 @@ public class KittingLogModel : PageModel
             "originyard" => k => k.OriginYard,
             "destinationdepartment" => k => k.DestinationDepartment,
             "shipto" => k => k.ShipTo,
+            "priorities" => k => k.Priorities,
+            "containers" => k => k.AssemblyCartCount + k.PalletCount + k.CrateCount + k.BoxCount,
             "status" => k => k.Status,
             "revisionversion" => k => k.RevisionVersion,
             "pickedprogress" => k => k.LineItems.Sum(l => l.QuantityPicked),

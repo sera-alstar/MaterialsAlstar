@@ -296,7 +296,7 @@ public class InventoryLogTests
             Unit = "EA",
             HeatNumber = "HT-FLG-02",
             SerialNumber = "SN-200",
-            BinLocation = "Pipeyard",
+            BinLocation = "1W Pad",
             YardName = "Shep North",
             TransactionType = "Rec",
             FormNumber = "PS-002"
@@ -398,7 +398,7 @@ public class InventoryLogTests
             Assert.Equal(createdBol.Id, s.LinkedBolId);
         });
         Assert.Contains(stagedRows, s => s.BomId == "VALVE-100" && s.PreviousBinLocation == "1A11" && s.QuantityReceived == 4);
-        Assert.Contains(stagedRows, s => s.BomId == "FLG-200" && s.PreviousBinLocation == "Pipeyard" && s.QuantityReceived == 8);
+        Assert.Contains(stagedRows, s => s.BomId == "FLG-200" && s.PreviousBinLocation == "1W Pad" && s.QuantityReceived == 8);
 
         // Verify SourceBolLineItemId is stamped on every Staged MaterialItem row
         var valveLine = lines.Single(l => l.BomId == "VALVE-100");
@@ -423,11 +423,11 @@ public class InventoryLogTests
     {
         await using var db = CreateInMemoryDbContext($"Test_YardIsolation_{personaId}_{Guid.NewGuid()}");
 
-        // Seed identical BOM and identical bin names ("1A11", "Pipeyard", "Quarantine") in all 4 yards
+        // Seed identical BOM and identical bin names ("1A11", "1W Pad", "Quarantine") in all 4 yards
         db.Materials.AddRange(
             new MaterialItem { YardName = "Shep North", BomId = "SHARED-FLG", Description = "2\" Flange", BinLocation = "1A11", QuantityReceived = 10, TransactionType = "Rec" },
             new MaterialItem { YardName = "Shep South", BomId = "SHARED-FLG", Description = "2\" Flange", BinLocation = "1A11", QuantityReceived = 20, TransactionType = "Rec" },
-            new MaterialItem { YardName = "Fulton", BomId = "SHARED-FLG", Description = "2\" Flange", BinLocation = "Pipeyard", QuantityReceived = 30, TransactionType = "Rec" },
+            new MaterialItem { YardName = "Fulton", BomId = "SHARED-FLG", Description = "2\" Flange", BinLocation = "1W Pad", QuantityReceived = 30, TransactionType = "Rec" },
             new MaterialItem { YardName = "Leduc", BomId = "SHARED-FLG", Description = "2\" Flange", BinLocation = "Quarantine", QuantityReceived = 40, TransactionType = "Rec" }
         );
         await db.SaveChangesAsync();
@@ -606,7 +606,7 @@ public class InventoryLogTests
         db.Materials.AddRange(
             new MaterialItem { YardName = "Shep North", BomId = "SN-01", Description = "North Valve", QuantityReceived = 5, BinLocation = "1A11" },
             new MaterialItem { YardName = "Shep South", BomId = "SS-01", Description = "South Flange", QuantityReceived = 8, BinLocation = "1A11" },
-            new MaterialItem { YardName = "Fulton", BomId = "FL-01", Description = "Fulton Pipe", QuantityReceived = 12, BinLocation = "Pipeyard" }
+            new MaterialItem { YardName = "Fulton", BomId = "FL-01", Description = "Fulton Pipe", QuantityReceived = 12, BinLocation = "1W Pad" }
         );
         await db.SaveChangesAsync();
 
@@ -1121,7 +1121,7 @@ public class InventoryLogTests
                     Quantity = 4m,
                     Unit = "EA",
                     HeatNumber = "HT-251078C-08-01",
-                    SourceLocation = "Pipeyard",
+                    SourceLocation = "1W Pad",
                     KittedLocation = "Pallet 1"
                 }
             }

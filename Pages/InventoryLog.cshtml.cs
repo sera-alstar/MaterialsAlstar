@@ -551,7 +551,7 @@ public class InventoryLogModel : PageModel
 
     /// <summary>
     /// Groups rolled-up rows by (YardName, NormalizedJobBase, BomId/Description) so identical bin names
-    /// across yards (e.g. "1A11", "Walkway", "Pipeyard") and identical BOM IDs across jobs never collide.
+    /// across yards (e.g. "1W Pad", "Walkway", "1A11") and identical BOM IDs across jobs never collide.
     /// </summary>
     public static string GetGroupKey(MaterialItem m)
     {

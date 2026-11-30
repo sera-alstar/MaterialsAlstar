@@ -2435,7 +2435,7 @@
         // Suggested Storage Bins (Prioritizing 4 D 2 2 and catalog bins)
         var suggestedBins = (catEntry && catEntry.binLocations && catEntry.binLocations.length > 0)
             ? catEntry.binLocations
-            : ['4 D 2 2', '4D22', 'Walkway', 'Bay 1'];
+            : ['Warehouse Bin: 4D22', 'Warehouse Bin: 1C23', 'Walkway', '1W Pad'];
         var binChipsHtml = '<div class="mt-1 d-flex flex-wrap gap-1 align-items-center" style="font-size: 10px;">' +
             '<span class="text-muted" style="font-size: 9.5px;">Bins:</span>' +
             suggestedBins.slice(0, 3).map(function(b) {
@@ -2565,7 +2565,7 @@
 
         var suggestedBins = (catEntry && catEntry.binLocations && catEntry.binLocations.length > 0)
             ? catEntry.binLocations
-            : ['4 D 2 2', '4D22', 'Walkway', 'Bay 1'];
+            : ['Warehouse Bin: 4D22', 'Warehouse Bin: 1C23', 'Walkway', '1W Pad'];
         var binChipsHtml = '<div class="mt-1 d-flex flex-wrap gap-1 align-items-center">' +
             suggestedBins.slice(0, 4).map(function(b) {
                 var safeB = escapeHtml(b).replace(/'/g, "\\'");

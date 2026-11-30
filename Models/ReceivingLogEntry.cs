@@ -14,7 +14,7 @@ public class ReceivingLogEntry
     public int BoxCount { get; set; }
     public string PackageSummary => $"{PalletCount} Pallet{(PalletCount == 1 ? "" : "s")}, {CrateCount} Crate{(CrateCount == 1 ? "" : "s")}, {BoxCount} Box{(BoxCount == 1 ? "" : "es")}";
     public string LoadType { get; set; } = string.Empty; // e.g. SNG, Pipe, Valves, Flanges & Fittings
-    public string StagingLocation { get; set; } = "Walkway"; // e.g. Walkway, Bay 1, Bay 2, Yard Row A
+    public string StagingLocation { get; set; } = "Walkway"; // e.g. Walkway, 1W Pad, 2W Pad, Warehouse Floor, Warehouse Bin, etc.
     public DateTime ArrivalDateTime { get; set; } = DateTime.Now;
     public string? PhotoPath { get; set; } // Relative URL to uploaded photo / camera image
     public string Status { get; set; } = "Landed - Pending Inspection"; // "Pending Admin Verification", "Landed - Pending Inspection", "In Inspection", "Complete"
