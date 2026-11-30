@@ -16,6 +16,7 @@ builder.Services.AddScoped<MaterialsAlstar.Services.IUserPersonaService>(sp =>
         sp.GetRequiredService<IWebHostEnvironment>()));
 builder.Services.AddScoped<MaterialsAlstar.Services.IErrorLogService, MaterialsAlstar.Services.ErrorLogService>();
 builder.Services.AddScoped<MaterialsAlstar.Services.ShippingService>();
+builder.Services.AddScoped<MaterialsAlstar.Services.KittingSyncService>();
 
 // Configure EF Core with In-Memory Database for local testing
 builder.Services.AddDbContext<AppDbContext>(options =>
@@ -203,6 +204,25 @@ app.MapGet("/api/search", async (
             url = $"/InventoryLog?SearchTerm={Uri.EscapeDataString(m.BomId)}",
             badge = m.Status,
             heat = string.IsNullOrWhiteSpace(m.HeatNumber) ? null : m.HeatNumber
+        });
+    }
+
+    var kittingLogs = (await db.KittingLogs.AsNoTracking().ToListAsync())
+        .Where(k => (persona.CanAccessYard(k.OriginYard) || (!string.IsNullOrEmpty(k.DestinationYard) && persona.CanAccessYard(k.DestinationYard)))
+            && persona.MatchesClientJobScope(k.ClientName, k.JobNumber)
+            && (Matches(k.BolNumber, term) || Matches(k.JobNumber, term) || Matches(k.ShipTo, term) || Matches(k.DestinationDepartment, term) || Matches(k.CustodyTransferredTo, term)))
+        .Take(5);
+    foreach (var k in kittingLogs)
+    {
+        results.Add(new
+        {
+            category = "Kitting Log",
+            icon = "bi-box-seam",
+            title = $"{k.BolNumber} • Job {k.JobNumber}",
+            subtitle = $"{k.OriginYard} -> {k.DestinationDepartment} • {k.Status}",
+            url = $"/KittingLog?SearchTerm={Uri.EscapeDataString(k.BolNumber)}",
+            badge = k.Status,
+            heat = (string?)null
         });
     }
 

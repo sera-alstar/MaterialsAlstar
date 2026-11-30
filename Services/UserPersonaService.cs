@@ -12,7 +12,11 @@ public class UserPersona
     public string RoleTitle { get; init; } = "Dev Admin — Global Overview";
     public string AvatarBg { get; init; } = "#ff7a59";
     public string? AssignedYard { get; init; }
+    public string RoleCategory { get; init; } = "DevAdmin"; // "DevAdmin", "Admin", "Unloader", "Receiver", "Kitter"
+
     public bool IsDevAdmin => string.IsNullOrWhiteSpace(AssignedYard);
+    public bool IsYardOrDevAdmin => IsDevAdmin || string.Equals(RoleCategory, "Admin", StringComparison.OrdinalIgnoreCase);
+    public bool IsFloorWorker => !IsYardOrDevAdmin;
 }
 
 public interface IUserPersonaService
@@ -23,6 +27,24 @@ public interface IUserPersonaService
     bool IsPersonaSwitcherEnabled { get; }
     bool CanAccessYard(string? yardName);
     bool CanAccessError(string? yardName, string? originYard);
+
+    /// <summary>
+    /// True for Unloader, Receiver, Kitter, Yard Admin, and Dev Admin within their assigned yard
+    /// (all yard personnel belong to one Materials Department with shared floor access).
+    /// </summary>
+    bool CanPerformFloorOps(string? yardName);
+
+    /// <summary>
+    /// True ONLY for Yard Admin (of that yard) or Dev Admin. Required before approving/finalizing
+    /// any action that transfers custody out of the Materials Department (Driver, Assembly, Fab,
+    /// Hydro, Structural, Paint, QA, Subcontractor, Vendor, PM, Client).
+    /// </summary>
+    bool CanApproveDepartmentExit(string? yardName);
+
+    /// <summary>
+    /// True ONLY for Yard Admin (of that yard) or Dev Admin to edit an active Pick List prior to Kitter staging sign-off.
+    /// </summary>
+    bool CanEditActivePickList(string? yardName);
 
     // Global Client -> Job Cascading Scope
     string? ActiveClient { get; }
@@ -54,6 +76,7 @@ public class UserPersonaService : IUserPersonaService
 
     private static readonly IReadOnlyList<UserPersona> Personas = new[]
     {
+        // Global Overview Admin
         new UserPersona
         {
             Id = "dev-admin",
@@ -61,43 +84,178 @@ public class UserPersonaService : IUserPersonaService
             Initials = "AV",
             RoleTitle = "Dev Admin — Global Overview",
             AvatarBg = "#ff7a59",
-            AssignedYard = null
+            AssignedYard = null,
+            RoleCategory = "DevAdmin"
         },
+
+        // Legacy & Yard Admin IDs (preserved for full backward compatibility + department-exit approvers)
         new UserPersona
         {
             Id = "shep-north",
             DisplayName = "Marcus Vance",
             Initials = "MV",
-            RoleTitle = "Yard Lead — Shep North",
+            RoleTitle = "Materials Admin — Shep North",
             AvatarBg = "#0d6efd",
-            AssignedYard = "Shep North"
+            AssignedYard = "Shep North",
+            RoleCategory = "Admin"
         },
         new UserPersona
         {
             Id = "shep-south",
             DisplayName = "Elena Rostova",
             Initials = "ER",
-            RoleTitle = "Yard Lead — Shep South",
+            RoleTitle = "Materials Admin — Shep South",
             AvatarBg = "#198754",
-            AssignedYard = "Shep South"
+            AssignedYard = "Shep South",
+            RoleCategory = "Admin"
         },
         new UserPersona
         {
             Id = "fulton",
             DisplayName = "Devon Brooks",
             Initials = "DB",
-            RoleTitle = "Yard Lead — Fulton",
+            RoleTitle = "Materials Admin — Fulton",
             AvatarBg = "#6f42c1",
-            AssignedYard = "Fulton"
+            AssignedYard = "Fulton",
+            RoleCategory = "Admin"
         },
         new UserPersona
         {
             Id = "leduc",
             DisplayName = "Tasha Sterling",
             Initials = "TS",
-            RoleTitle = "Yard Lead — Leduc",
+            RoleTitle = "Materials Admin — Leduc",
             AvatarBg = "#fd7e14",
-            AssignedYard = "Leduc"
+            AssignedYard = "Leduc",
+            RoleCategory = "Admin"
+        },
+
+        // Shep North Floor Team (Unloader, Receiver, Kitter)
+        new UserPersona
+        {
+            Id = "shep-north-unloader",
+            DisplayName = "Liam Novak",
+            Initials = "LN",
+            RoleTitle = "Unloader — Shep North",
+            AvatarBg = "#0b5ed7",
+            AssignedYard = "Shep North",
+            RoleCategory = "Unloader"
+        },
+        new UserPersona
+        {
+            Id = "shep-north-receiver",
+            DisplayName = "Priya Nair",
+            Initials = "PN",
+            RoleTitle = "Receiver — Shep North",
+            AvatarBg = "#3d8bfd",
+            AssignedYard = "Shep North",
+            RoleCategory = "Receiver"
+        },
+        new UserPersona
+        {
+            Id = "shep-north-kitter",
+            DisplayName = "Cole Mercer",
+            Initials = "CM",
+            RoleTitle = "Kitter — Shep North",
+            AvatarBg = "#1d4ed8",
+            AssignedYard = "Shep North",
+            RoleCategory = "Kitter"
+        },
+
+        // Shep South Floor Team (Unloader, Receiver, Kitter)
+        new UserPersona
+        {
+            Id = "shep-south-unloader",
+            DisplayName = "Owen Reid",
+            Initials = "OR",
+            RoleTitle = "Unloader — Shep South",
+            AvatarBg = "#157347",
+            AssignedYard = "Shep South",
+            RoleCategory = "Unloader"
+        },
+        new UserPersona
+        {
+            Id = "shep-south-receiver",
+            DisplayName = "Hannah Cho",
+            Initials = "HC",
+            RoleTitle = "Receiver — Shep South",
+            AvatarBg = "#20c997",
+            AssignedYard = "Shep South",
+            RoleCategory = "Receiver"
+        },
+        new UserPersona
+        {
+            Id = "shep-south-kitter",
+            DisplayName = "Derek Solis",
+            Initials = "DS",
+            RoleTitle = "Kitter — Shep South",
+            AvatarBg = "#0f5132",
+            AssignedYard = "Shep South",
+            RoleCategory = "Kitter"
+        },
+
+        // Fulton Floor Team (Unloader, Receiver, Kitter)
+        new UserPersona
+        {
+            Id = "fulton-unloader",
+            DisplayName = "Gabe Morales",
+            Initials = "GM",
+            RoleTitle = "Unloader — Fulton",
+            AvatarBg = "#59359a",
+            AssignedYard = "Fulton",
+            RoleCategory = "Unloader"
+        },
+        new UserPersona
+        {
+            Id = "fulton-receiver",
+            DisplayName = "Maya Lin",
+            Initials = "ML",
+            RoleTitle = "Receiver — Fulton",
+            AvatarBg = "#8c68cd",
+            AssignedYard = "Fulton",
+            RoleCategory = "Receiver"
+        },
+        new UserPersona
+        {
+            Id = "fulton-kitter",
+            DisplayName = "Brett Kowalski",
+            Initials = "BK",
+            RoleTitle = "Kitter — Fulton",
+            AvatarBg = "#4c1d95",
+            AssignedYard = "Fulton",
+            RoleCategory = "Kitter"
+        },
+
+        // Leduc Floor Team (Unloader, Receiver, Kitter)
+        new UserPersona
+        {
+            Id = "leduc-unloader",
+            DisplayName = "Nolan Park",
+            Initials = "NP",
+            RoleTitle = "Unloader — Leduc",
+            AvatarBg = "#ca6510",
+            AssignedYard = "Leduc",
+            RoleCategory = "Unloader"
+        },
+        new UserPersona
+        {
+            Id = "leduc-receiver",
+            DisplayName = "Claire Bouchard",
+            Initials = "CB",
+            RoleTitle = "Receiver — Leduc",
+            AvatarBg = "#f59e0b",
+            AssignedYard = "Leduc",
+            RoleCategory = "Receiver"
+        },
+        new UserPersona
+        {
+            Id = "leduc-kitter",
+            DisplayName = "Wyatt Dempsey",
+            Initials = "WD",
+            RoleTitle = "Kitter — Leduc",
+            AvatarBg = "#b45309",
+            AssignedYard = "Leduc",
+            RoleCategory = "Kitter"
         }
     };
 
@@ -112,8 +270,8 @@ public class UserPersonaService : IUserPersonaService
     public UserPersonaService(IHttpContextAccessor httpContextAccessor, IWebHostEnvironment env)
     {
         _httpContextAccessor = httpContextAccessor;
-        // Least-privilege fallback in non-Development environments (never auto-escalate to dev-admin in Production)
-        _fallbackPersonaId = env.IsDevelopment() ? "dev-admin" : "shep-north";
+        // Least-privilege fallback in non-Development environments (floor worker at Shep North, never Dev Admin or Yard Admin)
+        _fallbackPersonaId = env.IsDevelopment() ? "dev-admin" : "shep-north-unloader";
         _isSwitcherEnabled = env.IsDevelopment();
     }
 
@@ -196,7 +354,6 @@ public class UserPersonaService : IUserPersonaService
                    string.Equals(jobBase, activeJobBase, StringComparison.OrdinalIgnoreCase);
         }
 
-        // Client-level view: include all jobs belonging to activeClient
         if (!string.IsNullOrWhiteSpace(clientName) &&
             string.Equals(clientName.Trim(), activeClient, StringComparison.OrdinalIgnoreCase))
         {
@@ -266,7 +423,6 @@ public class UserPersonaService : IUserPersonaService
             {
                 if (_isSwitcherEnabled)
                 {
-                    // Allow ?persona= override ONLY on safe read-only GET/HEAD requests in Development
                     bool isSafeReadMethod = HttpMethods.IsGet(httpContext.Request.Method) || HttpMethods.IsHead(httpContext.Request.Method);
                     if (isSafeReadMethod &&
                         httpContext.Request.Query.TryGetValue("persona", out var queryPersona) &&
@@ -285,7 +441,6 @@ public class UserPersonaService : IUserPersonaService
                 }
                 else if (httpContext.User?.Identity?.IsAuthenticated == true)
                 {
-                    // Production claim-based persona resolution (ready for Entra ID / SSO)
                     var claimPersona = httpContext.User.FindFirst("persona")?.Value
                                        ?? httpContext.User.FindFirst("yard")?.Value;
                     if (!string.IsNullOrWhiteSpace(claimPersona) && IsValidPersonaId(claimPersona))
@@ -310,6 +465,20 @@ public class UserPersonaService : IUserPersonaService
         var effectiveYard = string.IsNullOrWhiteSpace(yardName) ? "Shep North" : yardName.Trim();
         return string.Equals(persona.AssignedYard, effectiveYard, StringComparison.OrdinalIgnoreCase);
     }
+
+    public bool CanPerformFloorOps(string? yardName) => CanAccessYard(yardName);
+
+    public bool CanApproveDepartmentExit(string? yardName)
+    {
+        var persona = CurrentPersona;
+        if (!persona.IsYardOrDevAdmin)
+        {
+            return false;
+        }
+        return CanAccessYard(yardName);
+    }
+
+    public bool CanEditActivePickList(string? yardName) => CanApproveDepartmentExit(yardName);
 
     public bool CanAccessError(string? yardName, string? originYard)
     {
@@ -360,8 +529,11 @@ public class UserPersonaService : IUserPersonaService
         if (string.IsNullOrWhiteSpace(idOrYard)) return Personas[0];
         var clean = idOrYard.Trim();
         return Personas.FirstOrDefault(p =>
-                   string.Equals(p.Id, clean, StringComparison.OrdinalIgnoreCase) ||
-                   (!string.IsNullOrWhiteSpace(p.AssignedYard) && string.Equals(p.AssignedYard, clean, StringComparison.OrdinalIgnoreCase)))
+                   string.Equals(p.Id, clean, StringComparison.OrdinalIgnoreCase))
+               ?? Personas.FirstOrDefault(p =>
+                   !string.IsNullOrWhiteSpace(p.AssignedYard) &&
+                   string.Equals(p.AssignedYard, clean, StringComparison.OrdinalIgnoreCase) &&
+                   p.IsYardOrDevAdmin)
                ?? Personas[0];
     }
 }

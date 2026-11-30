@@ -16,6 +16,8 @@ public class AppDbContext : DbContext
     public DbSet<InspectionError> InspectionErrors => Set<InspectionError>();
     public DbSet<BillOfLading> BillsOfLading => Set<BillOfLading>();
     public DbSet<BolLineItem> BolLineItems => Set<BolLineItem>();
+    public DbSet<KittingLogEntry> KittingLogs => Set<KittingLogEntry>();
+    public DbSet<KittingLineItem> KittingLines => Set<KittingLineItem>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -82,7 +84,30 @@ public class AppDbContext : DbContext
         modelBuilder.Entity<BolLineItem>(entity =>
         {
             entity.Property(e => e.Quantity).HasPrecision(18, 4);
+            entity.Property(e => e.QuantityPicked).HasPrecision(18, 4);
+            entity.Property(e => e.PreviousOrderedQuantity).HasPrecision(18, 4);
             entity.HasIndex(e => e.BillOfLadingId);
+        });
+
+        modelBuilder.Entity<KittingLogEntry>(entity =>
+        {
+            entity.HasIndex(e => e.BolNumber);
+            entity.HasIndex(e => e.BillOfLadingId);
+            entity.HasIndex(e => new { e.OriginYard, e.Status });
+            entity.HasIndex(e => e.JobNumber);
+            entity.HasMany(e => e.LineItems)
+                  .WithOne()
+                  .HasForeignKey(li => li.KittingLogEntryId)
+                  .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<KittingLineItem>(entity =>
+        {
+            entity.Property(e => e.QuantityOrdered).HasPrecision(18, 4);
+            entity.Property(e => e.QuantityPicked).HasPrecision(18, 4);
+            entity.Property(e => e.PreviousOrderedQuantity).HasPrecision(18, 4);
+            entity.HasIndex(e => e.KittingLogEntryId);
+            entity.HasIndex(e => e.BolLineItemId);
         });
     }
 }

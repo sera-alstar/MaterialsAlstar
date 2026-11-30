@@ -112,7 +112,8 @@ public class ShippingService
     }
 
     /// <summary>
-    /// Classifies a location string into "Pallet", "Crate", or "Other".
+    /// Classifies a location string into "Assembly Cart", "Pallet", "Crate", "Box", or "Other".
+    /// Preserves legacy ClassifyLocation semantics ("Pallet", "Crate", "Other") for backward compatibility.
     /// </summary>
     public static string ClassifyLocation(string? location)
     {
@@ -127,12 +128,53 @@ public class ShippingService
 
         if (trimmed.IndexOf("pallet", StringComparison.OrdinalIgnoreCase) >= 0 ||
             trimmed.IndexOf("skid", StringComparison.OrdinalIgnoreCase) >= 0 ||
+            trimmed.IndexOf("cart", StringComparison.OrdinalIgnoreCase) >= 0 ||
             Regex.IsMatch(trimmed, @"^P\s*-?\s*\d+", RegexOptions.IgnoreCase))
         {
             return "Pallet";
         }
 
         return "Other";
+    }
+
+    public static (int AssemblyCartCount, int PalletCount, int CrateCount, int BoxCount) ComputeAllContainerCounts(
+        IEnumerable<(string? ContainerType, string? KitLocation)> items)
+    {
+        var carts = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var pallets = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var crates = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var boxes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var (containerType, kitLoc) in items)
+        {
+            var label = string.IsNullOrWhiteSpace(kitLoc) ? containerType : kitLoc;
+            if (string.IsNullOrWhiteSpace(label)) continue;
+            var trimmed = label.Trim();
+            var ct = (containerType ?? string.Empty).Trim();
+
+            if (ct.Equals("Assembly Cart", StringComparison.OrdinalIgnoreCase) ||
+                trimmed.IndexOf("assembly cart", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                trimmed.IndexOf("cart", StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                carts.Add(trimmed);
+            }
+            else if (ct.Equals("Box", StringComparison.OrdinalIgnoreCase) ||
+                     trimmed.IndexOf("box", StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                boxes.Add(trimmed);
+            }
+            else if (ct.Equals("Crate", StringComparison.OrdinalIgnoreCase) ||
+                     trimmed.IndexOf("crate", StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                crates.Add(trimmed);
+            }
+            else
+            {
+                pallets.Add(trimmed);
+            }
+        }
+
+        return (carts.Count, pallets.Count, crates.Count, boxes.Count);
     }
 
     /// <summary>
@@ -299,7 +341,9 @@ public class ShippingService
         int? excludeStagedBolId = null,
         string? bolJobNumber = null)
     {
-        var itemsList = lineItems.Where(l => l.Quantity > 0).ToList();
+        var itemsList = lineItems
+            .Where(l => l.Quantity > 0 && !l.IsCustomLine && !l.WasRemovedByAdmin)
+            .ToList();
         if (itemsList.Count == 0)
         {
             return (true, null);
@@ -498,9 +542,10 @@ public class ShippingService
             return (false, null);
         }
 
-        if (string.Equals(bol.Status, "Draft", StringComparison.OrdinalIgnoreCase))
+        if (string.Equals(bol.Status, "Draft", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(bol.Status, "Pick List", StringComparison.OrdinalIgnoreCase))
         {
-            return (false, "Draft BOLs do not stage inventory until moved to Ready for Driver.");
+            return (false, "Pick List / Draft BOLs stage live as Kitters pack items in Kitting Log.");
         }
 
         bool alreadyHasLedgerRows = await _context.Materials.AnyAsync(m =>
@@ -531,7 +576,7 @@ public class ShippingService
 
         foreach (var item in lineItems)
         {
-            if (item.Quantity <= 0) continue;
+            if (item.Quantity <= 0 || item.IsCustomLine || item.WasRemovedByAdmin) continue;
 
             var stagedItem = BuildLedgerRowFromLineItem(
                 bol,
@@ -614,7 +659,7 @@ public class ShippingService
                 var lineItems = await ResolveLineItemsForBolAsync(bol);
                 foreach (var item in lineItems)
                 {
-                    if (item.Quantity <= 0) continue;
+                    if (item.Quantity <= 0 || item.IsCustomLine || item.WasRemovedByAdmin) continue;
 
                     var outboundRow = BuildLedgerRowFromLineItem(
                         bol,
@@ -675,7 +720,7 @@ public class ShippingService
                 var lineItems = await ResolveLineItemsForBolAsync(bol);
                 foreach (var item in lineItems)
                 {
-                    if (item.Quantity <= 0) continue;
+                    if (item.Quantity <= 0 || item.IsCustomLine || item.WasRemovedByAdmin) continue;
 
                     var shippedRow = BuildLedgerRowFromLineItem(
                         bol,
@@ -748,8 +793,39 @@ public class ShippingService
         }
 
         bol.Status = "Signed & Dispatched";
+        bol.PickListStatus = "Dispatched to Driver";
 
         await DeductShopInventoryAsync(bol);
+
+        // Keep linked Kitting Log entry & Custody Paper Trail synchronized on Driver handoff
+        var kittingEntry = await _context.KittingLogs.FirstOrDefaultAsync(k => k.BillOfLadingId == bol.Id);
+        if (kittingEntry != null)
+        {
+            var actor = new UserPersona
+            {
+                DisplayName = bol.ShipperSignedBy ?? "Materials Admin",
+                RoleCategory = "Admin",
+                AssignedYard = bol.OriginYard
+            };
+            var trail = KittingSyncService.ParsePaperTrail(kittingEntry.CustodyPaperTrailJson);
+            trail.Add(new CustodyPaperTrailEvent
+            {
+                TimestampUtc = DateTime.UtcNow,
+                ActorName = actor.DisplayName,
+                ActorRole = $"Admin ({bol.OriginYard})",
+                Action = "Signed & Dispatched to Driver",
+                Details = $"Driver {bol.DriverName} ({bol.CarrierName} / Truck {bol.TruckNumber}) signed BOL {bol.BolNumber}."
+            });
+            string serialized = System.Text.Json.JsonSerializer.Serialize(trail);
+            kittingEntry.Status = "Dispatched to Driver";
+            kittingEntry.ApprovedByAdmin ??= actor.DisplayName;
+            kittingEntry.ApprovedAt ??= DateTime.UtcNow;
+            kittingEntry.CustodyTransferredTo = $"Driver: {bol.DriverName} ({bol.CarrierName})";
+            kittingEntry.CustodyPaperTrailJson = serialized;
+            bol.CustodyTransferredTo = kittingEntry.CustodyTransferredTo;
+            bol.CustodyPaperTrailJson = serialized;
+        }
+
         await _context.SaveChangesAsync();
 
         var allBols = await _context.BillsOfLading.Include(b => b.LineItems).ToListAsync();

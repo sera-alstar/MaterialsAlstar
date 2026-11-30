@@ -24,6 +24,7 @@
         initSlideOverDrawer();
         initResponsiveTables();
         initTraceabilityClicks();
+        initYardLocationSelectors();
     });
 
     // ----------------------------------------------------------------------
@@ -393,5 +394,55 @@
                 table.parentElement?.insertBefore(bar, table);
             }
         });
+    }
+
+    // ----------------------------------------------------------------------
+    // 7. Conditional Yard Staging & Storage Location Detail Helper
+    // ----------------------------------------------------------------------
+    function initYardLocationSelectors() {
+        const placeholders = {
+            "Warehouse Floor": "e.g. Aisle 1, Aisle 2",
+            "Warehouse Bin": "e.g. 1C23, 3F42, 2B22",
+            "Other": "e.g. Stratus, Issued to Tyler W. (Hydro/Yard), Issued to Peter M. (Assembly)"
+        };
+
+        function requiresDetail(val) {
+            return val === "Warehouse Floor" || val === "Warehouse Bin" || val === "Other";
+        }
+
+        function syncSelect(selectEl) {
+            if (!selectEl) return;
+            const targetId = selectEl.getAttribute("data-yard-location-target");
+            const container = selectEl.closest("[data-yard-location-group]") || selectEl.parentElement;
+            const detailWrap = targetId
+                ? document.getElementById(targetId)
+                : container?.querySelector("[data-yard-location-detail-wrap]");
+            const detailInput = detailWrap?.querySelector("input, textarea") || container?.querySelector("[data-yard-location-detail]");
+            const needed = requiresDetail(selectEl.value);
+
+            if (detailWrap) {
+                detailWrap.hidden = !needed;
+                detailWrap.classList.toggle("d-none", !needed);
+            }
+            if (detailInput) {
+                detailInput.required = needed;
+                if (needed) {
+                    detailInput.placeholder = placeholders[selectEl.value] || "Enter location detail";
+                }
+            }
+        }
+
+        document.addEventListener("change", (e) => {
+            const sel = e.target.closest("[data-yard-location-select]");
+            if (sel) syncSelect(sel);
+        });
+
+        document.querySelectorAll("[data-yard-location-select]").forEach(syncSelect);
+        window.AlstarLocations = {
+            requiresDetail,
+            placeholderFor: (val) => placeholders[val] || "Optional note",
+            syncSelect,
+            syncAll: () => document.querySelectorAll("[data-yard-location-select]").forEach(syncSelect)
+        };
     }
 })();
