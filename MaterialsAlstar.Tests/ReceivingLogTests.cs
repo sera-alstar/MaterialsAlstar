@@ -915,7 +915,7 @@ public class ReceivingLogTests
             QuantityOrdered = 5,
             QuantityDue = 5,
             QuantityReceivedThisShipment = 5,
-            StorageLocation = "1A11",
+            StorageLocation = "Warehouse Bin: 1A11",
             HasError = false
         });
         await db.SaveChangesAsync();
