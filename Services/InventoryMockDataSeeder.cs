@@ -143,7 +143,7 @@ public static class InventoryMockDataSeeder
                 {
                     string? ctrlNum = kitType == "Fabrication" ? $"{101 + job.Index:D3}01A" : (kitType == "Assembly" ? $"ASM-{200 + job.Index}" : null);
                     string priority = $"{101 + (job.Index % 5)}";
-                    string kitDestBin = kitType == "Fabrication" ? "Fab Shop" : (kitType == "Assembly" ? "Assembly Bay" : "Walkway");
+                    string kitDestBin = kitType == "Fabrication" ? "Fabrication" : (kitType == "Assembly" ? "Assembly" : "Walkway");
 
                     items.Add(new MaterialItem
                     {
@@ -194,7 +194,7 @@ public static class InventoryMockDataSeeder
                     QuantityReceived = secQty,
                     Unit = job.Unit,
                     HeatNumber = $"{job.HeatPrefix}-S1",
-                    BinLocation = "Pipeyard",
+                    BinLocation = "1W Pad",
                     YardName = job.SecondaryYard,
                     ReceivedBy = "Yard Crew",
                     ReceivedDate = now.AddDays(-7),

@@ -233,12 +233,12 @@ public class CrossLogPipelineIntegrationTests
             scmSubmittedAt: null,
             scmNotes: null,
             releaseBin: "Other",
-            releaseBinDetail: "Bay 1");
+            releaseBinDetail: "Front Office");
 
         Assert.Equal("Resolved", createdError.BallInCourt);
         Assert.Equal("Rec", quarMat.TransactionType);
         Assert.Equal("Released from Quarantine", quarMat.Status);
-        Assert.Equal("Other: Bay 1", quarMat.BinLocation);
+        Assert.Equal("Other: Front Office", quarMat.BinLocation);
 
         // 5. INVENTORY LOG -> Rolled-Up Net Qty = 12, Amazon Cart Pick List for 5 EA -> Kitter packs & stages live -> Admin approves Ready for Driver (Net Available = 7)
         var inventoryPage = new InventoryLogModel(db) { SelectedTab = "rollup" };
@@ -329,7 +329,7 @@ public class CrossLogPipelineIntegrationTests
         var fulton = new UserPersonaService("fulton");
         var leduc = new UserPersonaService("leduc");
 
-        // 1. SUPPLY CHAIN: Seed identical bin names ("1A11", "Pipeyard") across separate yards
+        // 1. SUPPLY CHAIN: Seed identical bin names ("1A11", "1W Pad") across separate yards
         var northStock = new MaterialItem
         {
             JobNumber = "251078C",
@@ -375,7 +375,7 @@ public class CrossLogPipelineIntegrationTests
             QuantityReceived = 12,
             Unit = "EA",
             HeatNumber = "HT-LEDUC-77",
-            BinLocation = "Pipeyard",
+            BinLocation = "1W Pad",
             YardName = "Leduc",
             TransactionType = "Rec",
             Status = "Received",
@@ -516,7 +516,7 @@ public class CrossLogPipelineIntegrationTests
         Assert.Equal("HT-LOOP-88", preHydratedLine.HeatNumber);
         Assert.Equal(6m, preHydratedLine.QuantityOrdered);
 
-        // 6. RECEIVER (Shep South): Inspects — 5 good pcs into Shep South Pipeyard, 1 pc damaged in transit!
+        // 6. RECEIVER (Shep South): Inspects — 5 good pcs into Shep South Modyard, 1 pc damaged in transit!
         var southRecPage = new ReceivingLogModel(db, env, shepSouth);
         AttachHttpContext(southRecPage);
 
@@ -524,7 +524,7 @@ public class CrossLogPipelineIntegrationTests
         {
             EntryId = southRecEntry.Id,
             ReceiverName = "Elena Rostova",
-            InspectionNotes = "5 flanges clean into Pipeyard; 1 damaged face in transit",
+            InspectionNotes = "5 flanges clean into Modyard; 1 damaged face in transit",
             Lines =
             {
                 new ReceivingLogModel.InspectionLineDto
@@ -586,7 +586,7 @@ public class CrossLogPipelineIntegrationTests
         Assert.Equal("Shep South", transitError.YardName);
         Assert.Equal("Shep North", transitError.OriginYard);
 
-        // 8. MATERIALS AUDITOR (Shep South): Approves receipt -> clears Outbound, stores 5 in Shep South Pipeyard, quarantines 1 in Shep South Quarantine
+        // 8. MATERIALS AUDITOR (Shep South): Approves receipt -> clears Outbound, stores 5 in Shep South Modyard, quarantines 1 in Shep South Quarantine
         await southRecPage.OnPostApproveInspectionAsync(southRecEntry.Id, "Approved inter-yard receipt at Shep South");
 
         // Outbound row is now CLEARED!
@@ -598,7 +598,7 @@ public class CrossLogPipelineIntegrationTests
         Assert.Equal(2, southInvOutbound.ClearedOutboundCount); // 5 EA clean + 1 EA damaged proportionally cleared
         Assert.Equal(6m, southInvOutbound.OutboundItems.Where(o => o.IsOutboundCleared).Sum(o => o.QuantityReceived));
 
-        // Shep South Inventory has 5 Available (Pipeyard) + 1 Quarantined (Quarantine)
+        // Shep South Inventory has 5 Available (Modyard) + 1 Quarantined (Quarantine)
         var southInvRollup = new InventoryLogModel(db, shepSouth) { SelectedTab = "rollup" };
         AttachHttpContext(southInvRollup);
         await southInvRollup.OnGetAsync();
@@ -629,7 +629,7 @@ public class CrossLogPipelineIntegrationTests
         // Shep North = 10 Available (20 - 4 Kitted - 6 Outbound)
         // Shep South = 6 Available (5 Transfer In + 1 Released from Quarantine), 0 Quarantined
         // Fulton     = 15 Available (completely isolated & untouched in its own "1A11" bin!)
-        // Leduc      = 12 Available (completely isolated & untouched in its own "Pipeyard" bin!)
+        // Leduc      = 12 Available (completely isolated & untouched in its own "1W Pad" bin!)
         var devInvRollup = new InventoryLogModel(db, devAdmin) { SelectedTab = "rollup" };
         AttachHttpContext(devInvRollup);
         await devInvRollup.OnGetAsync();

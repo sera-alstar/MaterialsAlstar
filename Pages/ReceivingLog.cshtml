@@ -3,6 +3,7 @@
 @{
     ViewData["Title"] = "Receiving Log (Landed Shipments)";
 }
+<link rel="stylesheet" href="~/css/receiving-log.css" asp-append-version="true" />
 
 <!-- Notification Banners -->
 @if (TempData["SuccessMessage"] != null)
@@ -79,85 +80,57 @@
 
 
 
-<!-- KPI Cards -->
+<!-- Industrial Precision Metric Strip -->
 <div class="px-3 pt-3">
-    <div class="row g-3">
-        <!-- Total Landed -->
-        <div class="col-12 col-sm-6 col-lg-3">
-            <div class="card border-0 shadow-sm rounded-3 p-3 bg-white h-100 border-start border-4 border-success">
-                <div class="d-flex align-items-center justify-content-between mb-1">
-                    <span class="text-muted small fw-semibold text-uppercase">Total Landed in Yard</span>
-                    <i class="bi bi-geo-alt-fill text-success fs-5"></i>
-                </div>
-                <div class="d-flex align-items-baseline gap-2">
-                    <span class="fs-2 fw-bold text-success">@Model.TotalLandedCount</span>
-                    <span class="text-muted small">shipments</span>
-                </div>
-                <div class="text-muted small mt-1">
-                    Physically arrived &bull; Awaiting or in receiving
-                </div>
+    <div class="alstar-metric-strip mb-2">
+        <a href="@Url.Page("/ReceivingLog", new { StatusFilter = "active", YardFilter = Model.YardFilter, SortBy = Model.SortBy, SortDir = Model.SortDir })"
+           class="alstar-metric-card metric-success">
+            <div class="d-flex align-items-center justify-content-between">
+                <span class="alstar-metric-label">Landed in Yard</span>
+                <i class="bi bi-geo-alt-fill text-success"></i>
             </div>
-        </div>
+            <div class="alstar-metric-value text-success">@Model.TotalLandedCount</div>
+            <span class="text-muted" style="font-size: 11px;">Active yard shipments</span>
+        </a>
 
-        <!-- Pallet & Box Volume -->
-        <div class="col-12 col-sm-6 col-lg-3">
-            <div class="card border-0 shadow-sm rounded-3 p-3 bg-white h-100 border-start border-4 border-primary">
-                <div class="d-flex align-items-center justify-content-between mb-1">
-                    <span class="text-muted small fw-semibold text-uppercase">Staged Volume</span>
-                    <i class="bi bi-box-seam text-primary fs-5"></i>
-                </div>
-                <div class="d-flex align-items-baseline gap-2">
-                    <span class="fs-2 fw-bold text-dark">@Model.TotalPalletsCount</span>
-                    <span class="text-muted small">pallets, @Model.TotalBoxesCount boxes</span>
-                </div>
-                <div class="text-muted small mt-1">
-                    Across Walkway, Bays &amp; Racks
-                </div>
+        <a href="@Url.Page("/ReceivingLog", new { StatusFilter = "all", YardFilter = Model.YardFilter, SortBy = Model.SortBy, SortDir = Model.SortDir })"
+           class="alstar-metric-card metric-primary">
+            <div class="d-flex align-items-center justify-content-between">
+                <span class="alstar-metric-label">Staged Volume</span>
+                <i class="bi bi-box-seam text-primary"></i>
             </div>
-        </div>
+            <div class="alstar-metric-value">@Model.TotalPalletsCount <span class="fs-6 fw-semibold text-muted">plt</span></div>
+            <span class="text-muted" style="font-size: 11px;">@Model.TotalBoxesCount boxes across bays</span>
+        </a>
 
-        <!-- In Inspection -->
-        <div class="col-12 col-sm-6 col-lg-3">
-            <div class="card border-0 shadow-sm rounded-3 p-3 bg-white h-100 border-start border-4 border-info">
-                <div class="d-flex align-items-center justify-content-between mb-1">
-                    <span class="text-muted small fw-semibold text-uppercase">In Physical Inspection</span>
-                    <i class="bi bi-clipboard-check text-info fs-5"></i>
-                </div>
-                <div class="d-flex align-items-baseline gap-2">
-                    <span class="fs-2 fw-bold text-info">@Model.TotalInInspectionCount</span>
-                    <span class="text-muted small">active</span>
-                </div>
-                <div class="text-muted small mt-1">
-                    Receiver assigned &bull; Physical count in progress
-                </div>
+        <a href="@Url.Page("/ReceivingLog", new { StatusFilter = "active", EntryStatusFilter = "Inspecting", YardFilter = Model.YardFilter, SortBy = Model.SortBy, SortDir = Model.SortDir })"
+           class="alstar-metric-card metric-info">
+            <div class="d-flex align-items-center justify-content-between">
+                <span class="alstar-metric-label">In Inspection</span>
+                <i class="bi bi-clipboard-check text-info"></i>
             </div>
-        </div>
+            <div class="alstar-metric-value text-info">@Model.TotalInInspectionCount</div>
+            <span class="text-muted" style="font-size: 11px;">Physical count active</span>
+        </a>
 
-        <!-- Admin Queues (Check-In & Inspection Audit) -->
-        <div class="col-12 col-sm-6 col-lg-3">
-            <div class="card border-0 shadow-sm rounded-3 p-3 bg-white h-100 border-start border-4 @(Model.TotalAdminInspectionCount > 0 ? "border-primary" : (Model.TotalAdminPendingCount > 0 ? "border-warning" : "border-secondary"))">
-                <div class="d-flex align-items-center justify-content-between mb-1">
-                    <span class="text-muted small fw-semibold text-uppercase">Admin Queues</span>
-                    <i class="bi bi-shield-check @(Model.TotalAdminInspectionCount > 0 ? "text-primary" : (Model.TotalAdminPendingCount > 0 ? "text-warning" : "text-muted")) fs-5"></i>
-                </div>
-                <div class="d-flex align-items-baseline gap-2">
-                    <span class="fs-2 fw-bold @(Model.TotalAdminInspectionCount > 0 ? "text-primary" : (Model.TotalAdminPendingCount > 0 ? "text-warning" : "text-dark"))">@(Model.TotalAdminInspectionCount + Model.TotalAdminPendingCount)</span>
-                    <span class="text-muted small">pending action</span>
-                </div>
-                <div class="text-muted small mt-1">
-                    <span class="text-primary fw-semibold">@Model.TotalAdminInspectionCount</span> audit &bull; <span class="text-warning fw-semibold">@Model.TotalAdminPendingCount</span> check-in
-                </div>
+        <a href="#adminQueuesCollapse" data-bs-toggle="collapse" role="button" aria-expanded="false" aria-controls="adminQueuesCollapse"
+           class="alstar-metric-card metric-warning">
+            <div class="d-flex align-items-center justify-content-between">
+                <span class="alstar-metric-label">Admin Queues</span>
+                <i class="bi bi-shield-check @(Model.TotalAdminInspectionCount > 0 ? "text-primary" : (Model.TotalAdminPendingCount > 0 ? "text-warning" : "text-muted"))"></i>
             </div>
-        </div>
+            <div class="alstar-metric-value @(Model.TotalAdminInspectionCount > 0 ? "text-primary" : (Model.TotalAdminPendingCount > 0 ? "text-warning" : ""))">@(Model.TotalAdminInspectionCount + Model.TotalAdminPendingCount)</div>
+            <span class="text-muted" style="font-size: 11px;">@Model.TotalAdminInspectionCount audit &bull; @Model.TotalAdminPendingCount check-in</span>
+        </a>
     </div>
 </div>
 
 <!-- Collapsible Materials Admin Queues -->
 @if (Model.TotalAdminInspectionCount > 0 || Model.TotalAdminPendingCount > 0)
 {
-    <div class="px-3 pt-3">
+    <div class="px-3 pt-2">
         <div class="card border-0 shadow-sm rounded-3 overflow-hidden">
-            <div class="card-header bg-white border-bottom d-flex align-items-center justify-content-between py-2 px-3 cursor-pointer"
+            <div class="card-header border-bottom d-flex align-items-center justify-content-between py-2 px-3 cursor-pointer"
                  data-bs-toggle="collapse" data-bs-target="#adminQueuesCollapse" role="button" aria-expanded="false" aria-controls="adminQueuesCollapse"
                  style="cursor: pointer;">
                 <div class="d-flex align-items-center gap-2">
@@ -458,7 +431,7 @@
 <div class="px-3 pb-5">
     @if (Model.Items.Count == 0)
     {
-        <div class="hs-table-container rounded-3 p-5 text-center bg-white shadow-sm">
+        <div class="hs-table-container rounded-3 p-5 text-center shadow-sm">
             <i class="bi bi-inbox fs-1 text-secondary mb-2 d-block"></i>
             <h5>No landed shipments found in the Receiving Log</h5>
             <p class="text-muted small mb-3">Accept expected shipments from the Ordering Log to check them into the yard.</p>
@@ -469,9 +442,9 @@
     }
     else
     {
-        <div class="card border-0 shadow-sm rounded-3 overflow-hidden bg-white">
+        <div class="card border-0 shadow-sm rounded-3 overflow-hidden">
             <div class="table-responsive">
-                <table class="hs-table align-middle mb-0" id="receivingLogTable">
+                <table class="hs-table alstar-table-responsive align-middle mb-0" id="receivingLogTable">
                     <thead>
                         <tr>
                             <th style="width: 140px;" class="sortable-header">
@@ -2462,7 +2435,7 @@
         // Suggested Storage Bins (Prioritizing 4 D 2 2 and catalog bins)
         var suggestedBins = (catEntry && catEntry.binLocations && catEntry.binLocations.length > 0)
             ? catEntry.binLocations
-            : ['4 D 2 2', '4D22', 'Walkway', 'Bay 1'];
+            : ['Warehouse Bin: 4D22', 'Warehouse Bin: 1C23', 'Walkway', '1W Pad'];
         var binChipsHtml = '<div class="mt-1 d-flex flex-wrap gap-1 align-items-center" style="font-size: 10px;">' +
             '<span class="text-muted" style="font-size: 9.5px;">Bins:</span>' +
             suggestedBins.slice(0, 3).map(function(b) {
@@ -2592,7 +2565,7 @@
 
         var suggestedBins = (catEntry && catEntry.binLocations && catEntry.binLocations.length > 0)
             ? catEntry.binLocations
-            : ['4 D 2 2', '4D22', 'Walkway', 'Bay 1'];
+            : ['Warehouse Bin: 4D22', 'Warehouse Bin: 1C23', 'Walkway', '1W Pad'];
         var binChipsHtml = '<div class="mt-1 d-flex flex-wrap gap-1 align-items-center">' +
             suggestedBins.slice(0, 4).map(function(b) {
                 var safeB = escapeHtml(b).replace(/'/g, "\\'");

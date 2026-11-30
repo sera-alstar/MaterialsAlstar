@@ -230,7 +230,7 @@ public static class DbInitializer
                 context.Materials.AddRange(materials);
             }
 
-            // Explicit multi-yard showcase items demonstrating identical bin names ("1A11", "Pipeyard", "Walkway", "Quarantine") in each yard
+            // Explicit multi-yard showcase items demonstrating identical bin names ("1A11", "1W Pad", "Walkway", "Quarantine") in each yard
             foreach (var yard in yards)
             {
                 context.Materials.AddRange(new[]
@@ -270,7 +270,7 @@ public static class DbInitializer
                         QuantityReceived = 12000,
                         Unit = "MM",
                         HeatNumber = $"HT-PIPE-{yard.Substring(0, 2).ToUpperInvariant()}99",
-                        BinLocation = "Pipeyard",
+                        BinLocation = "1W Pad",
                         YardName = yard,
                         ReceivedBy = "Yard Crew",
                         ReceivedDate = DateTime.Now.AddDays(-4),
@@ -279,7 +279,7 @@ public static class DbInitializer
                         FormNumber = $"PS-{yard.Substring(0, 2).ToUpperInvariant()}-1002",
                         Category = "Pipe",
                         Subcategory = "SMLS",
-                        Notes = $"Seeded pipe stock in {yard} Pipeyard."
+                        Notes = $"Seeded pipe stock in {yard} 1W Pad."
                     }
                 });
             }

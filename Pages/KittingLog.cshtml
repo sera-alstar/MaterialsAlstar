@@ -157,40 +157,48 @@
             <table class="table table-hover align-middle mb-0 kit-table">
                 <thead>
                     <tr class="small text-uppercase text-muted">
-                        <th>
-                            <a asp-page="/KittingLog" asp-route-StatusFilter="@Model.StatusFilter" asp-route-SearchTerm="@Model.SearchTerm" asp-route-SortBy="BolNumber" asp-route-SortDir="@NextDir("BolNumber")">
+                        <th class="sortable-header">
+                            <a asp-page="/KittingLog" asp-route-StatusFilter="@Model.StatusFilter" asp-route-SearchTerm="@Model.SearchTerm" asp-route-YardFilter="@Model.YardFilter" asp-route-SortBy="BolNumber" asp-route-SortDir="@NextDir("BolNumber")">
                                 BOL / Packing Slip # @SortIcon("BolNumber")
                             </a>
                         </th>
-                        <th>
-                            <a asp-page="/KittingLog" asp-route-StatusFilter="@Model.StatusFilter" asp-route-SearchTerm="@Model.SearchTerm" asp-route-SortBy="JobNumber" asp-route-SortDir="@NextDir("JobNumber")">
+                        <th class="sortable-header">
+                            <a asp-page="/KittingLog" asp-route-StatusFilter="@Model.StatusFilter" asp-route-SearchTerm="@Model.SearchTerm" asp-route-YardFilter="@Model.YardFilter" asp-route-SortBy="JobNumber" asp-route-SortDir="@NextDir("JobNumber")">
                                 Job # @SortIcon("JobNumber")
                             </a>
                         </th>
-                        <th>
-                            <a asp-page="/KittingLog" asp-route-StatusFilter="@Model.StatusFilter" asp-route-SearchTerm="@Model.SearchTerm" asp-route-SortBy="OriginYard" asp-route-SortDir="@NextDir("OriginYard")">
+                        <th class="sortable-header">
+                            <a asp-page="/KittingLog" asp-route-StatusFilter="@Model.StatusFilter" asp-route-SearchTerm="@Model.SearchTerm" asp-route-YardFilter="@Model.YardFilter" asp-route-SortBy="OriginYard" asp-route-SortDir="@NextDir("OriginYard")">
                                 Origin Yard @SortIcon("OriginYard")
                             </a>
                         </th>
-                        <th>
-                            <a asp-page="/KittingLog" asp-route-StatusFilter="@Model.StatusFilter" asp-route-SearchTerm="@Model.SearchTerm" asp-route-SortBy="DestinationDepartment" asp-route-SortDir="@NextDir("DestinationDepartment")">
+                        <th class="sortable-header">
+                            <a asp-page="/KittingLog" asp-route-StatusFilter="@Model.StatusFilter" asp-route-SearchTerm="@Model.SearchTerm" asp-route-YardFilter="@Model.YardFilter" asp-route-SortBy="DestinationDepartment" asp-route-SortDir="@NextDir("DestinationDepartment")">
                                 Dest. Dept / Ship To @SortIcon("DestinationDepartment")
                             </a>
                         </th>
-                        <th>Priorities</th>
-                        <th>
-                            <a asp-page="/KittingLog" asp-route-StatusFilter="@Model.StatusFilter" asp-route-SearchTerm="@Model.SearchTerm" asp-route-SortBy="PickedProgress" asp-route-SortDir="@NextDir("PickedProgress")">
+                        <th class="sortable-header">
+                            <a asp-page="/KittingLog" asp-route-StatusFilter="@Model.StatusFilter" asp-route-SearchTerm="@Model.SearchTerm" asp-route-YardFilter="@Model.YardFilter" asp-route-SortBy="Priorities" asp-route-SortDir="@NextDir("Priorities")">
+                                Priorities @SortIcon("Priorities")
+                            </a>
+                        </th>
+                        <th class="sortable-header">
+                            <a asp-page="/KittingLog" asp-route-StatusFilter="@Model.StatusFilter" asp-route-SearchTerm="@Model.SearchTerm" asp-route-YardFilter="@Model.YardFilter" asp-route-SortBy="PickedProgress" asp-route-SortDir="@NextDir("PickedProgress")">
                                 Picked / Ordered @SortIcon("PickedProgress")
                             </a>
                         </th>
-                        <th>Containers</th>
-                        <th>
-                            <a asp-page="/KittingLog" asp-route-StatusFilter="@Model.StatusFilter" asp-route-SearchTerm="@Model.SearchTerm" asp-route-SortBy="Status" asp-route-SortDir="@NextDir("Status")">
+                        <th class="sortable-header">
+                            <a asp-page="/KittingLog" asp-route-StatusFilter="@Model.StatusFilter" asp-route-SearchTerm="@Model.SearchTerm" asp-route-YardFilter="@Model.YardFilter" asp-route-SortBy="Containers" asp-route-SortDir="@NextDir("Containers")">
+                                Containers @SortIcon("Containers")
+                            </a>
+                        </th>
+                        <th class="sortable-header">
+                            <a asp-page="/KittingLog" asp-route-StatusFilter="@Model.StatusFilter" asp-route-SearchTerm="@Model.SearchTerm" asp-route-YardFilter="@Model.YardFilter" asp-route-SortBy="Status" asp-route-SortDir="@NextDir("Status")">
                                 Status @SortIcon("Status")
                             </a>
                         </th>
-                        <th>
-                            <a asp-page="/KittingLog" asp-route-StatusFilter="@Model.StatusFilter" asp-route-SearchTerm="@Model.SearchTerm" asp-route-SortBy="RevisionVersion" asp-route-SortDir="@NextDir("RevisionVersion")">
+                        <th class="sortable-header">
+                            <a asp-page="/KittingLog" asp-route-StatusFilter="@Model.StatusFilter" asp-route-SearchTerm="@Model.SearchTerm" asp-route-YardFilter="@Model.YardFilter" asp-route-SortBy="RevisionVersion" asp-route-SortDir="@NextDir("RevisionVersion")">
                                 Rev @SortIcon("RevisionVersion")
                             </a>
                         </th>

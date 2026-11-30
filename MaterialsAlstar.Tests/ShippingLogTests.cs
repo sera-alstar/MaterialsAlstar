@@ -828,7 +828,7 @@ public class ShippingLogTests
         {
             JobNumber = "251078C",
             YardName = "Shep South",
-            BinLocation = "Pipeyard",
+            BinLocation = "1W Pad",
             BomId = "FLG-101",
             Description = "2\" WN Flange CL150",
             QuantityReceived = 12,
@@ -847,7 +847,7 @@ public class ShippingLogTests
                 Description = "2\" WN Flange CL150",
                 Quantity = 5,
                 Unit = "EA",
-                SourceLocation = "Pipeyard",
+                SourceLocation = "1W Pad",
                 KittedLocation = "Crate 1"
             }
         });
@@ -1269,9 +1269,9 @@ public class ShippingLogTests
         var okRes = await page.OnPostCreatePickListAsync(
             jobNumber: "251078C",
             originYard: "Shep North",
-            destinationDepartment: "Shop Fabrication",
+            destinationDepartment: "Fabrication",
             destinationYard: null,
-            shipTo: "Shop Fab Bay 2",
+            shipTo: "Fabrication",
             type: "Shiploose",
             priorities: "101",
             controlNumber: "CTRL-99",
@@ -1282,7 +1282,7 @@ public class ShippingLogTests
         var bol = await db.BillsOfLading.Include(b => b.LineItems).SingleAsync();
         Assert.Equal("Pick List", bol.Status);
         Assert.Equal("Open - Pending Kitting", bol.PickListStatus);
-        Assert.Equal("Shop Fabrication", bol.DestinationDepartment);
+        Assert.Equal("Fabrication", bol.DestinationDepartment);
         Assert.NotNull(bol.KittingLogEntryId);
         Assert.Equal(2, bol.LineItems.Count);
         Assert.Contains(bol.LineItems, l => l.IsCustomLine && l.BomId == "CUSTOM-SPOOL");

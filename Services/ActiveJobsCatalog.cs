@@ -53,14 +53,14 @@ public static class ActiveJobsCatalog
 {
     private static readonly (string BomId, string Description, string Category, string Subcategory, string Dimensions, string Unit, string VendorName, string LoadType, string BinLocation, decimal InitialQty)[] BomTemplates =
     {
-        ("FLG2-1RFWNST350", "2\" 150# RF Weld Neck Flange Std A350-LF2 CL.1", "Flange", "RFWN", "2\" 150#", "EA", "Comco Pipe and Supply Company", "Flanges & Fittings", "1A11", 64m),
-        ("VLV3-600BALL-WCB", "3\" 600# Ball Valve Flanged RF A216-WCB NACE", "Valve", "Ball", "3\" 600#", "EA", "Master Flo Valve", "Valves", "2B14", 24m),
-        ("PIPE4-80SMLS333", "4\" Sch 80 Seamless Pipe A333-Gr.6 NACE", "Pipe", "SMLS", "4\" Sch 80", "EA", "CFP Industries", "Pipe", "Pipeyard", 40m),
-        ("TEE6-STDWPHY52", "6\" STD Seamless Tee WPHY-52", "Fittings", "Tee", "6\" STD", "EA", "Trans Am Piping Products Ltd", "Flanges & Fittings", "Yard Row A", 20m),
-        ("GSK4-300SW316L", "4\" 300# Spiral Wound Gasket 316L/FG/CS", "SNG", "Gasket", "4\" 300#", "EA", "Garlock Sealing Technologies", "SNG", "Rack B2", 64m),
-        ("INST2-PT316SS", "Pressure Transmitter Manifold 316SS 1/2\" NPT", "Instrumentation", "Transmitter", "1/2\" NPT", "EA", "Spartan Controls", "Instrumentation", "1A11", 18m),
-        ("VLV2-800GATE-LF2", "2\" 800# Gate Valve Socket Weld A350-LF2", "Valve", "Gate", "2\" 800#", "EA", "Unified Valve Group", "Valves", "2B14", 32m),
-        ("ELB3-90LRSTD-Y52", "3\" 90 Deg LR Elbow STD WPHY-52", "Fittings", "Elbow", "3\" STD", "EA", "Trans Am Piping Products Ltd", "Flanges & Fittings", "Pipeyard", 48m)
+        ("FLG2-1RFWNST350", "2\" 150# RF Weld Neck Flange Std A350-LF2 CL.1", "Flange", "RFWN", "2\" 150#", "EA", "Comco Pipe and Supply Company", "Flanges & Fittings", "Warehouse Bin: 1A11", 64m),
+        ("VLV3-600BALL-WCB", "3\" 600# Ball Valve Flanged RF A216-WCB NACE", "Valve", "Ball", "3\" 600#", "EA", "Master Flo Valve", "Valves", "Warehouse Bin: 2B14", 24m),
+        ("PIPE4-80SMLS333", "4\" Sch 80 Seamless Pipe A333-Gr.6 NACE", "Pipe", "SMLS", "4\" Sch 80", "EA", "CFP Industries", "Pipe", "1W Pad", 40m),
+        ("TEE6-STDWPHY52", "6\" STD Seamless Tee WPHY-52", "Fittings", "Tee", "6\" STD", "EA", "Trans Am Piping Products Ltd", "Flanges & Fittings", "1W Pad", 20m),
+        ("GSK4-300SW316L", "4\" 300# Spiral Wound Gasket 316L/FG/CS", "SNG", "Gasket", "4\" 300#", "EA", "Garlock Sealing Technologies", "SNG", "Warehouse Bin: 2B22", 64m),
+        ("INST2-PT316SS", "Pressure Transmitter Manifold 316SS 1/2\" NPT", "Instrumentation", "Transmitter", "1/2\" NPT", "EA", "Spartan Controls", "Instrumentation", "Warehouse Bin: 1C23", 18m),
+        ("VLV2-800GATE-LF2", "2\" 800# Gate Valve Socket Weld A350-LF2", "Valve", "Gate", "2\" 800#", "EA", "Unified Valve Group", "Valves", "Warehouse Bin: 2B14", 32m),
+        ("ELB3-90LRSTD-Y52", "3\" 90 Deg LR Elbow STD WPHY-52", "Fittings", "Elbow", "3\" STD", "EA", "Trans Am Piping Products Ltd", "Flanges & Fittings", "1W Pad", 48m)
     };
 
     private static readonly (string JobNumber, string ClientManual, string ClientAuto)[] FallbackCsvRows =

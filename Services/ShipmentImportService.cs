@@ -228,7 +228,7 @@ public class ShipmentImportService
             CrateCount = 2,
             BoxCount = 0,
             LoadType = "Supports",
-            StagingLocation = "Bay 2 - Fabrication Staging",
+            StagingLocation = "Fabrication",
             ArrivalDateTime = new DateTime(2026, 10, 5, 9, 0, 0),
             Status = "Inspecting",
             ReceiverName = "Kris",
@@ -252,7 +252,7 @@ public class ShipmentImportService
             CrateCount = 1,
             BoxCount = 1,
             LoadType = "Valves",
-            StagingLocation = "Bay 1 - Receiving Floor",
+            StagingLocation = "Warehouse Floor: Aisle 1",
             ArrivalDateTime = new DateTime(2026, 10, 6, 10, 15, 0),
             Status = "Landed - Pending Inspection",
             IsAdminVerified = true,
@@ -293,12 +293,12 @@ public class ShipmentImportService
     private static string AssignStagingLocation(string loadType)
     {
         var l = loadType.ToLowerInvariant();
-        if (l.Contains("pipe")) return "Yard Row A - Pipe Racks";
-        if (l.Contains("valve")) return "Bay 1 - Receiving Floor";
-        if (l.Contains("flange") || l.Contains("fitting")) return "Bay 1 - Receiving Floor";
+        if (l.Contains("pipe")) return "1W Pad";
+        if (l.Contains("valve")) return "Warehouse Floor: Aisle 1";
+        if (l.Contains("flange") || l.Contains("fitting")) return "Warehouse Floor: Aisle 2";
         if (l.Contains("sng") || l.Contains("bolt")) return "Walkway";
-        if (l.Contains("support")) return "Bay 2 - Fabrication Staging";
-        if (l.Contains("instrument") || l.Contains("electrical")) return "Quarantine / Inspection Pad";
+        if (l.Contains("support")) return "Fabrication";
+        if (l.Contains("instrument") || l.Contains("electrical")) return "Warehouse Bin: 1C23";
         return "Walkway";
     }
 
@@ -1004,7 +1004,7 @@ public class ShipmentImportService
                 QuantityReceived = 4,
                 Unit = "EA",
                 HeatNumber = "B2019",
-                BinLocation = "Bay 1 - Receiving Floor",
+                BinLocation = "Warehouse Floor: Aisle 1",
                 ReceivedBy = "Kris",
                 ReceivedDate = new DateTime(2026, 9, 25),
                 Status = "Complete"
@@ -1022,7 +1022,7 @@ public class ShipmentImportService
                 QuantityReceived = 2,
                 Unit = "EA",
                 HeatNumber = "PK-88210",
-                BinLocation = "Bay 1 - Receiving Floor",
+                BinLocation = "Warehouse Floor: Aisle 1",
                 ReceivedBy = "Laurence",
                 ReceivedDate = new DateTime(2026, 10, 2),
                 Status = "Complete"
@@ -1040,7 +1040,7 @@ public class ShipmentImportService
                 QuantityReceived = 2,
                 Unit = "EA",
                 HeatNumber = "PF-9941",
-                BinLocation = "Bay 2 - Fabrication Staging",
+                BinLocation = "Fabrication",
                 ReceivedBy = "Tyler",
                 ReceivedDate = new DateTime(2026, 10, 2),
                 Status = "Complete"
@@ -1058,7 +1058,7 @@ public class ShipmentImportService
                 QuantityReceived = 2,
                 Unit = "EA",
                 HeatNumber = "TA-88402",
-                BinLocation = "Bay 1 - Receiving Floor",
+                BinLocation = "Warehouse Floor: Aisle 2",
                 ReceivedBy = "Simon",
                 ReceivedDate = new DateTime(2026, 10, 3),
                 Status = "Complete"
@@ -1076,7 +1076,7 @@ public class ShipmentImportService
                 QuantityReceived = 1786,
                 Unit = "EA",
                 HeatNumber = "H88120",
-                BinLocation = "Yard Row A - Pipe Racks",
+                BinLocation = "1W Pad",
                 ReceivedBy = "Yard Crew",
                 ReceivedDate = new DateTime(2026, 9, 24),
                 Status = "Complete"
@@ -1094,7 +1094,7 @@ public class ShipmentImportService
                 QuantityReceived = 4,
                 Unit = "EA",
                 HeatNumber = "T91204",
-                BinLocation = "Bay 1 - Receiving Floor",
+                BinLocation = "Warehouse Floor: Aisle 2",
                 ReceivedBy = "Brandon",
                 ReceivedDate = new DateTime(2026, 9, 24),
                 Status = "Complete"
