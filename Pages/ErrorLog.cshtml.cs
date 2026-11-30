@@ -25,8 +25,10 @@ public class ErrorLogModel : PageModel
 
     public UserPersona CurrentPersona => _personaService.CurrentPersona;
     public bool IsDevAdmin => _personaService.CurrentPersona.IsDevAdmin;
+    public bool IsYardOrDevAdmin => _personaService.CurrentPersona.IsYardOrDevAdmin;
     public IReadOnlyList<string> YardOptions => _personaService.Yards;
     public bool CanAccessYard(string? yardName) => _personaService.CanAccessYard(yardName);
+    public bool CanApproveDepartmentExit(string? yardName) => _personaService.CanApproveDepartmentExit(yardName);
     public string? ActiveClient => _personaService.ActiveClient;
     public string? ActiveJob => _personaService.ActiveJob;
 
@@ -284,7 +286,7 @@ public class ErrorLogModel : PageModel
     {
         var error = await _context.InspectionErrors.FindAsync(errorId);
         if (error == null) return NotFound();
-        if (!_personaService.CanAccessError(error.YardName, error.OriginYard)) return Forbid();
+        if (!_personaService.CanApproveDepartmentExit(error.YardName)) return Forbid();
 
         if (string.IsNullOrWhiteSpace(toStage))
         {
@@ -310,84 +312,32 @@ public class ErrorLogModel : PageModel
         bool markScmSubmitted,
         DateTime? scmSubmittedAt,
         string? scmNotes,
-        string? releaseBin = null)
+        string? releaseBin = null,
+        string? releaseBinDetail = null)
     {
         var error = await _context.InspectionErrors.FindAsync(errorId);
         if (error == null) return NotFound();
-        if (!_personaService.CanAccessYard(error.YardName)) return Forbid();
+        if (!_personaService.CanApproveDepartmentExit(error.YardName)) return Forbid();
 
-        var prevStage = string.IsNullOrWhiteSpace(error.BallInCourt) ? "Materials / QA Admin" : error.BallInCourt;
-
-        error.IsResolved = true;
-        error.Status = "Resolved";
-        error.BallInCourt = "Resolved";
-        error.ResolvedAt = DateTime.Now;
-        error.ResolvedBy = string.IsNullOrWhiteSpace(resolvedBy) ? _personaService.CurrentPersona.DisplayName : resolvedBy.Trim();
-        error.ResolutionAction = string.IsNullOrWhiteSpace(resolutionAction) ? "Approved for Use" : resolutionAction.Trim();
-        error.ResolutionNotes = resolutionNotes?.Trim();
-
-        _errorLogService.AppendRoutingHistory(
+        var effectiveResolvedBy = string.IsNullOrWhiteSpace(resolvedBy) ? _personaService.CurrentPersona.DisplayName : resolvedBy.Trim();
+        var (success, errorMessage) = await _errorLogService.ResolveErrorAsync(
             error,
-            prevStage,
-            "Resolved",
-            error.ResolvedBy,
-            $"{error.ResolutionAction}: {error.ResolutionNotes}");
+            resolutionAction,
+            resolutionNotes,
+            effectiveResolvedBy,
+            markQcChecked,
+            qcNotes,
+            markScmSubmitted,
+            scmSubmittedAt,
+            scmNotes,
+            releaseBin,
+            releaseBinDetail);
 
-        if (markQcChecked)
+        if (!success)
         {
-            error.IsQcChecked = true;
-            error.QcCheckedAt ??= DateTime.Now;
-            if (!string.IsNullOrWhiteSpace(qcNotes))
-            {
-                error.QcNotes = qcNotes.Trim();
-            }
+            if (TempData != null) TempData["WarningMessage"] = errorMessage;
+            return RedirectWithFilters();
         }
-
-        if (markScmSubmitted)
-        {
-            error.IsSubmittedToScm = true;
-            error.ScmSubmittedAt = scmSubmittedAt ?? DateTime.Now;
-            if (!string.IsNullOrWhiteSpace(scmNotes))
-            {
-                error.ScmNotes = scmNotes.Trim();
-            }
-        }
-
-        // Automatic Yard-Scoped Quarantine Release / Sync
-        await _errorLogService.SyncQuarantineInventoryAsync(error, releaseBin);
-
-        // Sync with linked ReceivingLogEntry if present
-        if (error.ReceivingLogEntryId > 0)
-        {
-            var entry = await _context.ReceivingLogs.FindAsync(error.ReceivingLogEntryId);
-            if (entry != null)
-            {
-                if (markQcChecked)
-                {
-                    entry.QcMtrCheck = "Complete";
-                    if (!string.IsNullOrWhiteSpace(qcNotes))
-                    {
-                        entry.QcMtrComments = qcNotes.Trim();
-                    }
-                }
-
-                if (markScmSubmitted)
-                {
-                    entry.IsSubmittedToScm = true;
-                    entry.ScmSubmittedAt = error.ScmSubmittedAt;
-                    if (!string.IsNullOrWhiteSpace(scmNotes))
-                    {
-                        entry.ScmNotes = scmNotes.Trim();
-                    }
-                }
-
-                entry.Notes = string.IsNullOrWhiteSpace(entry.Notes)
-                    ? $"[Inspection Error Resolved]: {error.ResolutionAction} - {error.ResolutionNotes}"
-                    : $"{entry.Notes} | [Inspection Error Resolved]: {error.ResolutionAction}";
-            }
-        }
-
-        await _context.SaveChangesAsync();
 
         if (TempData != null) TempData["SuccessMessage"] = $"Error for shipment {error.JpKey} (PO {error.PoNumber}) successfully resolved ({error.ResolutionAction}) by {error.ResolvedBy}!";
 
@@ -398,7 +348,7 @@ public class ErrorLogModel : PageModel
     {
         var error = await _context.InspectionErrors.FindAsync(errorId);
         if (error == null) return NotFound();
-        if (!_personaService.CanAccessYard(error.YardName)) return Forbid();
+        if (!_personaService.CanApproveDepartmentExit(error.YardName)) return Forbid();
 
         error.IsResolved = false;
         error.Status = "Open";
@@ -430,7 +380,7 @@ public class ErrorLogModel : PageModel
     {
         var error = await _context.InspectionErrors.FindAsync(errorId);
         if (error == null) return NotFound();
-        if (!_personaService.CanAccessError(error.YardName, error.OriginYard)) return Forbid();
+        if (!_personaService.CanApproveDepartmentExit(error.YardName)) return Forbid();
 
         error.IsSubmittedToScm = isSubmitted;
         error.ScmSubmittedAt = isSubmitted ? (submittedAt ?? DateTime.Now) : null;
@@ -501,12 +451,19 @@ public class ErrorLogModel : PageModel
             ? originYard.Trim()
             : (string.IsNullOrWhiteSpace(entry?.OriginYard) ? null : entry.OriginYard.Trim());
 
-        if (!_personaService.CanAccessYard(effectiveYard))
+        if (!_personaService.CanPerformFloorOps(effectiveYard))
         {
             return Forbid();
         }
 
-        var assignedBic = !string.IsNullOrWhiteSpace(ballInCourt) ? ballInCourt.Trim() : "Materials / QA Admin";
+        // Floor roles (Unloader / Receiver / Kitter) can recognize/log discrepancies internally,
+        // but CANNOT push custody outside Materials or mark QC/SCM complete on creation.
+        bool canApproveExit = _personaService.CanApproveDepartmentExit(effectiveYard);
+        var assignedBic = canApproveExit && !string.IsNullOrWhiteSpace(ballInCourt)
+            ? ballInCourt.Trim()
+            : "Materials / QA Admin";
+        bool effectiveQcChecked = canApproveExit && (isQcChecked || (entry?.QcMtrCheck == "Complete"));
+        bool effectiveScmSubmitted = canApproveExit && isSubmittedToScm;
 
         var newErr = new InspectionError
         {
@@ -519,10 +476,10 @@ public class ErrorLogModel : PageModel
             InspectorName = string.IsNullOrWhiteSpace(inspectorName) ? (entry?.ReceiverName ?? _personaService.CurrentPersona.DisplayName) : inspectorName.Trim(),
             ArrivalDate = entry?.ArrivalDateTime ?? DateTime.Now,
             DateInspected = entry?.ReceiveEndTime ?? DateTime.Now,
-            IsQcChecked = isQcChecked || (entry?.QcMtrCheck == "Complete"),
-            QcCheckedAt = isQcChecked ? DateTime.Now : null,
-            IsSubmittedToScm = isSubmittedToScm,
-            ScmSubmittedAt = isSubmittedToScm ? DateTime.Now : null,
+            IsQcChecked = effectiveQcChecked,
+            QcCheckedAt = effectiveQcChecked ? DateTime.Now : null,
+            IsSubmittedToScm = effectiveScmSubmitted,
+            ScmSubmittedAt = effectiveScmSubmitted ? DateTime.Now : null,
             ErrorType = string.IsNullOrWhiteSpace(errorType) ? "Discrepancy" : errorType.Trim(),
             ErrorDescription = string.IsNullOrWhiteSpace(errorDescription) ? "Inspection discrepancy flagged" : errorDescription.Trim(),
             Severity = string.IsNullOrWhiteSpace(severity) ? "Medium" : severity.Trim(),

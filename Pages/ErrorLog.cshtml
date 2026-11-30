@@ -67,6 +67,12 @@
                     <i class="bi bi-funnel-fill me-1"></i>@(Model.ActiveClient ?? "All Clients")@(string.IsNullOrWhiteSpace(Model.ActiveJob) ? "" : $" • Job {Model.ActiveJob}")
                 </span>
             }
+            @if (!Model.IsYardOrDevAdmin)
+            {
+                <span class="badge bg-warning-subtle text-dark border border-warning-subtle px-2 py-1 small fw-semibold" title="Floor team members can view and log discrepancies; Materials Admin approval is required for external custody routing or resolution">
+                    <i class="bi bi-shield-lock me-1"></i>Materials Admin Required for External Custody / Resolution
+                </span>
+            }
             @if (Model.OpenErrorsCount > 0)
             {
                 <span class="badge bg-danger-subtle text-danger border border-danger-subtle px-2 py-1 small fw-bold">
@@ -455,7 +461,7 @@
                                     <span class="bic-stage-pill @bicClass">
                                         <i class="bi bi-arrow-right-circle-fill me-1"></i>@(err.IsResolved ? "Resolved" : err.BallInCourt)
                                     </span>
-                                    @if (!err.IsResolved)
+                                    @if (!err.IsResolved && Model.CanApproveDepartmentExit(effectiveYard))
                                     {
                                         <button type="button" class="btn btn-sm btn-link text-decoration-none p-0 fw-semibold" style="font-size: 11px;"
                                                 data-error-id="@err.Id"
@@ -465,6 +471,12 @@
                                                 onclick="openRouteModalFromBtn(this)">
                                             <i class="bi bi-arrow-left-right me-1"></i> Route
                                         </button>
+                                    }
+                                    else if (!err.IsResolved)
+                                    {
+                                        <span class="text-muted" style="font-size: 10px;" title="Materials Admin approval required to route custody externally">
+                                            <i class="bi bi-lock me-1"></i>Admin Only
+                                        </span>
                                     }
                                 </div>
                             </td>
@@ -592,8 +604,14 @@
                                 <div class="d-flex flex-column gap-1 align-items-center">
                                     @if (!Model.CanAccessYard(effectiveYard))
                                     {
-                                        <span class="badge bg-light text-muted border small py-1 px-2" title="Physical stock is held at @effectiveYard; only @effectiveYard or Dev Admin can resolve or reopen quarantine">
+                                        <span class="badge bg-light text-muted border small py-1 px-2" title="Physical stock is held at @effectiveYard; only @effectiveYard Materials Admin or Dev Admin can resolve or reopen quarantine">
                                             <i class="bi bi-lock me-1"></i>Held at @effectiveYard
+                                        </span>
+                                    }
+                                    else if (!Model.CanApproveDepartmentExit(effectiveYard))
+                                    {
+                                        <span class="badge bg-warning-subtle text-dark border border-warning-subtle small py-1 px-2 text-wrap" style="max-width: 155px;" title="Materials Admin required to route externally, update SCM, resolve, or reopen">
+                                            <i class="bi bi-shield-lock me-1"></i>Materials Admin Required
                                         </span>
                                     }
                                     else if (!err.IsResolved)
@@ -815,14 +833,28 @@
                             <input type="text" name="resolvedBy" class="form-control form-control-sm" value="@Model.CurrentPersona.DisplayName" required />
                         </div>
 
-                        <!-- Release Bin Location (Visible when Approved for Use / Deviation) -->
-                        <div class="col-12" id="releaseBinContainer" style="display: none;">
+                        <!-- Release Bin Location (Visible when Approved for Use / Deviation / Accepted As-Is) -->
+                        <div class="col-12" id="releaseBinContainer" style="display: none;" data-yard-location-group>
                             <div class="p-2 rounded bg-success-subtle border border-success-subtle">
-                                <label class="form-label fw-bold text-success small mb-1">
-                                    <i class="bi bi-box-arrow-down me-1"></i>Release to Shop Bin Location (<span id="releaseBinYardLabel">Yard</span>)
+                                <label class="form-label fw-bold text-success small mb-1" for="resolveModalReleaseBin">
+                                    <i class="bi bi-box-arrow-down me-1"></i>Release to Shop Storage Location (<span id="releaseBinYardLabel">Yard</span>) <span class="text-danger">*</span>
                                 </label>
-                                <input type="text" name="releaseBin" id="resolveModalReleaseBin" class="form-control form-control-sm" value="Walkway" placeholder="e.g. Walkway, Bay 2, Rack A-1" />
-                                <div class="text-muted" style="font-size: 11px;">Material will automatically transition from Quarantine to Active Inventory (Rec) inside the assigned yard at this bin location.</div>
+                                <select name="releaseBin" id="resolveModalReleaseBin" class="form-select form-select-sm"
+                                        data-yard-location-select data-yard-location-target="resolveReleaseDetailWrap">
+                                    @foreach (var loc in MaterialsAlstar.Services.YardLocationsCatalog.AllLocations)
+                                    {
+                                        <option value="@loc" selected="@(loc == "Walkway")">@loc</option>
+                                    }
+                                </select>
+                                <div id="resolveReleaseDetailWrap" data-yard-location-detail-wrap class="mt-2 d-none" hidden>
+                                    <label class="form-label fw-semibold text-success small mb-1" for="resolveModalReleaseBinDetail">
+                                        Location Detail <span class="text-danger">*</span>
+                                    </label>
+                                    <input type="text" name="releaseBinDetail" id="resolveModalReleaseBinDetail"
+                                           class="form-control form-control-sm" data-yard-location-detail
+                                           placeholder="e.g. 1C23, Aisle 1, or recipient/vendor" />
+                                </div>
+                                <div class="text-muted mt-1" style="font-size: 11px;">Material will automatically transition from Quarantine to Active Inventory (Rec) inside the assigned yard at this canonical location.</div>
                             </div>
                         </div>
 
@@ -1003,13 +1035,21 @@
                         <!-- Initial Ball in Court -->
                         <div class="col-md-6">
                             <label class="form-label fw-bold text-dark small mb-1">Initial Ball in Court</label>
-                            <select name="ballInCourt" class="form-select form-select-sm">
-                                <option value="Materials / QA Admin" selected>Materials / QA Admin</option>
-                                <option value="Project Manager">Project Manager</option>
-                                <option value="Vendor">Vendor</option>
-                                <option value="Client">Client</option>
-                                <option value="Recognized">Recognized</option>
-                            </select>
+                            @if (Model.IsYardOrDevAdmin)
+                            {
+                                <select name="ballInCourt" class="form-select form-select-sm">
+                                    <option value="Materials / QA Admin" selected>Materials / QA Admin</option>
+                                    <option value="Project Manager">Project Manager</option>
+                                    <option value="Vendor">Vendor</option>
+                                    <option value="Client">Client</option>
+                                    <option value="Recognized">Recognized</option>
+                                </select>
+                            }
+                            else
+                            {
+                                <input type="text" class="form-control form-control-sm" value="Materials / QA Admin (Admin Review Required)" readonly />
+                                <input type="hidden" name="ballInCourt" value="Materials / QA Admin" />
+                            }
                         </div>
 
                         <!-- Severity -->
@@ -1045,24 +1085,35 @@
                             <textarea name="errorDescription" class="form-control form-control-sm" rows="3" placeholder="Describe the discrepancy in detail..." required></textarea>
                         </div>
 
-                        <!-- Initial QC / SCM check -->
-                        <div class="col-md-6">
-                            <div class="form-check mt-2">
-                                <input class="form-check-input" type="checkbox" name="isQcChecked" id="manualIsQcChecked" value="true" />
-                                <label class="form-check-label text-dark small" for="manualIsQcChecked">
-                                    QC has already verified this shipment
-                                </label>
+                        <!-- Initial QC / SCM check (Admin Only) -->
+                        @if (Model.IsYardOrDevAdmin)
+                        {
+                            <div class="col-md-6">
+                                <div class="form-check mt-2">
+                                    <input class="form-check-input" type="checkbox" name="isQcChecked" id="manualIsQcChecked" value="true" />
+                                    <label class="form-check-label text-dark small" for="manualIsQcChecked">
+                                        QC has already verified this shipment
+                                    </label>
+                                </div>
                             </div>
-                        </div>
 
-                        <div class="col-md-6">
-                            <div class="form-check mt-2">
-                                <input class="form-check-input" type="checkbox" name="isSubmittedToScm" id="manualIsSubmittedToScm" value="true" />
-                                <label class="form-check-label text-dark small" for="manualIsSubmittedToScm">
-                                    Already submitted to SCM
-                                </label>
+                            <div class="col-md-6">
+                                <div class="form-check mt-2">
+                                    <input class="form-check-input" type="checkbox" name="isSubmittedToScm" id="manualIsSubmittedToScm" value="true" />
+                                    <label class="form-check-label text-dark small" for="manualIsSubmittedToScm">
+                                        Already submitted to SCM
+                                    </label>
+                                </div>
                             </div>
-                        </div>
+                        }
+                        else
+                        {
+                            <div class="col-12">
+                                <div class="small text-muted border rounded p-2 bg-light">
+                                    <i class="bi bi-shield-lock me-1"></i>Materials Admin Required for External Custody / Resolution (QC sign-off &amp; SCM submission are locked to Admin).
+                                </div>
+                            </div>
+                        }
                     </div>
                 </div>
 
@@ -1228,11 +1279,23 @@
 
         function toggleReleaseBinField(actionValue) {
             var container = document.getElementById('releaseBinContainer');
+            var binSelect = document.getElementById('resolveModalReleaseBin');
+            var detailInput = document.getElementById('resolveModalReleaseBinDetail');
             if (!container) return;
-            if (actionValue === 'Approved for Use' || actionValue === 'Approved on Deviation' || actionValue.indexOf('Approved') >= 0) {
+            var isRelease = actionValue === 'Approved for Use' ||
+                            actionValue === 'Approved on Deviation' ||
+                            actionValue.indexOf('Approved') >= 0 ||
+                            actionValue.indexOf('Accepted As-Is') >= 0;
+            if (isRelease) {
                 container.style.display = 'block';
+                if (binSelect) {
+                    binSelect.disabled = false;
+                    if (window.AlstarLocations) window.AlstarLocations.syncSelect(binSelect);
+                }
             } else {
                 container.style.display = 'none';
+                if (binSelect) binSelect.disabled = true;
+                if (detailInput) detailInput.required = false;
             }
         }
 
@@ -1317,6 +1380,11 @@
             document.getElementById('resolveModalErrorDesc').innerText = d.errorDesc || '--';
             document.getElementById('resolveModalYard').innerText = d.yard || 'Shep North';
             document.getElementById('releaseBinYardLabel').innerText = d.yard || 'Shep North';
+
+            var binSelect = document.getElementById('resolveModalReleaseBin');
+            var detailInput = document.getElementById('resolveModalReleaseBinDetail');
+            if (binSelect) binSelect.value = 'Walkway';
+            if (detailInput) detailInput.value = '';
 
             var actionSelect = document.getElementById('resolveModalActionSelect');
             if (actionSelect) {
