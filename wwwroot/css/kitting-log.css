@@ -1,0 +1,322 @@
+/* kitting-log.css - Industrial Precision v2 & Dual-Theme Scoped Styling for Kitting & Staging Log */
+
+.kit-metric-card {
+    cursor: pointer;
+    text-decoration: none;
+    color: inherit;
+    transition: transform 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.kit-metric-card:hover {
+    transform: translateY(-1px);
+    border-color: var(--border-strong);
+}
+
+.kit-metric-card.kit-metric-active {
+    border-color: var(--accent-amber, #d97706);
+    box-shadow: 0 0 0 1px var(--accent-amber, #d97706);
+}
+
+.alstar-metric-card.kit-open { border-left: 3px solid #2563eb; }
+.alstar-metric-card.kit-progress { border-left: 3px solid var(--accent-amber, #d97706); }
+.alstar-metric-card.kit-review { border-left: 3px solid var(--accent-cyan, #0284c7); }
+.alstar-metric-card.kit-complete { border-left: 3px solid var(--accent-emerald, #059669); }
+
+/* Status Badges — Field Daylight & Control Room Dark */
+.kit-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 3px 9px;
+    border-radius: 999px;
+    font-size: 11.5px;
+    font-weight: 700;
+    letter-spacing: 0.01em;
+    white-space: nowrap;
+}
+
+.kit-badge-open {
+    background-color: #dbeafe;
+    color: #1e40af;
+    border: 1px solid #bfdbfe;
+}
+
+.kit-badge-progress {
+    background-color: #fef3c7;
+    color: #92400e;
+    border: 1px solid #fde68a;
+}
+
+.kit-badge-review {
+    background-color: #e0f2fe;
+    color: #0369a1;
+    border: 1px solid #bae6fd;
+}
+
+.kit-badge-approved {
+    background-color: #ede9fe;
+    color: #5b21b6;
+    border: 1px solid #ddd6fe;
+}
+
+.kit-badge-complete {
+    background-color: #dcfce7;
+    color: #15803d;
+    border: 1px solid #bbf7d0;
+}
+
+[data-theme="control-room"] .kit-badge-open {
+    background-color: rgba(59, 130, 246, 0.18);
+    color: #93c5fd;
+    border-color: rgba(59, 130, 246, 0.38);
+}
+
+[data-theme="control-room"] .kit-badge-progress {
+    background-color: rgba(245, 158, 11, 0.18);
+    color: #fbbf24;
+    border-color: rgba(245, 158, 11, 0.38);
+}
+
+[data-theme="control-room"] .kit-badge-review {
+    background-color: rgba(56, 189, 248, 0.18);
+    color: #38bdf8;
+    border-color: rgba(56, 189, 248, 0.38);
+}
+
+[data-theme="control-room"] .kit-badge-approved {
+    background-color: rgba(139, 92, 246, 0.2);
+    color: #c4b5fd;
+    border-color: rgba(139, 92, 246, 0.4);
+}
+
+[data-theme="control-room"] .kit-badge-complete {
+    background-color: rgba(16, 185, 129, 0.18);
+    color: #6ee7b7;
+    border-color: rgba(16, 185, 129, 0.38);
+}
+
+/* Status Filter Tabs */
+.kit-filter-tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.kit-filter-tab {
+    padding: 6px 12px;
+    border-radius: 8px;
+    border: 1px solid var(--border-subtle);
+    background: var(--bg-surface);
+    color: var(--text-secondary);
+    font-size: 12.5px;
+    font-weight: 600;
+    text-decoration: none;
+    transition: all 0.15s ease;
+}
+
+.kit-filter-tab:hover {
+    border-color: var(--border-strong);
+    color: var(--text-primary);
+}
+
+.kit-filter-tab.active {
+    background: var(--accent-amber, #d97706);
+    color: #ffffff;
+    border-color: var(--accent-amber, #d97706);
+}
+
+/* Main Table */
+.kit-table th a {
+    color: inherit;
+    text-decoration: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+}
+
+.kit-table tbody tr {
+    cursor: pointer;
+    transition: background-color 0.12s ease;
+}
+
+.kit-row-conflict {
+    border-left: 4px solid #dc2626;
+}
+
+.kit-conflict-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 7px;
+    border-radius: 6px;
+    font-size: 10.5px;
+    font-weight: 800;
+    letter-spacing: 0.03em;
+    background: #dc2626;
+    color: #ffffff;
+    text-transform: uppercase;
+}
+
+.kit-rev-pill {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px 7px;
+    border-radius: 6px;
+    font-size: 11px;
+    font-weight: 700;
+    background: var(--bg-elevated);
+    border: 1px solid var(--border-strong);
+    color: var(--text-primary);
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+/* Workbench Modal */
+.kit-workbench-header {
+    background: #0f172a;
+    color: #f8fafc;
+    border-bottom: 2px solid var(--accent-amber, #f59e0b);
+}
+
+.kit-meta-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+    gap: 10px;
+    padding: 12px 14px;
+    background: var(--bg-elevated);
+    border: 1px solid var(--border-subtle);
+    border-radius: 10px;
+}
+
+.kit-meta-label {
+    font-size: 10.5px;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--text-muted);
+    font-weight: 700;
+}
+
+.kit-meta-value {
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--text-primary);
+}
+
+.kit-live-rev-banner {
+    background: linear-gradient(90deg, #fef3c7, #fde68a);
+    color: #78350f;
+    border: 2px solid #f59e0b;
+    border-radius: 10px;
+    padding: 10px 14px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    font-weight: 700;
+    box-shadow: 0 4px 14px rgba(245, 158, 11, 0.25);
+}
+
+[data-theme="control-room"] .kit-live-rev-banner {
+    background: rgba(245, 158, 11, 0.22);
+    color: #fde68a;
+    border-color: #f59e0b;
+}
+
+/* Admin Edit Line Diff & Conflict Highlighting */
+.kit-line-added {
+    background-color: rgba(14, 165, 233, 0.11) !important;
+    border-left: 4px solid #0284c7;
+}
+
+.kit-line-modified {
+    background-color: rgba(245, 158, 11, 0.13) !important;
+    border-left: 4px solid #d97706;
+}
+
+.kit-line-removed {
+    background-color: rgba(239, 68, 68, 0.12) !important;
+    border-left: 4px solid #dc2626;
+}
+
+.kit-line-conflict {
+    box-shadow: inset 0 0 0 1px rgba(220, 38, 38, 0.55);
+}
+
+.kit-heat-chip {
+    display: inline-block;
+    padding: 1px 6px;
+    margin: 2px 3px 0 0;
+    font-size: 10.5px;
+    font-weight: 600;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    border-radius: 5px;
+    border: 1px solid var(--border-strong);
+    background: var(--bg-surface);
+    color: var(--text-primary);
+    cursor: pointer;
+}
+
+.kit-heat-chip:hover,
+.kit-heat-chip.active {
+    background: var(--accent-cyan, #0284c7);
+    color: #ffffff;
+    border-color: var(--accent-cyan, #0284c7);
+}
+
+/* Custody Exit Gate & Paper Trail */
+.kit-custody-gate {
+    border: 1px solid var(--border-strong);
+    border-left: 4px solid var(--accent-cyan, #0284c7);
+    background: var(--bg-elevated);
+    border-radius: 10px;
+    padding: 14px;
+}
+
+.kit-paper-trail {
+    border: 1px solid var(--border-subtle);
+    background: var(--bg-surface);
+    border-radius: 10px;
+    padding: 12px 14px;
+    max-height: 260px;
+    overflow-y: auto;
+}
+
+.kit-trail-item {
+    position: relative;
+    padding-left: 16px;
+    padding-bottom: 10px;
+    border-left: 2px solid var(--border-strong);
+}
+
+.kit-trail-item:last-child {
+    padding-bottom: 0;
+}
+
+.kit-trail-item::before {
+    content: "";
+    position: absolute;
+    left: -5px;
+    top: 4px;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--accent-amber, #d97706);
+}
+
+/* Sticky Hover Inspector */
+.kit-hover-inspector {
+    position: sticky;
+    bottom: 10px;
+    z-index: 20;
+    margin-top: 14px;
+    padding: 10px 14px;
+    border-radius: 10px;
+    border: 1px solid var(--border-strong);
+    background: var(--bg-surface);
+    box-shadow: 0 6px 20px rgba(15, 23, 42, 0.14);
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    font-size: 12.5px;
+}
