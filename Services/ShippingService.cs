@@ -611,6 +611,19 @@ public class ShippingService
     {
         if (bol == null) return false;
 
+        // Pick Lists and Draft BOLs cannot be handed to a Driver until kitting is submitted and Admin-approved
+        if (string.Equals(bol.Status, "Draft", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(bol.Status, "Pick List", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+        if (bol.KittingLogEntryId.HasValue &&
+            !string.Equals(bol.PickListStatus, "Approved - Ready for Driver", StringComparison.OrdinalIgnoreCase) &&
+            !string.Equals(bol.PickListStatus, "Dispatched to Driver", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
         string effectiveOriginYard = ResolveOriginYard(bol.OriginYard);
         bol.OriginYard = effectiveOriginYard;
 
@@ -780,6 +793,19 @@ public class ShippingService
             .FirstOrDefaultAsync(b => b.Id == bolId);
 
         if (bol == null) return false;
+
+        // Pick Lists and Draft BOLs cannot be handed to a Driver until kitting is submitted and Admin-approved
+        if (string.Equals(bol.Status, "Draft", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(bol.Status, "Pick List", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+        if (bol.KittingLogEntryId.HasValue &&
+            !string.Equals(bol.PickListStatus, "Approved - Ready for Driver", StringComparison.OrdinalIgnoreCase) &&
+            !string.Equals(bol.PickListStatus, "Dispatched to Driver", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
 
         bol.DriverName = string.IsNullOrWhiteSpace(driverName) ? "Driver" : driverName.Trim();
         bol.CarrierName = string.IsNullOrWhiteSpace(carrierName) ? "Alstar Transport" : carrierName.Trim();

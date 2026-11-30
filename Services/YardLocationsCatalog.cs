@@ -155,7 +155,7 @@ public static class YardLocationsCatalog
         string workingBase = baseLocation.Trim();
         string workingDetail = (detail ?? string.Empty).Trim();
 
-        // Allow pre-formatted strings ("Warehouse Bin: 1C23") when detail isn't passed separately
+        // Allow pre-formatted strings ("Warehouse Bin: 1C23" or "Walkway (Bay Door 2)") when detail isn't passed separately
         int colonIdx = workingBase.IndexOf(':');
         if (colonIdx > 0 && string.IsNullOrWhiteSpace(workingDetail))
         {
@@ -164,6 +164,19 @@ public static class YardLocationsCatalog
             {
                 workingDetail = workingBase[(colonIdx + 1)..].Trim();
                 workingBase = left;
+            }
+        }
+        else if (string.IsNullOrWhiteSpace(workingDetail))
+        {
+            int parenOpen = workingBase.IndexOf('(');
+            if (parenOpen > 0 && workingBase.EndsWith(")"))
+            {
+                var prefix = workingBase[..parenOpen].Trim();
+                if (IsCanonicalLocation(prefix, allowQuarantine))
+                {
+                    workingDetail = workingBase[(parenOpen + 1)..^1].Trim();
+                    workingBase = prefix;
+                }
             }
         }
 

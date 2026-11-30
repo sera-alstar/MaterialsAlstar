@@ -182,6 +182,33 @@ public class KittingSyncService
             return (false, "Pick List must contain at least one item or custom line with quantity > 0.", null, null);
         }
 
+        // Hydrate JobNumber/BomId/Description from DB Materials for non-custom lines referencing SourceMaterialItemId
+        var srcIds = validLines
+            .Where(l => !l.IsCustomLine && l.SourceMaterialItemId.HasValue)
+            .Select(l => l.SourceMaterialItemId!.Value)
+            .Distinct()
+            .ToList();
+        if (srcIds.Count > 0)
+        {
+            var srcMap = await _context.Materials.AsNoTracking()
+                .Where(m => srcIds.Contains(m.Id))
+                .ToDictionaryAsync(m => m.Id);
+            foreach (var line in validLines.Where(l => !l.IsCustomLine && l.SourceMaterialItemId.HasValue))
+            {
+                if (srcMap.TryGetValue(line.SourceMaterialItemId!.Value, out var mat))
+                {
+                    if (!string.IsNullOrWhiteSpace(mat.YardName) &&
+                        !string.Equals(mat.YardName.Trim(), originYard, StringComparison.OrdinalIgnoreCase))
+                    {
+                        return (false, $"Inventory item '{mat.BomId}' belongs to {mat.YardName}, not {originYard}.", null, null);
+                    }
+                    line.JobNumber = mat.JobNumber;
+                    if (string.IsNullOrWhiteSpace(line.BomId)) line.BomId = mat.BomId;
+                    if (string.IsNullOrWhiteSpace(line.Description)) line.Description = mat.Description;
+                }
+            }
+        }
+
         var (singleJobOk, jobErr) = ValidateSingleJobRule(
             request.JobNumber,
             validLines.Where(l => !l.IsCustomLine).Select(l => l.JobNumber));
@@ -192,7 +219,11 @@ public class KittingSyncService
 
         string resolvedJob = !string.IsNullOrWhiteSpace(request.JobNumber)
             ? request.JobNumber.Trim()
-            : validLines.FirstOrDefault(l => !string.IsNullOrWhiteSpace(l.JobNumber))?.JobNumber?.Trim() ?? "251078C";
+            : validLines.Where(l => !l.IsCustomLine && !string.IsNullOrWhiteSpace(l.JobNumber))
+                .Select(l => l.JobNumber!.Trim())
+                .FirstOrDefault()
+              ?? validLines.FirstOrDefault(l => !string.IsNullOrWhiteSpace(l.JobNumber))?.JobNumber?.Trim()
+              ?? "251078C";
 
         string clientName = UserPersonaService.InferClientForJob(resolvedJob) ?? "CNRL";
         string destDept = string.IsNullOrWhiteSpace(request.DestinationDepartment)
@@ -346,7 +377,7 @@ public class KittingSyncService
             var input = validLines[i];
             var matched = input.IsCustomLine ? null : FindBestStockMatch(stockList, input);
             string heats = matched?.HeatNumber ?? bl.HeatNumber;
-            string firstHeat = heats.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).FirstOrDefault() ?? bl.HeatNumber;
+            string firstHeat = heats.Split(new[] { ',', ';', '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).FirstOrDefault() ?? bl.HeatNumber;
 
             var kLine = new KittingLineItem
             {
@@ -472,14 +503,20 @@ public class KittingSyncService
                 return (false, $"Picked quantity cannot be negative on line '{kLine.Description}'.", 0m);
             }
 
-            if (kLine.WasRemovedByAdmin && qtyPicked > 0)
+            // Enforce removal/over-pick validation ONLY on lines actively updated in this request
+            // so single-line AJAX saves can resolve multi-line Admin conflicts without deadlocking.
+            bool isUpdatedInThisCall = updateById.ContainsKey(kLine.Id);
+            if (isUpdatedInThisCall)
             {
-                return (false, $"Line '{kLine.Description}' was removed by Admin ({entry.LastAdminEditedBy}). Set picked quantity back to 0 to unstage before continuing.", 0m);
-            }
+                if (kLine.WasRemovedByAdmin && qtyPicked > 0)
+                {
+                    return (false, $"Line '{kLine.Description}' was removed by Admin ({entry.LastAdminEditedBy}). Set picked quantity back to 0 to unstage before continuing.", 0m);
+                }
 
-            if (!kLine.WasRemovedByAdmin && qtyPicked > kLine.QuantityOrdered)
-            {
-                return (false, $"Picked quantity ({qtyPicked:0.##}) exceeds ordered quantity ({kLine.QuantityOrdered:0.##}) for '{kLine.Description}'.", 0m);
+                if (!kLine.WasRemovedByAdmin && qtyPicked > kLine.QuantityOrdered)
+                {
+                    return (false, $"Picked quantity ({qtyPicked:0.##}) exceeds ordered quantity ({kLine.QuantityOrdered:0.##}) for '{kLine.Description}'.", 0m);
+                }
             }
 
             string effectiveContainer = string.IsNullOrWhiteSpace(containerType) ? "Pallet" : containerType.Trim();
@@ -699,7 +736,12 @@ public class KittingSyncService
             .Include(k => k.LineItems)
             .FirstOrDefaultAsync(k => k.BillOfLadingId == bol.Id);
 
-        string currentStatus = entry?.Status ?? bol.PickListStatus;
+        if (entry == null || !string.Equals(bol.Status, "Pick List", StringComparison.OrdinalIgnoreCase))
+        {
+            return (false, $"BOL {bol.BolNumber} is not an active editable Pick List.");
+        }
+
+        string currentStatus = entry.Status;
         if (IsPickListLockedForAdminEdit(currentStatus) || bol.InventoryDeducted)
         {
             return (false, $"Pick List {bol.BolNumber} is already '{currentStatus}' (submitted/locked by kitting) and can no longer be edited by Admin unless returned to kitter.");
@@ -712,6 +754,27 @@ public class KittingSyncService
         if (incomingLines.Count == 0)
         {
             return (false, "Pick List must have at least one active line item.");
+        }
+
+        var editSrcIds = incomingLines
+            .Where(l => !l.IsCustomLine && l.SourceMaterialItemId.HasValue)
+            .Select(l => l.SourceMaterialItemId!.Value)
+            .Distinct()
+            .ToList();
+        if (editSrcIds.Count > 0)
+        {
+            var srcMap = await _context.Materials.AsNoTracking()
+                .Where(m => editSrcIds.Contains(m.Id))
+                .ToDictionaryAsync(m => m.Id);
+            foreach (var line in incomingLines.Where(l => !l.IsCustomLine && l.SourceMaterialItemId.HasValue))
+            {
+                if (srcMap.TryGetValue(line.SourceMaterialItemId!.Value, out var mat))
+                {
+                    line.JobNumber = mat.JobNumber;
+                    if (string.IsNullOrWhiteSpace(line.BomId)) line.BomId = mat.BomId;
+                    if (string.IsNullOrWhiteSpace(line.Description)) line.Description = mat.Description;
+                }
+            }
         }
 
         var (singleJobOk, jobErr) = ValidateSingleJobRule(
@@ -727,15 +790,18 @@ public class KittingSyncService
             originYard: bol.OriginYard,
             matchesJobScope: j => string.Equals(UserPersonaService.NormalizeJobBase(j), UserPersonaService.NormalizeJobBase(bol.JobNumber), StringComparison.OrdinalIgnoreCase));
 
-        var stockCheckLines = incomingLines
-            .Where(l => !l.IsCustomLine)
-            .Select(l => new BolLineItem
+        var stockCheckLines = new List<BolLineItem>();
+        foreach (var l in incomingLines.Where(x => !x.IsCustomLine))
+        {
+            var stockMatch = FindBestStockMatch(stockList, l);
+            stockCheckLines.Add(new BolLineItem
             {
-                BomId = (l.BomId ?? string.Empty).Trim(),
-                Description = (l.Description ?? string.Empty).Trim(),
+                BomId = string.IsNullOrWhiteSpace(l.BomId) ? (stockMatch?.BomId ?? string.Empty) : l.BomId.Trim(),
+                Description = string.IsNullOrWhiteSpace(l.Description) ? (stockMatch?.Description ?? string.Empty) : l.Description.Trim(),
                 Quantity = l.Quantity,
                 IsCustomLine = false
-            }).ToList();
+            });
+        }
 
         if (stockCheckLines.Count > 0)
         {
@@ -750,9 +816,22 @@ public class KittingSyncService
         bol.ShipTo = string.IsNullOrWhiteSpace(editRequest.ShipTo) ? bol.ShipTo : editRequest.ShipTo.Trim();
         bol.Priorities = string.IsNullOrWhiteSpace(editRequest.Priorities) ? bol.Priorities : ShippingService.NormalizePriorities(editRequest.Priorities);
         bol.Type = string.IsNullOrWhiteSpace(editRequest.Type) ? bol.Type : editRequest.Type.Trim();
+        if (!string.IsNullOrWhiteSpace(editRequest.ControlNumber))
+        {
+            bol.ControlNumber = editRequest.ControlNumber.Trim();
+        }
         bol.DestinationDepartment = string.IsNullOrWhiteSpace(editRequest.DestinationDepartment)
             ? bol.DestinationDepartment
             : editRequest.DestinationDepartment.Trim();
+        if (string.Equals(bol.DestinationDepartment, "Driver / Inter-Yard", StringComparison.OrdinalIgnoreCase) &&
+            !string.IsNullOrWhiteSpace(editRequest.DestinationYard))
+        {
+            bol.DestinationYard = UserPersonaService.NormalizeYardName(editRequest.DestinationYard) ?? editRequest.DestinationYard.Trim();
+        }
+        else if (!string.Equals(bol.DestinationDepartment, "Driver / Inter-Yard", StringComparison.OrdinalIgnoreCase))
+        {
+            bol.DestinationYard = null;
+        }
         bol.Notes = editRequest.Notes?.Trim() ?? bol.Notes;
 
         var changeNotes = new List<string>();
@@ -762,6 +841,7 @@ public class KittingSyncService
             entry.Priorities = bol.Priorities;
             entry.Type = bol.Type;
             entry.DestinationDepartment = bol.DestinationDepartment;
+            entry.DestinationYard = bol.DestinationYard;
             entry.Notes = bol.Notes;
 
             var matchedExistingIds = new HashSet<int>();
@@ -792,7 +872,7 @@ public class KittingSyncService
                         existing.QuantityOrdered = input.Quantity;
                         existing.WasModifiedByAdmin = true;
                         existing.WasRemovedByAdmin = false;
-                        existing.HasPickedConflict = existing.QuantityPicked > 0;
+                        existing.HasPickedConflict = existing.QuantityPicked > input.Quantity;
                         existing.AdminEditNote = existing.QuantityPicked > 0
                             ? $"Admin {admin.DisplayName} changed qty {prev:0.##} -> {input.Quantity:0.##} (already kitted {existing.QuantityPicked:0.##})"
                             : $"Admin {admin.DisplayName} changed qty {prev:0.##} -> {input.Quantity:0.##}";
@@ -839,7 +919,7 @@ public class KittingSyncService
                     await _context.SaveChangesAsync();
 
                     string heats = stockMatch?.HeatNumber ?? newBolLine.HeatNumber;
-                    string firstHeat = heats.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).FirstOrDefault() ?? newBolLine.HeatNumber;
+                    string firstHeat = heats.Split(new[] { ',', ';', '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).FirstOrDefault() ?? newBolLine.HeatNumber;
 
                     var newKLine = new KittingLineItem
                     {
@@ -1106,6 +1186,11 @@ public class KittingSyncService
 
         if (isDriver)
         {
+            if (!string.Equals(effectiveDept, "Driver / Inter-Yard", StringComparison.OrdinalIgnoreCase))
+            {
+                bol.DestinationYard = null;
+                entry.DestinationYard = null;
+            }
             string recipientLabel = string.IsNullOrWhiteSpace(cleanRecipient) ? bol.ShipTo : cleanRecipient;
             entry.Status = "Approved - Ready for Driver";
             entry.CustodyTransferredTo = $"Staged for Driver Dispatch ({recipientLabel})";

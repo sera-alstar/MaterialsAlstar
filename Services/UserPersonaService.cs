@@ -441,11 +441,24 @@ public class UserPersonaService : IUserPersonaService
                 }
                 else if (httpContext.User?.Identity?.IsAuthenticated == true)
                 {
-                    var claimPersona = httpContext.User.FindFirst("persona")?.Value
-                                       ?? httpContext.User.FindFirst("yard")?.Value;
-                    if (!string.IsNullOrWhiteSpace(claimPersona) && IsValidPersonaId(claimPersona))
+                    // Production claim resolution: only explicit "persona" id grants Admin/DevAdmin;
+                    // bare "yard" claims map strictly to that yard's least-privilege floor persona.
+                    var claimPersona = httpContext.User.FindFirst("persona")?.Value;
+                    if (!string.IsNullOrWhiteSpace(claimPersona))
                     {
-                        return ResolvePersona(claimPersona);
+                        var exactPersona = Personas.FirstOrDefault(p =>
+                            string.Equals(p.Id, claimPersona.Trim(), StringComparison.OrdinalIgnoreCase));
+                        if (exactPersona != null)
+                        {
+                            return exactPersona;
+                        }
+                    }
+
+                    var claimYard = httpContext.User.FindFirst("yard")?.Value ?? claimPersona;
+                    var normalizedYard = NormalizeYardName(claimYard);
+                    if (normalizedYard != null)
+                    {
+                        return ResolveFloorPersonaForYard(normalizedYard);
                     }
                 }
             }
@@ -522,6 +535,15 @@ public class UserPersonaService : IUserPersonaService
     {
         if (string.IsNullOrWhiteSpace(yardName)) return null;
         return AllYards.FirstOrDefault(y => string.Equals(y, yardName.Trim(), StringComparison.OrdinalIgnoreCase));
+    }
+
+    public static UserPersona ResolveFloorPersonaForYard(string? yardName)
+    {
+        var normalized = NormalizeYardName(yardName) ?? "Shep North";
+        return Personas.FirstOrDefault(p =>
+                   string.Equals(p.AssignedYard, normalized, StringComparison.OrdinalIgnoreCase) &&
+                   string.Equals(p.RoleCategory, "Unloader", StringComparison.OrdinalIgnoreCase))
+               ?? Personas.First(p => p.Id == "shep-north-unloader");
     }
 
     public static UserPersona ResolvePersona(string? idOrYard)
