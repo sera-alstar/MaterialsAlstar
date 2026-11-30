@@ -24,6 +24,7 @@ public class OrderingLogModel : PageModel
     public UserPersona CurrentPersona => _personaService.CurrentPersona;
     public bool IsDevAdmin => CurrentPersona.IsDevAdmin;
     public IReadOnlyList<string> YardOptions => _personaService.Yards;
+    public IReadOnlyList<string> StandardStagingLocations => YardLocationsCatalog.AllLocations;
 
     [BindProperty(SupportsGet = true)]
     public string? YardFilter { get; set; }
@@ -404,7 +405,8 @@ public class OrderingLogModel : PageModel
         string selectedLoadType,
         string stagingLocation,
         IFormFile? shipmentPhoto,
-        string? checkInNotes)
+        string? checkInNotes,
+        string? stagingLocationDetail = null)
     {
         var order = await _context.ExpectedOrders.FindAsync(expectedOrderId);
         if (order == null)
@@ -412,9 +414,16 @@ public class OrderingLogModel : PageModel
             return NotFound();
         }
 
-        if (!_personaService.CanAccessYard(order.DestinationYard))
+        if (!_personaService.CanPerformFloorOps(order.DestinationYard))
         {
             return Forbid();
+        }
+
+        var baseStagingLocation = string.IsNullOrWhiteSpace(stagingLocation) ? "Walkway" : stagingLocation.Trim();
+        if (!YardLocationsCatalog.TryFormatLocation(baseStagingLocation, stagingLocationDetail, out var effectiveStagingLocation, out var locError))
+        {
+            TempData["WarningMessage"] = locError ?? "Invalid staging location selected.";
+            return RedirectToPage(new { ViewMode, ReferenceDateStr, YardFilter, VendorFilter, LoadTypeFilter, YardStatusFilter, SearchTerm, SortBy, SortDir });
         }
 
         // Save optional photo if uploaded (enforces image extension allowlist)
@@ -424,7 +433,6 @@ public class OrderingLogModel : PageModel
             photoPath = await SaveUploadedPhotoAsync(shipmentPhoto, order.JpKey);
         }
 
-        var effectiveStagingLocation = string.IsNullOrWhiteSpace(stagingLocation) ? "Walkway" : stagingLocation.Trim();
         var effectiveYard = string.IsNullOrWhiteSpace(order.DestinationYard)
             ? (_personaService.CurrentPersona.AssignedYard ?? "Shep North")
             : order.DestinationYard.Trim();
@@ -568,7 +576,8 @@ public class OrderingLogModel : PageModel
         string stagingLocation,
         IFormFile? shipmentPhoto,
         string? notes,
-        string? destinationYard = null)
+        string? destinationYard = null,
+        string? stagingLocationDetail = null)
     {
         if (!IsDevAdmin && !string.IsNullOrWhiteSpace(destinationYard))
         {
@@ -579,14 +588,26 @@ public class OrderingLogModel : PageModel
             }
         }
 
+        var effectiveYard = IsDevAdmin && !string.IsNullOrWhiteSpace(destinationYard)
+            ? (UserPersonaService.NormalizeYardName(destinationYard) ?? destinationYard.Trim())
+            : (CurrentPersona.AssignedYard ?? "Shep North");
+
+        if (!_personaService.CanPerformFloorOps(effectiveYard))
+        {
+            return Forbid();
+        }
+
+        var baseStaging = string.IsNullOrWhiteSpace(stagingLocation) ? "Walkway" : stagingLocation.Trim();
+        if (!YardLocationsCatalog.TryFormatLocation(baseStaging, stagingLocationDetail, out var effectiveStaging, out var locError))
+        {
+            TempData["WarningMessage"] = locError ?? "Invalid staging location selected.";
+            return RedirectToPage(new { ViewMode, ReferenceDateStr, YardFilter, VendorFilter, LoadTypeFilter, YardStatusFilter, SearchTerm, SortBy, SortDir });
+        }
+
         var cleanPo = poNumber?.Trim() ?? string.Empty;
         var cleanVendor = vendorName?.Trim() ?? string.Empty;
         var cleanSlip = packingSlipNumber?.Trim() ?? string.Empty;
         var cleanBol = bolNumber?.Trim() ?? string.Empty;
-        var effectiveStaging = string.IsNullOrWhiteSpace(stagingLocation) ? "Walkway" : stagingLocation.Trim();
-        var effectiveYard = IsDevAdmin && !string.IsNullOrWhiteSpace(destinationYard)
-            ? (UserPersonaService.NormalizeYardName(destinationYard) ?? destinationYard.Trim())
-            : (CurrentPersona.AssignedYard ?? "Shep North");
 
         string jpKey = string.IsNullOrWhiteSpace(jobNumber)
             ? $"UNKNOWN-{cleanPo}"

@@ -788,26 +788,40 @@
                             </select>
                         </div>
 
-                        <!-- Staging Location (1-Tap Quick-Chips + Dropdown) -->
-                        <div class="col-md-6">
-                            <label class="form-label fw-semibold small">Staging Location <span class="text-danger">*</span></label>
+                        <!-- Staging Location (23 Canonical Locations + Conditional Detail) -->
+                        <div class="col-md-6" data-yard-location-group>
+                            <label class="form-label fw-semibold small" for="acceptStagingLocation">Staging Location <span class="text-danger">*</span></label>
                             <div class="alstar-bay-chips" id="acceptStagingChips" role="group" aria-label="Quick staging bay selection">
                                 <button type="button" class="alstar-bay-chip active" data-bay="Walkway" onclick="selectStagingChip('Walkway')">Walkway</button>
-                                <button type="button" class="alstar-bay-chip" data-bay="Bay 1" onclick="selectStagingChip('Bay 1')">Bay 1</button>
-                                <button type="button" class="alstar-bay-chip" data-bay="Bay 2" onclick="selectStagingChip('Bay 2')">Bay 2</button>
-                                <button type="button" class="alstar-bay-chip" data-bay="Pipeyard" onclick="selectStagingChip('Pipeyard')">Pipeyard</button>
-                                <button type="button" class="alstar-bay-chip" data-bay="Quarantine" onclick="selectStagingChip('Quarantine')">Quarantine</button>
+                                <button type="button" class="alstar-bay-chip" data-bay="1W Pad" onclick="selectStagingChip('1W Pad')">1W Pad</button>
+                                <button type="button" class="alstar-bay-chip" data-bay="2W Pad" onclick="selectStagingChip('2W Pad')">2W Pad</button>
+                                <button type="button" class="alstar-bay-chip" data-bay="Warehouse Floor" onclick="selectStagingChip('Warehouse Floor')">Warehouse Floor</button>
+                                <button type="button" class="alstar-bay-chip" data-bay="Warehouse Bin" onclick="selectStagingChip('Warehouse Bin')">Warehouse Bin</button>
+                                <button type="button" class="alstar-bay-chip" data-bay="Other" onclick="selectStagingChip('Other')">Other</button>
                             </div>
-                            <select name="stagingLocation" id="acceptStagingLocation" class="form-select" required onchange="syncStagingChips(this.value)">
-                                <option value="Walkway">📍 Walkway (Immediate Receiving Pad)</option>
-                                <option value="Bay 1">📍 Bay 1 (Receiving Floor)</option>
-                                <option value="Bay 2">📍 Bay 2 (Fabrication Staging)</option>
-                                <option value="Pipeyard">📍 Pipeyard (Pipe Racks)</option>
-                                <option value="Quarantine">📍 Quarantine (Inspection Hold)</option>
-                                <option value="Yard Row A - Pipe Racks">📍 Yard Row A - Pipe Racks</option>
-                                <option value="Yard Row B - Large Equipment">📍 Yard Row B - Large Equipment</option>
-                                <option value="Receiving Dock">📍 Receiving Dock</option>
+                            <select name="stagingLocation"
+                                    id="acceptStagingLocation"
+                                    class="form-select"
+                                    required
+                                    data-yard-location-select
+                                    data-yard-location-target="acceptStagingDetailWrap"
+                                    onchange="syncStagingChips(this.value)">
+                                @foreach (var loc in Model.StandardStagingLocations)
+                                {
+                                    <option value="@loc">@loc</option>
+                                }
                             </select>
+                            <div id="acceptStagingDetailWrap" data-yard-location-detail-wrap class="mt-2 d-none" hidden>
+                                <label class="form-label fw-semibold small mb-1" for="acceptStagingDetail">
+                                    Location Detail <span class="text-danger">*</span>
+                                </label>
+                                <input type="text"
+                                       name="stagingLocationDetail"
+                                       id="acceptStagingDetail"
+                                       class="form-control form-control-sm"
+                                       data-yard-location-detail
+                                       placeholder="Enter aisle, bin code, or location detail" />
+                            </div>
                         </div>
 
                         <!-- Optional Photos: Camera (Mobile) or File Upload (Desktop) -->
@@ -1103,18 +1117,31 @@
                             }
                         </div>
 
-                        <!-- Staging Location -->
-                        <div class="col-md-6">
-                            <label class="form-label fw-semibold small">Staging Location <span class="text-danger">*</span></label>
-                            <select name="stagingLocation" class="form-select" required>
-                                <option value="Walkway">📍 Walkway (Immediate Receiving Pad)</option>
-                                <option value="Bay 1 - Receiving Floor">📍 Bay 1 - Receiving Floor</option>
-                                <option value="Bay 2 - Fabrication Staging">📍 Bay 2 - Fabrication Staging</option>
-                                <option value="Yard Row A - Pipe Racks">📍 Yard Row A - Pipe Racks</option>
-                                <option value="Yard Row B - Large Equipment">📍 Yard Row B - Large Equipment</option>
-                                <option value="Quarantine / Inspection Pad">📍 Quarantine / Inspection Pad</option>
-                                <option value="Receiving Dock">📍 Receiving Dock</option>
+                        <!-- Staging Location (23 Canonical Locations + Conditional Detail) -->
+                        <div class="col-md-6" data-yard-location-group>
+                            <label class="form-label fw-semibold small" for="newStagingLocation">Staging Location <span class="text-danger">*</span></label>
+                            <select name="stagingLocation"
+                                    id="newStagingLocation"
+                                    class="form-select"
+                                    required
+                                    data-yard-location-select
+                                    data-yard-location-target="newStagingDetailWrap">
+                                @foreach (var loc in Model.StandardStagingLocations)
+                                {
+                                    <option value="@loc">@loc</option>
+                                }
                             </select>
+                            <div id="newStagingDetailWrap" data-yard-location-detail-wrap class="mt-2 d-none" hidden>
+                                <label class="form-label fw-semibold small mb-1" for="newStagingDetail">
+                                    Location Detail <span class="text-danger">*</span>
+                                </label>
+                                <input type="text"
+                                       name="stagingLocationDetail"
+                                       id="newStagingDetail"
+                                       class="form-control form-control-sm"
+                                       data-yard-location-detail
+                                       placeholder="Enter aisle, bin code, or location detail" />
+                            </div>
                         </div>
 
                         <!-- Photos (Camera & Desktop) -->
@@ -1401,6 +1428,10 @@
             select.appendChild(opt);
         });
 
+        var acceptDetail = document.getElementById('acceptStagingDetail');
+        if (acceptDetail) acceptDetail.value = '';
+        selectStagingChip('Walkway');
+
         var modal = new bootstrap.Modal(document.getElementById('acceptShipmentModal'));
         modal.show();
     }
@@ -1409,6 +1440,9 @@
         var select = document.getElementById('acceptStagingLocation');
         if (select) {
             select.value = bay;
+            if (window.AlstarLocations && typeof window.AlstarLocations.syncSelect === 'function') {
+                window.AlstarLocations.syncSelect(select);
+            }
         }
         syncStagingChips(bay);
     }
@@ -1421,6 +1455,15 @@
 
     // Opens Create New Shipment Modal for unscheduled or client-supplied arrivals
     function openCreateShipmentModal(searchTerm) {
+        var newStage = document.getElementById('newStagingLocation');
+        var newDetail = document.getElementById('newStagingDetail');
+        if (newStage) {
+            newStage.value = 'Walkway';
+            if (newDetail) newDetail.value = '';
+            if (window.AlstarLocations && typeof window.AlstarLocations.syncSelect === 'function') {
+                window.AlstarLocations.syncSelect(newStage);
+            }
+        }
         if (searchTerm) {
             // Check if search term resembles a JP key like 251078C0123
             var match = searchTerm.match(/^([0-9]{5,6}[a-zA-Z]?)([0-9]{3,5})$/);
