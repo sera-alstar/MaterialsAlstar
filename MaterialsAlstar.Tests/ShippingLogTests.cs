@@ -1659,4 +1659,50 @@ public class ShippingLogTests
         Assert.Equal("Signed & Dispatched", updatedDispatched.Status);
         Assert.Equal("Updated after delivery gate confirmation", updatedDispatched.Notes);
     }
+
+    [Fact]
+    public async Task CreateBolAndPickList_InterYardTransfer_RejectsMatchingOriginAndDestinationYard()
+    {
+        var dbName = $"ShippingTest_SameYardReject_{Guid.NewGuid()}";
+        await using var db = CreateInMemoryDb(dbName);
+        var adminSvc = new UserPersonaService("admin-shep-north");
+        var adminPage = new ShippingModel(db, adminSvc);
+        AttachHttpContext(adminPage);
+
+        // 1. OnPostCreateBolAsync with same OriginYard and DestinationYard should fail with warning
+        var resultBol = await adminPage.OnPostCreateBolAsync(
+            jobNumber: "251078C",
+            shipFrom: "Shep North Yard",
+            shipTo: "Alstar Group - Shep North Yard",
+            batchId: 0,
+            priorities: "101",
+            type: "Shiploose",
+            kitter: "Marcus Vance",
+            palletCount: 1,
+            crateCount: 0,
+            notes: "Same yard transfer attempt",
+            status: "Ready for Driver",
+            lineItemsJson: null,
+            originYard: "Shep North",
+            destinationYard: "Shep North");
+
+        Assert.IsType<RedirectToPageResult>(resultBol);
+        Assert.Contains("Origin Yard and Target Yard cannot be the same", adminPage.TempData["WarningMessage"]?.ToString() ?? "");
+
+        // 2. OnPostCreatePickListAsync with same OriginYard and DestinationYard should return BadRequest
+        var resultPickList = await adminPage.OnPostCreatePickListAsync(
+            jobNumber: "251078C",
+            originYard: "Shep North",
+            destinationDepartment: "Driver / Inter-Yard",
+            destinationYard: "Shep North",
+            shipTo: "Alstar Group - Shep North Yard",
+            type: "Shiploose",
+            priorities: "101",
+            controlNumber: null,
+            notes: "Same yard pick list attempt",
+            linesJson: "[]");
+
+        var badReq = Assert.IsType<BadRequestObjectResult>(resultPickList);
+        Assert.Contains("Origin Yard and Target Yard cannot be the same", badReq.Value?.ToString() ?? "");
+    }
 }

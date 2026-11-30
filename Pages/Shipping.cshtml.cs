@@ -469,6 +469,13 @@ public class ShippingModel : PageModel
         string normalizedPriorities = ShippingService.NormalizePriorities(priorities);
 
         string? normalizedDestYard = UserPersonaService.NormalizeYardName(destinationYard);
+        if (!string.IsNullOrWhiteSpace(normalizedDestYard) &&
+            string.Equals(normalizedDestYard, effectiveOriginYard, StringComparison.OrdinalIgnoreCase))
+        {
+            SafeSetTempData("WarningMessage", "Origin Yard and Target Yard cannot be the same for an Inter-Yard transfer.");
+            return RedirectWithFilters();
+        }
+
         string resolvedShipTo = string.IsNullOrWhiteSpace(shipTo) ? "Cenovus" : shipTo.Trim();
         if (!string.IsNullOrWhiteSpace(normalizedDestYard) &&
             (string.IsNullOrWhiteSpace(shipTo) || resolvedShipTo.Equals("Cenovus", StringComparison.OrdinalIgnoreCase)))
@@ -600,10 +607,10 @@ public class ShippingModel : PageModel
         bool isAlreadyDispatched = bol.InventoryDeducted || string.Equals(bol.Status, "Signed & Dispatched", StringComparison.OrdinalIgnoreCase);
         if (isAlreadyDispatched)
         {
-            string? requestedOrigin = string.IsNullOrWhiteSpace(originYard) ? bol.OriginYard : (UserPersonaService.NormalizeYardName(originYard) ?? originYard.Trim());
-            string? requestedDest = destinationYard == null ? bol.DestinationYard : UserPersonaService.NormalizeYardName(destinationYard);
-            bool originChanged = !string.Equals(requestedOrigin, bol.OriginYard, StringComparison.OrdinalIgnoreCase);
-            bool destChanged = !string.Equals(requestedDest ?? "", bol.DestinationYard ?? "", StringComparison.OrdinalIgnoreCase);
+            string? dispatchedOrigin = string.IsNullOrWhiteSpace(originYard) ? bol.OriginYard : (UserPersonaService.NormalizeYardName(originYard) ?? originYard.Trim());
+            string? dispatchedDest = destinationYard == null ? bol.DestinationYard : UserPersonaService.NormalizeYardName(destinationYard);
+            bool originChanged = !string.Equals(dispatchedOrigin, bol.OriginYard, StringComparison.OrdinalIgnoreCase);
+            bool destChanged = !string.Equals(dispatchedDest ?? "", bol.DestinationYard ?? "", StringComparison.OrdinalIgnoreCase);
             bool statusChanged = !string.IsNullOrWhiteSpace(status) && !string.Equals(status.Trim(), bol.Status, StringComparison.OrdinalIgnoreCase);
             bool linesProvided = !string.IsNullOrWhiteSpace(lineItemsJson);
 
@@ -617,6 +624,20 @@ public class ShippingModel : PageModel
             bol.Notes = string.IsNullOrWhiteSpace(notes) ? null : notes.Trim();
             await _context.SaveChangesAsync();
             SafeSetTempData("SuccessMessage", $"Notes updated on dispatched BOL {bol.BolNumber}.");
+            return RedirectWithFilters();
+        }
+
+        string? requestedOrigin = (!string.IsNullOrWhiteSpace(originYard) && _personaService.CurrentPersona.IsDevAdmin)
+            ? (UserPersonaService.NormalizeYardName(originYard) ?? originYard.Trim())
+            : bol.OriginYard;
+        string? requestedDest = destinationYard != null
+            ? UserPersonaService.NormalizeYardName(destinationYard)
+            : bol.DestinationYard;
+
+        if (!string.IsNullOrWhiteSpace(requestedDest) &&
+            string.Equals(requestedDest, requestedOrigin, StringComparison.OrdinalIgnoreCase))
+        {
+            SafeSetTempData("WarningMessage", "Origin Yard and Target Yard cannot be the same for an Inter-Yard transfer.");
             return RedirectWithFilters();
         }
 
@@ -1113,6 +1134,13 @@ public class ShippingModel : PageModel
         catch
         {
             return BadRequest(new { success = false, message = "Invalid Pick List lines payload." });
+        }
+
+        string? normalizedDestYard = UserPersonaService.NormalizeYardName(destinationYard);
+        if (!string.IsNullOrWhiteSpace(normalizedDestYard) &&
+            string.Equals(normalizedDestYard, effectiveYard, StringComparison.OrdinalIgnoreCase))
+        {
+            return BadRequest(new { success = false, message = "Origin Yard and Target Yard cannot be the same for an Inter-Yard transfer." });
         }
 
         var req = new PickListCreateRequest

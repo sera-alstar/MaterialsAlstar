@@ -826,7 +826,12 @@ public class KittingSyncService
         if (string.Equals(bol.DestinationDepartment, "Driver / Inter-Yard", StringComparison.OrdinalIgnoreCase) &&
             !string.IsNullOrWhiteSpace(editRequest.DestinationYard))
         {
-            bol.DestinationYard = UserPersonaService.NormalizeYardName(editRequest.DestinationYard) ?? editRequest.DestinationYard.Trim();
+            string? normalizedDest = UserPersonaService.NormalizeYardName(editRequest.DestinationYard) ?? editRequest.DestinationYard.Trim();
+            if (string.Equals(normalizedDest, bol.OriginYard, StringComparison.OrdinalIgnoreCase))
+            {
+                return (false, "Origin Yard and Destination Yard cannot be the same for an Inter-Yard transfer.");
+            }
+            bol.DestinationYard = normalizedDest;
         }
         else if (!string.Equals(bol.DestinationDepartment, "Driver / Inter-Yard", StringComparison.OrdinalIgnoreCase))
         {

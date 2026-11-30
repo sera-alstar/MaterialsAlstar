@@ -1004,6 +1004,7 @@
                                 <option value="" selected>External Client / Site (e.g. Cenovus)</option>
                                 @foreach (var y in Model.YardOptions)
                                 {
+                                    if (string.Equals(y, Model.CurrentPersona.AssignedYard ?? "Shep North", StringComparison.OrdinalIgnoreCase)) continue;
                                     <option value="@y">Inter-Yard Transfer &rarr; @y</option>
                                 }
                             </select>
@@ -1260,7 +1261,7 @@ Calgary, AB T3S 0A2</textarea>
                                 <label class="form-label text-muted small fw-semibold mb-1">Origin Yard</label>
                                 @if (Model.IsDevAdmin)
                                 {
-                                    <select name="originYard" id="editBolOriginYard" class="form-select form-select-sm">
+                                    <select name="originYard" id="editBolOriginYard" class="form-select form-select-sm" onchange="syncEditShipFromYard()">
                                         @foreach (var y in Model.YardOptions)
                                         {
                                             <option value="@y">@y</option>
@@ -1562,6 +1563,7 @@ Calgary, AB T3S 0A2</textarea>
                                 <option value="">Select destination yard...</option>
                                 @foreach (var y in Model.YardOptions)
                                 {
+                                    if (string.Equals(y, Model.CurrentPersona.AssignedYard ?? "Shep North", StringComparison.OrdinalIgnoreCase)) continue;
                                     <option value="@y">@y</option>
                                 }
                             </select>
@@ -1711,12 +1713,84 @@ Calgary, AB T3S 0A2</textarea>
             }
         }
 
+        const ALL_SHIPPING_YARDS = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Model.YardOptions));
+
+        function filterTargetYardOptions(originElId, targetSelectId, isPickList) {
+            var originEl = document.getElementById(originElId);
+            var targetSel = document.getElementById(targetSelectId);
+            if (!originEl || !targetSel) return;
+
+            var originYard = (originEl.value || '').trim();
+            var currentVal = targetSel.value;
+            var preserveVal = (currentVal && currentVal.toLowerCase() !== originYard.toLowerCase()) ? currentVal : '';
+
+            targetSel.innerHTML = '';
+            if (isPickList) {
+                var defaultOpt = document.createElement('option');
+                defaultOpt.value = '';
+                defaultOpt.textContent = 'Select destination yard...';
+                targetSel.appendChild(defaultOpt);
+
+                ALL_SHIPPING_YARDS.forEach(function (y) {
+                    if (y.toLowerCase() !== originYard.toLowerCase()) {
+                        var opt = document.createElement('option');
+                        opt.value = y;
+                        opt.textContent = y;
+                        if (y.toLowerCase() === preserveVal.toLowerCase()) {
+                            opt.selected = true;
+                        }
+                        targetSel.appendChild(opt);
+                    }
+                });
+            } else {
+                var extOpt = document.createElement('option');
+                extOpt.value = '';
+                extOpt.textContent = targetSelectId.indexOf('edit') >= 0
+                    ? 'External Client / Site (Use Ship To)'
+                    : 'External Client / Site (e.g. Cenovus)';
+                if (!preserveVal) extOpt.selected = true;
+                targetSel.appendChild(extOpt);
+
+                ALL_SHIPPING_YARDS.forEach(function (y) {
+                    if (y.toLowerCase() !== originYard.toLowerCase()) {
+                        var opt = document.createElement('option');
+                        opt.value = y;
+                        opt.textContent = 'Inter-Yard Transfer \u2192 ' + y;
+                        if (y.toLowerCase() === preserveVal.toLowerCase()) {
+                            opt.selected = true;
+                        }
+                        targetSel.appendChild(opt);
+                    }
+                });
+            }
+
+            if (currentVal && !targetSel.value) {
+                if (targetSelectId === 'newBolDestinationYard') {
+                    onDestinationYardChanged('newBolDestinationYard', 'newBolShipTo');
+                } else if (targetSelectId === 'editBolDestinationYard') {
+                    onDestinationYardChanged('editBolDestinationYard', 'editBolShipTo');
+                } else if (targetSelectId === 'pickListDestYard') {
+                    onPickListDestDeptChanged();
+                }
+            }
+        }
+
         function syncCreateShipFromYard() {
             var yardSelect = document.getElementById('newBolOriginYard');
             var shipFromEl = document.getElementById('newBolShipFrom');
             if (!yardSelect || !shipFromEl) return;
             var yard = yardSelect.value || 'Shep North';
             shipFromEl.value = 'Alstar Group - ' + yard + ' Yard\n8700 Venture Ave\nCalgary, AB T3S 0A2';
+            filterTargetYardOptions('newBolOriginYard', 'newBolDestinationYard', false);
+        }
+
+        function syncEditShipFromYard() {
+            var yardSelect = document.getElementById('editBolOriginYard');
+            var shipFromEl = document.getElementById('editBolShipFrom');
+            if (yardSelect && shipFromEl && yardSelect.value) {
+                shipFromEl.value = 'Alstar Group - ' + yardSelect.value + ' Yard\n8700 Venture Ave\nCalgary, AB T3S 0A2';
+            }
+            filterTargetYardOptions('editBolOriginYard', 'editBolDestinationYard', false);
         }
 
         function onDestinationYardChanged(selectId, shipToId) {
@@ -1756,7 +1830,8 @@ Calgary, AB T3S 0A2</textarea>
             document.getElementById('editBolNumberDisplay').value = bolNumber;
 
             document.getElementById('editBolOriginYard').value = originYard;
-            document.getElementById('editBolDestinationYard').value = destYard;
+            filterTargetYardOptions('editBolOriginYard', 'editBolDestinationYard', false);
+            document.getElementById('editBolDestinationYard').value = (destYard && destYard.toLowerCase() !== originYard.toLowerCase()) ? destYard : '';
             document.getElementById('editBolControlNumber').value = ctrlNum;
             document.getElementById('editBolShipFrom').value = shipFrom;
             document.getElementById('editBolShipTo').value = shipTo;
@@ -2571,6 +2646,7 @@ Calgary, AB T3S 0A2</textarea>
             if (originEl && originEl.tagName === 'SELECT') {
                 originEl.disabled = false;
             }
+            filterTargetYardOptions('pickListOriginYard', 'pickListDestYard', true);
             document.getElementById('pickListDestDept').value = 'Driver / External Client';
             document.getElementById('pickListDestYard').value = '';
             document.getElementById('pickListShipTo').value = '';
@@ -2636,8 +2712,11 @@ Calgary, AB T3S 0A2</textarea>
                         if (originEl.tagName === 'SELECT') originEl.disabled = true;
                     }
 
+                    filterTargetYardOptions('pickListOriginYard', 'pickListDestYard', true);
+
                     document.getElementById('pickListDestDept').value = data.destinationDepartment || 'Driver / External Client';
-                    document.getElementById('pickListDestYard').value = data.destinationYard || '';
+                    var safeDestYard = (data.destinationYard && data.destinationYard.toLowerCase() !== (data.originYard || '').toLowerCase()) ? data.destinationYard : '';
+                    document.getElementById('pickListDestYard').value = safeDestYard;
                     document.getElementById('pickListShipTo').value = data.shipTo || '';
                     document.getElementById('pickListType').value = (data.type && data.type.toLowerCase() === 'assembly') ? 'Assembly' : 'Shiploose';
                     document.getElementById('pickListPriorities').value = data.priorities || '101';
@@ -2718,6 +2797,7 @@ Calgary, AB T3S 0A2</textarea>
         }
 
         function onPickListOriginYardChanged() {
+            filterTargetYardOptions('pickListOriginYard', 'pickListDestYard', true);
             document.getElementById('pickListStockResultsBox').classList.add('d-none');
         }
 
@@ -2727,6 +2807,7 @@ Calgary, AB T3S 0A2</textarea>
             var destYardSel = document.getElementById('pickListDestYard');
             var shipToEl = document.getElementById('pickListShipTo');
             if (dept === 'Driver / Inter-Yard') {
+                filterTargetYardOptions('pickListOriginYard', 'pickListDestYard', true);
                 yardWrap.classList.remove('d-none');
                 if (destYardSel && destYardSel.value && shipToEl) {
                     shipToEl.value = 'Alstar Group - ' + destYardSel.value + ' Yard';
@@ -2949,5 +3030,20 @@ Calgary, AB T3S 0A2</textarea>
                 showPickListError('Request failed: ' + err.message);
             });
         }
+
+        document.addEventListener('DOMContentLoaded', function() {
+            var newBolModalEl = document.getElementById('newBolModal');
+            if (newBolModalEl) {
+                newBolModalEl.addEventListener('show.bs.modal', function() {
+                    filterTargetYardOptions('newBolOriginYard', 'newBolDestinationYard', false);
+                });
+            }
+            var pickListModalEl = document.getElementById('pickListModal');
+            if (pickListModalEl) {
+                pickListModalEl.addEventListener('show.bs.modal', function() {
+                    filterTargetYardOptions('pickListOriginYard', 'pickListDestYard', true);
+                });
+            }
+        });
     </script>
 }

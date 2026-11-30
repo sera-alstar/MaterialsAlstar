@@ -973,6 +973,7 @@
                                 <option value="">Select destination yard...</option>
                                 @foreach (var y in Model.YardOptions)
                                 {
+                                    if (string.Equals(y, Model.CurrentPersona.AssignedYard ?? Model.YardFilter ?? "Shep North", StringComparison.OrdinalIgnoreCase)) continue;
                                     <option value="@y">Inter-Yard &rarr; @y</option>
                                 }
                             </select>
@@ -1165,9 +1166,39 @@
 
 @section Scripts {
 <script>
+    const ALL_INVENTORY_YARDS = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Model.YardOptions));
     const SINGLE_JOB_TOOLTIP = 'Pick Lists are single-job only. Use Custom Lines inside the Cart Modal for rare cross-job extras.';
     let selectedItems = new Map();
     let customCartLines = [];
+
+    function getCartOriginYard() {
+        for (const item of selectedItems.values()) {
+            if (item.yard) return item.yard;
+        }
+        return '@(Model.CurrentPersona.AssignedYard ?? Model.YardFilter ?? "Shep North")';
+    }
+
+    function filterInventoryDestinationYardOptions() {
+        const destYardSelect = document.getElementById('destinationYardSelect');
+        if (!destYardSelect) return;
+        const currentDest = destYardSelect.value;
+        const originYard = getCartOriginYard();
+        const yards = Array.isArray(ALL_INVENTORY_YARDS) && ALL_INVENTORY_YARDS.length > 0
+            ? ALL_INVENTORY_YARDS
+            : ['Shep North', 'Shep South', 'Fulton', 'Leduc'];
+
+        let html = '<option value="">Select destination yard...</option>';
+        yards.forEach(y => {
+            if (originYard && y.toLowerCase() === originYard.toLowerCase()) return;
+            html += `<option value="${y}">Inter-Yard &rarr; ${y}</option>`;
+        });
+        destYardSelect.innerHTML = html;
+        if (currentDest && (!originYard || currentDest.toLowerCase() !== originYard.toLowerCase())) {
+            destYardSelect.value = currentDest;
+        } else {
+            destYardSelect.value = '';
+        }
+    }
 
     function normalizeJobBase(job) {
         if (!job) return '';
@@ -1194,6 +1225,7 @@
         const typeSelect = document.getElementById('pickListTypeSelect');
 
         if (dept === 'Driver / Inter-Yard') {
+            filterInventoryDestinationYardOptions();
             if (yardWrap) yardWrap.classList.remove('d-none');
             if (destYardSelect && destYardSelect.value && shipToInput) {
                 shipToInput.value = `Alstar Group - ${destYardSelect.value} Yard`;
@@ -1455,6 +1487,7 @@
         }
 
         const deptSelect = document.getElementById('destinationDepartmentSelect');
+        filterInventoryDestinationYardOptions();
         if (deptSelect) onDestinationDepartmentChange(deptSelect);
 
         new bootstrap.Modal(document.getElementById('createBolModal')).show();
