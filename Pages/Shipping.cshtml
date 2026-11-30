@@ -58,10 +58,25 @@
             </span>
         </div>
 
-        <div class="d-flex align-items-center gap-2">
-            <button class="hs-btn-primary" type="button" data-bs-toggle="modal" data-bs-target="#createBolModal" onclick="prepareNewBolModal()">
-                <i class="bi bi-plus-circle me-1"></i> Add New BOL
-            </button>
+        <div class="d-flex align-items-center gap-2 flex-wrap">
+            @if (Model.CanCreatePickList())
+            {
+                <button class="picklist-btn-cta" type="button" onclick="openPickListCreateModal()">
+                    <i class="bi bi-clipboard-plus"></i> + Create New Pick List
+                </button>
+            }
+            @if (Model.IsYardOrDevAdmin)
+            {
+                <button class="hs-btn-primary" type="button" data-bs-toggle="modal" data-bs-target="#createBolModal" onclick="prepareNewBolModal()">
+                    <i class="bi bi-plus-circle me-1"></i> Add New BOL
+                </button>
+            }
+            else
+            {
+                <span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle px-2 py-2 small" title="Floor workers create Pick Lists; Materials Admin approves Ready for Driver exit">
+                    <i class="bi bi-shield-lock me-1"></i>Materials Admin Sign-Off Required for Direct BOL
+                </span>
+            }
             <button class="hs-btn-secondary" type="button" onclick="exportBolsToCsv()">
                 <i class="bi bi-download me-1"></i> Export CSV
             </button>
@@ -79,6 +94,13 @@
             <span class="alstar-metric-sub">@Model.TotalPalletsCount Pallets / @Model.TotalCratesCount Crates</span>
         </a>
 
+        <a asp-page="/Shipping" asp-route-StatusFilter="Pick List" asp-route-TypeFilter="@Model.TypeFilter" asp-route-JobFilter="@Model.JobFilter" asp-route-YardFilter="@Model.YardFilter" asp-route-SearchTerm="@Model.SearchTerm" asp-route-SortBy="@Model.SortBy" asp-route-SortDir="@Model.SortDir"
+           class="alstar-metric-card @(string.Equals(Model.StatusFilter, "Pick List", StringComparison.OrdinalIgnoreCase) ? "shipping-stage-active" : "")">
+            <span class="alstar-metric-label"><i class="bi bi-clipboard-check me-1 text-primary"></i>Pick Lists</span>
+            <span class="alstar-metric-value text-primary">@Model.PickListCount</span>
+            <span class="alstar-metric-sub">Active Kitting Queue</span>
+        </a>
+
         <a asp-page="/Shipping" asp-route-StatusFilter="Draft" asp-route-TypeFilter="@Model.TypeFilter" asp-route-JobFilter="@Model.JobFilter" asp-route-YardFilter="@Model.YardFilter" asp-route-SearchTerm="@Model.SearchTerm" asp-route-SortBy="@Model.SortBy" asp-route-SortDir="@Model.SortDir"
            class="alstar-metric-card @(Model.StatusFilter == "Draft" ? "shipping-stage-active" : "")">
             <span class="alstar-metric-label"><i class="bi bi-pencil me-1 text-warning"></i>Drafts</span>
@@ -90,7 +112,7 @@
            class="alstar-metric-card @(Model.StatusFilter == "Ready for Driver" ? "shipping-stage-active" : "")">
             <span class="alstar-metric-label"><i class="bi bi-truck me-1 text-info"></i>Ready for Driver</span>
             <span class="alstar-metric-value text-info">@Model.ReadyForDriverCount</span>
-            <span class="alstar-metric-sub">Staged in Walkway</span>
+            <span class="alstar-metric-sub">Admin Approved &amp; Staged</span>
         </a>
 
         <a asp-page="/Shipping" asp-route-StatusFilter="Signed & Dispatched" asp-route-TypeFilter="@Model.TypeFilter" asp-route-JobFilter="@Model.JobFilter" asp-route-YardFilter="@Model.YardFilter" asp-route-SearchTerm="@Model.SearchTerm" asp-route-SortBy="@Model.SortBy" asp-route-SortDir="@Model.SortDir"
@@ -196,12 +218,23 @@
                 }
                 else
                 {
-                    <span>Click <strong>Add New BOL</strong> to create the first Bill of Lading.</span>
+                    <span>Click <strong>+ Create New Pick List</strong> to stage material for kitting or create a BOL.</span>
                 }
             </p>
-            <button class="btn btn-sm btn-primary" type="button" data-bs-toggle="modal" data-bs-target="#createBolModal" onclick="prepareNewBolModal()">
-                <i class="bi bi-plus-circle me-1"></i> Add New BOL
-            </button>
+            <div class="d-flex justify-content-center gap-2">
+                @if (Model.CanCreatePickList())
+                {
+                    <button class="picklist-btn-cta" type="button" onclick="openPickListCreateModal()">
+                        <i class="bi bi-clipboard-plus"></i> + Create New Pick List
+                    </button>
+                }
+                @if (Model.IsYardOrDevAdmin)
+                {
+                    <button class="btn btn-sm btn-primary" type="button" data-bs-toggle="modal" data-bs-target="#createBolModal" onclick="prepareNewBolModal()">
+                        <i class="bi bi-plus-circle me-1"></i> Add New BOL
+                    </button>
+                }
+            </div>
         </div>
     }
     else
@@ -284,6 +317,8 @@
 
                         bool isDispatched = string.Equals(bol.Status, "Signed & Dispatched", StringComparison.OrdinalIgnoreCase);
                         bool isDraft = string.Equals(bol.Status, "Draft", StringComparison.OrdinalIgnoreCase);
+                        bool isPickList = string.Equals(bol.Status, "Pick List", StringComparison.OrdinalIgnoreCase);
+                        bool isPickListLocked = isPickList && MaterialsAlstar.Services.KittingSyncService.IsPickListLockedForAdminEdit(bol.PickListStatus);
                         bool isIncomingToCurrentYard = bol.IsInterYardTransfer &&
                             !Model.IsDevAdmin &&
                             string.Equals(bol.DestinationYard, Model.CurrentPersona.AssignedYard, StringComparison.OrdinalIgnoreCase);
@@ -304,6 +339,41 @@
                                             <i class="bi bi-pen me-1"></i>Signed @(bol.DriverSignedAt?.ToString("MMM d h:mm tt") ?? "")
                                         </div>
                                     }
+                                    @if (!string.IsNullOrWhiteSpace(bol.CustodyTransferredTo))
+                                    {
+                                        <div class="mt-1 text-muted" style="font-size: 10px;">
+                                            <i class="bi bi-arrow-right-circle me-1"></i>Custody: @bol.CustodyTransferredTo
+                                        </div>
+                                    }
+                                }
+                                else if (isPickList)
+                                {
+                                    <span class="badge status-badge-picklist px-2 py-1 fw-semibold d-inline-flex align-items-center gap-1">
+                                        <i class="bi bi-clipboard-check"></i> Pick List
+                                    </span>
+                                    @if (bol.RevisionVersion > 1)
+                                    {
+                                        <span class="badge bg-secondary-subtle text-dark border ms-1 font-monospace" style="font-size: 10px;">Rev v@(bol.RevisionVersion)</span>
+                                    }
+                                    @if (!string.IsNullOrWhiteSpace(bol.PickListStatus))
+                                    {
+                                        var pickBadgeCls = string.Equals(bol.PickListStatus, "Staged - Pending Admin Review", StringComparison.OrdinalIgnoreCase)
+                                            ? "status-badge-staged-review"
+                                            : (string.Equals(bol.PickListStatus, "Complete - Custody Transferred", StringComparison.OrdinalIgnoreCase)
+                                                ? "status-badge-custody-transferred"
+                                                : "bg-light text-dark border");
+                                        <div class="mt-1">
+                                            <span class="badge @pickBadgeCls" style="font-size: 10px;">@bol.PickListStatus</span>
+                                        </div>
+                                    }
+                                    @if (bol.KittingLogEntryId.HasValue)
+                                    {
+                                        <div class="mt-1">
+                                            <a asp-page="/KittingLog" asp-route-openId="@bol.KittingLogEntryId" class="small text-decoration-none fw-semibold" style="font-size: 11px;">
+                                                <i class="bi bi-box2-heart me-1"></i>Kitting #@bol.KittingLogEntryId
+                                            </a>
+                                        </div>
+                                    }
                                 }
                                 else if (isDraft)
                                 {
@@ -319,7 +389,15 @@
                                     @if (bol.InventoryStaged && !bol.InventoryDeducted)
                                     {
                                         <div class="mt-1 text-primary" style="font-size: 10px;">
-                                            <i class="bi bi-box-seam me-1"></i>Staged in Walkway
+                                            <i class="bi bi-box-seam me-1"></i>Staged for Exit
+                                        </div>
+                                    }
+                                    @if (bol.KittingLogEntryId.HasValue)
+                                    {
+                                        <div class="mt-1">
+                                            <a asp-page="/KittingLog" asp-route-openId="@bol.KittingLogEntryId" class="small text-decoration-none fw-semibold" style="font-size: 11px;">
+                                                <i class="bi bi-shield-check me-1 text-success"></i>Approved Kit #@bol.KittingLogEntryId
+                                            </a>
                                         </div>
                                     }
                                 }
@@ -333,6 +411,12 @@
 
                             <!-- 3. Route / Yard / Destination -->
                             <td>
+                                @if (!string.IsNullOrWhiteSpace(bol.DestinationDepartment))
+                                {
+                                    <span class="badge bg-secondary-subtle text-dark border mb-1" style="font-size: 10px;">
+                                        <i class="bi bi-signpost-split me-1"></i>@bol.DestinationDepartment
+                                    </span>
+                                }
                                 @if (bol.IsInterYardTransfer)
                                 {
                                     if (isIncomingToCurrentYard)
@@ -353,7 +437,7 @@
                                 }
                                 else
                                 {
-                                    <span class="badge bg-light text-dark border mb-1">From: @bol.OriginYard</span>
+                                    <div><span class="badge bg-light text-dark border mb-1">From: @bol.OriginYard</span></div>
                                     <div class="small fw-semibold text-dark" style="white-space: pre-line; line-height: 1.25;">@bol.ShipTo</div>
                                 }
                             </td>
@@ -438,7 +522,27 @@
 
                             <!-- 10. Items Count -->
                             <td style="text-align: center;">
-                                @if (Model.CanModifyBol(bol) && !isDispatched)
+                                @if (isPickList)
+                                {
+                                    if (Model.CanEditPickList(bol))
+                                    {
+                                        <button type="button"
+                                                class="btn btn-sm btn-outline-primary py-0 px-2 font-monospace"
+                                                onclick="openPickListEditModal(@bol.Id)"
+                                                title="Edit active Pick List lines for @bol.BolNumber">
+                                            @(bol.LineItems?.Count ?? 0) items
+                                        </button>
+                                    }
+                                    else
+                                    {
+                                        <a asp-page="/KittingLog" asp-route-openId="@bol.KittingLogEntryId"
+                                           class="badge bg-light text-dark border font-monospace text-decoration-none"
+                                           title="View Pick List items in Kitting Log">
+                                            @(bol.LineItems?.Count ?? 0) items
+                                        </a>
+                                    }
+                                }
+                                else if (Model.CanModifyBol(bol) && Model.CanApproveExit(bol) && !isDispatched)
                                 {
                                     <button type="button"
                                             class="btn btn-sm btn-light border py-0 px-2 font-monospace"
@@ -453,7 +557,7 @@
                                 }
                                 else
                                 {
-                                    <span class="badge bg-light text-dark border font-monospace" title="@(isDispatched ? "Locked after dispatch" : "Incoming inter-yard BOL is read-only")">
+                                    <span class="badge bg-light text-dark border font-monospace" title="@(isDispatched ? "Locked after dispatch" : (!Model.CanApproveExit(bol) ? "Materials Admin Sign-Off Required" : "Incoming inter-yard BOL is read-only"))">
                                         @(bol.LineItems?.Count ?? 0) items
                                     </span>
                                 }
@@ -483,45 +587,104 @@
                                 <div class="d-flex align-items-center justify-content-center gap-1 flex-wrap">
                                     @if (Model.CanModifyBol(bol))
                                     {
-                                        <button type="button"
-                                                class="btn btn-sm @(isDispatched ? "btn-outline-success" : "btn-primary") fw-semibold text-nowrap"
-                                                data-bol-id="@bol.Id"
-                                                data-bol-number="@bol.BolNumber"
-                                                data-carrier="@(bol.CarrierName ?? "")"
-                                                data-driver="@(bol.DriverName ?? "")"
-                                                data-truck="@(bol.TruckNumber ?? "")"
-                                                data-shipper="@(bol.ShipperSignedBy ?? bol.Kitter ?? "")"
-                                                data-sig-url="@(bol.DriverSignatureDataUrl ?? "")"
-                                                data-is-interyard="@(bol.IsInterYardTransfer ? "true" : "false")"
-                                                data-route-label="@(bol.IsInterYardTransfer ? $"{bol.OriginYard} -> {bol.DestinationYard}" : $"{bol.OriginYard} -> {bol.ShipTo}")"
-                                                onclick="openSignatureModal(this)"
-                                                title="@(isDispatched ? "View Driver Signature" : "Capture Driver Signature & Dispatch")">
-                                            <i class="bi @(isDispatched ? "bi-pen-fill" : "bi-pen") me-1"></i>@(isDispatched ? "Signature" : "Sign & Dispatch")
-                                        </button>
+                                        @if (isDispatched)
+                                        {
+                                            <button type="button"
+                                                    class="btn btn-sm btn-outline-success fw-semibold text-nowrap"
+                                                    data-bol-id="@bol.Id"
+                                                    data-bol-number="@bol.BolNumber"
+                                                    data-carrier="@(bol.CarrierName ?? "")"
+                                                    data-driver="@(bol.DriverName ?? "")"
+                                                    data-truck="@(bol.TruckNumber ?? "")"
+                                                    data-shipper="@(bol.ShipperSignedBy ?? bol.Kitter ?? "")"
+                                                    data-sig-url="@(bol.DriverSignatureDataUrl ?? "")"
+                                                    data-is-interyard="@(bol.IsInterYardTransfer ? "true" : "false")"
+                                                    data-route-label="@(bol.IsInterYardTransfer ? $"{bol.OriginYard} -> {bol.DestinationYard}" : $"{bol.OriginYard} -> {bol.ShipTo}")"
+                                                    onclick="openSignatureModal(this)"
+                                                    title="View Driver Signature">
+                                                <i class="bi bi-pen-fill me-1"></i>Signature
+                                            </button>
+                                        }
+                                        else if (Model.CanDispatchBol(bol))
+                                        {
+                                            <button type="button"
+                                                    class="btn btn-sm btn-primary fw-semibold text-nowrap"
+                                                    data-bol-id="@bol.Id"
+                                                    data-bol-number="@bol.BolNumber"
+                                                    data-carrier="@(bol.CarrierName ?? "")"
+                                                    data-driver="@(bol.DriverName ?? "")"
+                                                    data-truck="@(bol.TruckNumber ?? "")"
+                                                    data-shipper="@(bol.ShipperSignedBy ?? Model.CurrentPersona.DisplayName)"
+                                                    data-sig-url="@(bol.DriverSignatureDataUrl ?? "")"
+                                                    data-is-interyard="@(bol.IsInterYardTransfer ? "true" : "false")"
+                                                    data-route-label="@(bol.IsInterYardTransfer ? $"{bol.OriginYard} -> {bol.DestinationYard}" : $"{bol.OriginYard} -> {bol.ShipTo}")"
+                                                    onclick="openSignatureModal(this)"
+                                                    title="Capture Driver Signature & Dispatch">
+                                                <i class="bi bi-pen me-1"></i>Sign &amp; Dispatch
+                                            </button>
+                                        }
+                                        else if (!Model.CanApproveExit(bol))
+                                        {
+                                            <span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle"
+                                                  title="Floor roles cannot authorize custody exit or edit BOLs">
+                                                <i class="bi bi-shield-lock me-1"></i>Materials Admin Sign-Off Required
+                                            </span>
+                                        }
 
-                                        <button type="button"
-                                                class="btn btn-sm btn-outline-secondary fw-semibold text-nowrap"
-                                                data-bol-id="@bol.Id"
-                                                data-bol-number="@bol.BolNumber"
-                                                data-job-number="@bol.JobNumber"
-                                                data-origin-yard="@bol.OriginYard"
-                                                data-destination-yard="@(bol.DestinationYard ?? "")"
-                                                data-control-number="@(bol.ControlNumber ?? "")"
-                                                data-ship-from="@bol.ShipFrom"
-                                                data-ship-to="@bol.ShipTo"
-                                                data-batch-id="@bol.BatchId"
-                                                data-priorities="@bol.Priorities"
-                                                data-type="@bol.Type"
-                                                data-kitter="@bol.Kitter"
-                                                data-pallet-count="@bol.PalletCount"
-                                                data-crate-count="@bol.CrateCount"
-                                                data-status="@bol.Status"
-                                                data-date-created="@bol.DateCreated.ToString("MMM d, yyyy h:mm tt")"
-                                                data-notes="@(bol.Notes ?? "")"
-                                                onclick="openEditBolModal(this)"
-                                                title="Edit Bill of Lading @bol.BolNumber">
-                                            <i class="bi bi-pencil-square"></i>
-                                        </button>
+                                        @if (isPickList)
+                                        {
+                                            if (Model.CanEditPickList(bol))
+                                            {
+                                                <button type="button"
+                                                        class="btn btn-sm btn-outline-primary fw-semibold text-nowrap"
+                                                        onclick="openPickListEditModal(@bol.Id)"
+                                                        title="Admin Live Edit Pick List @bol.BolNumber">
+                                                    <i class="bi bi-pencil-square me-1"></i>Edit Pick List
+                                                </button>
+                                            }
+                                            else if (Model.CanApproveExit(bol) && isPickListLocked && bol.KittingLogEntryId.HasValue)
+                                            {
+                                                <a asp-page="/KittingLog" asp-route-openId="@bol.KittingLogEntryId"
+                                                   class="btn btn-sm btn-outline-warning text-dark fw-semibold text-nowrap"
+                                                   title="Locked while pending Admin review in Kitting Log">
+                                                    <i class="bi bi-shield-check me-1"></i>Review in Kitting
+                                                </a>
+                                            }
+                                            else if (bol.KittingLogEntryId.HasValue)
+                                            {
+                                                <a asp-page="/KittingLog" asp-route-openId="@bol.KittingLogEntryId"
+                                                   class="btn btn-sm btn-outline-secondary text-nowrap"
+                                                   title="Open Pick List in Kitting Log">
+                                                    <i class="bi bi-box2-heart"></i>
+                                                </a>
+                                            }
+                                        }
+                                        else if (Model.CanApproveExit(bol))
+                                        {
+                                            <button type="button"
+                                                    class="btn btn-sm btn-outline-secondary fw-semibold text-nowrap"
+                                                    data-bol-id="@bol.Id"
+                                                    data-bol-number="@bol.BolNumber"
+                                                    data-job-number="@bol.JobNumber"
+                                                    data-origin-yard="@bol.OriginYard"
+                                                    data-destination-yard="@(bol.DestinationYard ?? "")"
+                                                    data-control-number="@(bol.ControlNumber ?? "")"
+                                                    data-ship-from="@bol.ShipFrom"
+                                                    data-ship-to="@bol.ShipTo"
+                                                    data-batch-id="@bol.BatchId"
+                                                    data-priorities="@bol.Priorities"
+                                                    data-type="@bol.Type"
+                                                    data-kitter="@bol.Kitter"
+                                                    data-pallet-count="@bol.PalletCount"
+                                                    data-crate-count="@bol.CrateCount"
+                                                    data-status="@bol.Status"
+                                                    data-date-created="@bol.DateCreated.ToString("MMM d, yyyy h:mm tt")"
+                                                    data-notes="@(bol.Notes ?? "")"
+                                                    onclick="openEditBolModal(this)"
+                                                    title="Edit Bill of Lading @bol.BolNumber">
+                                                <i class="bi bi-pencil-square"></i>
+                                            </button>
+                                        }
                                     }
                                     else
                                     {
@@ -999,6 +1162,38 @@ Calgary, AB T3S 0A2</textarea>
                                    required />
                         </div>
 
+                        <!-- Canonical Staging Location -->
+                        <div class="col-12" data-yard-location-group>
+                            <div class="row g-2">
+                                <div class="col-md-6">
+                                    <label class="form-label fw-bold text-dark small mb-1">
+                                        Staging Location <span class="text-danger">*</span>
+                                    </label>
+                                    <select name="stagingLocation"
+                                            id="newBolStagingLocation"
+                                            class="form-select form-select-sm"
+                                            data-yard-location-select
+                                            required>
+                                        @foreach (var loc in Model.StandardLocations)
+                                        {
+                                            <option value="@loc" selected="@(loc == "Walkway")">@loc</option>
+                                        }
+                                    </select>
+                                </div>
+                                <div class="col-md-6 d-none" data-yard-location-detail-wrap>
+                                    <label class="form-label fw-bold text-dark small mb-1">
+                                        Specific Location Detail <span class="text-danger">*</span>
+                                    </label>
+                                    <input type="text"
+                                           name="stagingLocationDetail"
+                                           id="newBolStagingLocationDetail"
+                                           class="form-control form-control-sm font-monospace"
+                                           placeholder="Enter bay, bin (e.g. 1C23), or note"
+                                           data-yard-location-detail />
+                                </div>
+                            </div>
+                        </div>
+
                         <!-- Notes -->
                         <div class="col-12">
                             <label class="form-label fw-bold text-dark small mb-1">
@@ -1214,6 +1409,37 @@ Calgary, AB T3S 0A2</textarea>
                                    required />
                         </div>
 
+                        <div class="col-12" data-yard-location-group>
+                            <div class="row g-2">
+                                <div class="col-md-6">
+                                    <label class="form-label fw-bold text-dark small mb-1">
+                                        Staging Location <span class="text-danger">*</span>
+                                    </label>
+                                    <select name="stagingLocation"
+                                            id="editBolStagingLocation"
+                                            class="form-select form-select-sm"
+                                            data-yard-location-select
+                                            required>
+                                        @foreach (var loc in Model.StandardLocations)
+                                        {
+                                            <option value="@loc" selected="@(loc == "Walkway")">@loc</option>
+                                        }
+                                    </select>
+                                </div>
+                                <div class="col-md-6 d-none" data-yard-location-detail-wrap>
+                                    <label class="form-label fw-bold text-dark small mb-1">
+                                        Specific Location Detail <span class="text-danger">*</span>
+                                    </label>
+                                    <input type="text"
+                                           name="stagingLocationDetail"
+                                           id="editBolStagingLocationDetail"
+                                           class="form-control form-control-sm font-monospace"
+                                           placeholder="Enter bay, bin (e.g. 1C23), or note"
+                                           data-yard-location-detail />
+                                </div>
+                            </div>
+                        </div>
+
                         <div class="col-12">
                             <label class="form-label fw-bold text-dark small mb-1">
                                 Notes
@@ -1237,6 +1463,230 @@ Calgary, AB T3S 0A2</textarea>
     </div>
 </div>
 
+<!-- ========================================================================= -->
+<!-- MODAL: Unified Create & Live Admin Edit Pick List (#pickListModal)        -->
+<!-- ========================================================================= -->
+<div class="modal fade" id="pickListModal" tabindex="-1" aria-labelledby="pickListModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-xl">
+        <div class="modal-content shadow-lg border-0">
+            <div class="modal-header bg-dark text-white">
+                <div class="d-flex align-items-center gap-2 flex-wrap">
+                    <h5 class="modal-title fw-bold mb-0" id="pickListModalLabel">
+                        <i class="bi bi-clipboard-plus me-2 text-info"></i><span id="pickListModalTitleText">Create New Pick List</span>
+                    </h5>
+                    <span id="pickListHeaderBadge" class="badge bg-info text-dark font-monospace d-none"></span>
+                    <span id="pickListRevisionBadge" class="badge bg-secondary font-monospace d-none"></span>
+                </div>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+
+            <div class="modal-body p-4">
+                <input type="hidden" id="pickListMode" value="create" />
+                <input type="hidden" id="pickListBolId" value="0" />
+
+                <!-- Locked Alert (when Staged - Pending Admin Review or later) -->
+                <div id="pickListLockedAlert" class="alert alert-warning d-none d-flex align-items-center justify-content-between gap-2 mb-3">
+                    <div>
+                        <i class="bi bi-lock-fill me-2"></i>
+                        <strong id="pickListLockedMessage">This Pick List is staged and pending Admin review.</strong>
+                        <span class="small d-block text-muted">Editing is locked on /Shipping once submitted by the Kitter. Open Kitting Log to review, approve, or return to kitter.</span>
+                    </div>
+                    <a id="pickListReturnKittingLink" href="/KittingLog" class="btn btn-sm btn-warning fw-bold text-nowrap">
+                        <i class="bi bi-box2-heart me-1"></i>Open in Kitting Log
+                    </a>
+                </div>
+
+                <!-- Error Banner -->
+                <div id="pickListErrorAlert" class="alert alert-danger d-none mb-3 py-2 small"></div>
+
+                <!-- Header / Job & Routing Grid -->
+                <div class="p-3 bg-light rounded border mb-3">
+                    <div class="row g-3">
+                        <div class="col-md-4">
+                            <label class="form-label fw-bold text-dark small mb-1">
+                                Single Job # <span class="text-danger">*</span>
+                            </label>
+                            @{
+                                var catalogJobSet = new HashSet<string>(Model.ActiveJobsForPickList.Select(j => j.JobNumber), StringComparer.OrdinalIgnoreCase);
+                                var extraJobs = Model.JobOptions.Where(j => !catalogJobSet.Contains(j)).ToList();
+                            }
+                            <select id="pickListJobNumber" class="form-select form-select-sm font-monospace fw-bold" onchange="onPickListJobChanged()" required>
+                                @foreach (var job in Model.ActiveJobsForPickList)
+                                {
+                                    <option value="@job.JobNumber">@job.JobNumber &mdash; @job.ClientName (@job.PrimaryYard)</option>
+                                }
+                                @foreach (var job in extraJobs)
+                                {
+                                    <option value="@job">@job</option>
+                                }
+                            </select>
+                            <div class="form-text" style="font-size: 11px;">Pick Lists are strictly single-job; yard stock search locks to this Job #.</div>
+                        </div>
+
+                        <div class="col-md-2">
+                            <label class="form-label fw-bold text-dark small mb-1">Origin Yard</label>
+                            @if (Model.IsDevAdmin)
+                            {
+                                <select id="pickListOriginYard" class="form-select form-select-sm" onchange="onPickListOriginYardChanged()">
+                                    @foreach (var y in Model.YardOptions)
+                                    {
+                                        <option value="@y" selected="@(y == "Shep North")">@y</option>
+                                    }
+                                </select>
+                            }
+                            else
+                            {
+                                <input type="text" id="pickListOriginYard" class="form-control form-control-sm bg-white fw-semibold" value="@(Model.CurrentPersona.AssignedYard ?? "Shep North")" readonly />
+                            }
+                        </div>
+
+                        <div class="col-md-3">
+                            <label class="form-label fw-bold text-dark small mb-1">
+                                Destination / Custody Handoff <span class="text-danger">*</span>
+                            </label>
+                            <select id="pickListDestDept" class="form-select form-select-sm" onchange="onPickListDestDeptChanged()">
+                                @foreach (var dept in Model.DestinationDepartmentOptions)
+                                {
+                                    <option value="@dept" selected="@(dept == "Driver / External Client")">@dept</option>
+                                }
+                            </select>
+                        </div>
+
+                        <div class="col-md-3 d-none" id="pickListDestYardWrap">
+                            <label class="form-label fw-bold text-dark small mb-1">
+                                Target Alstar Yard <span class="text-danger">*</span>
+                            </label>
+                            <select id="pickListDestYard" class="form-select form-select-sm" onchange="onPickListDestDeptChanged()">
+                                <option value="">Select destination yard...</option>
+                                @foreach (var y in Model.YardOptions)
+                                {
+                                    <option value="@y">@y</option>
+                                }
+                            </select>
+                        </div>
+
+                        <div class="col-md-3" id="pickListShipToWrap">
+                            <label class="form-label fw-bold text-dark small mb-1">Ship To / Recipient</label>
+                            <input type="text" id="pickListShipTo" class="form-control form-control-sm" value="CNRL" placeholder="e.g. Cenovus / Shop Fab / Yard" />
+                        </div>
+
+                        <div class="col-md-2">
+                            <label class="form-label fw-bold text-dark small mb-1">Load Type</label>
+                            <select id="pickListType" class="form-select form-select-sm">
+                                <option value="Shiploose" selected>Shiploose</option>
+                                <option value="Assembly">Assembly</option>
+                            </select>
+                        </div>
+
+                        <div class="col-md-3">
+                            <label class="form-label fw-bold text-dark small mb-1">Priorities</label>
+                            <input type="text" id="pickListPriorities" class="form-control form-control-sm font-monospace" value="101" placeholder="e.g. 101 or 1, 3-5" />
+                        </div>
+
+                        <div class="col-md-2">
+                            <label class="form-label fw-bold text-dark small mb-1">Control #</label>
+                            <input type="text" id="pickListControlNumber" class="form-control form-control-sm font-monospace" placeholder="Optional" />
+                        </div>
+
+                        <div class="col-md-5">
+                            <label class="form-label fw-bold text-dark small mb-1">Pick List / Kitting Notes</label>
+                            <input type="text" id="pickListNotes" class="form-control form-control-sm" placeholder="Instructions for Kitter or Receiving..." />
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Yard Stock Search & Add + Custom Line Bar -->
+                <div id="pickListStockSearchPanel" class="card border-0 bg-light p-3 mb-3 rounded-3">
+                    <div class="row g-2 align-items-end">
+                        <div class="col-md-6">
+                            <label class="form-label small fw-bold mb-1">
+                                Search Yard Shop Stock
+                                <span class="badge bg-primary-subtle text-primary border border-primary-subtle ms-1 font-monospace" id="pickListStockJobBadge">Job 251078C</span>
+                            </label>
+                            <div class="input-group input-group-sm">
+                                <input type="text" id="pickListStockSearchInput" class="form-control" placeholder="Search BOM ID, description, heat #, bin..." onkeydown="if(event.key==='Enter'){event.preventDefault();searchPickListStock();}" />
+                                <button type="button" class="btn btn-primary" onclick="searchPickListStock()">
+                                    <i class="bi bi-search me-1"></i>Search Stock
+                                </button>
+                            </div>
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label small fw-bold mb-1">Quick Add Qty</label>
+                            <input type="number" id="pickListQuickQty" class="form-control form-control-sm font-monospace" value="1" min="0.01" step="any" />
+                        </div>
+                        <div class="col-md-3 text-end">
+                            <button type="button" class="btn btn-sm btn-outline-warning text-dark fw-bold w-100" onclick="addCustomPickListLine()">
+                                <i class="bi bi-plus-square-dotted me-1"></i> + Add Custom Line
+                            </button>
+                        </div>
+                    </div>
+
+                    <div id="pickListStockResultsBox" class="mt-2 d-none">
+                        <div class="table-responsive border bg-white rounded" style="max-height: 190px;">
+                            <table class="table table-sm table-hover align-middle mb-0" style="font-size: 12px;">
+                                <thead class="table-light">
+                                    <tr>
+                                        <th>BOM ID</th>
+                                        <th>Description</th>
+                                        <th>Heat #</th>
+                                        <th>Bin</th>
+                                        <th class="text-end">Avail</th>
+                                        <th>Action</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="pickListStockResultsBody"></tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Pick List Lines Table -->
+                <div class="d-flex align-items-center justify-content-between mb-2">
+                    <h6 class="fw-bold text-dark mb-0">
+                        <i class="bi bi-list-check me-1 text-primary"></i>Pick List Line Items
+                        <span class="badge bg-secondary ms-1 font-monospace" id="pickListLineCountBadge">0 lines</span>
+                    </h6>
+                    <span class="text-muted small">Use <strong>+ Add Custom Line</strong> for manual spools, shop supplies, or rare cross-job extras.</span>
+                </div>
+                <div class="table-responsive border rounded bg-white">
+                    <table class="table table-sm table-hover align-middle mb-0" id="pickListLinesTable">
+                        <thead class="table-light">
+                            <tr>
+                                <th style="width: 125px;">BOM ID</th>
+                                <th>Description</th>
+                                <th style="width: 95px;">Source</th>
+                                <th style="width: 95px;">Qty</th>
+                                <th style="width: 65px;">Unit</th>
+                                <th style="width: 110px;">Heat #</th>
+                                <th style="width: 110px;">Source Bin</th>
+                                <th style="width: 50px; text-align: center;">Del</th>
+                            </tr>
+                        </thead>
+                        <tbody id="pickListLinesBody">
+                            <tr>
+                                <td colspan="8" class="text-center py-4 text-muted fst-italic">Search yard stock above or click + Add Custom Line.</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+
+                <!-- Custody Paper Trail (visible in Edit mode) -->
+                <div id="pickListPaperTrailWrap" class="mt-3 d-none">
+                    <div class="small fw-bold text-muted mb-1"><i class="bi bi-journal-text me-1"></i>Custody Paper Trail</div>
+                    <div id="pickListPaperTrailList" class="border rounded bg-light p-2 small" style="max-height: 115px; overflow-y: auto;"></div>
+                </div>
+            </div>
+
+            <div class="modal-footer bg-light">
+                <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+                <button type="button" id="pickListSaveBtn" class="btn btn-sm btn-primary fw-bold px-3" onclick="savePickListModal()">
+                    <i class="bi bi-check2-circle me-1"></i> Create Pick List
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+
 @section Scripts {
     <script>
         var activeManifestBolId = 0;
@@ -1254,6 +1704,9 @@ Calgary, AB T3S 0A2</textarea>
 
         function prepareNewBolModal() {
             updatePriorityPreview();
+            if (window.AlstarLocations && window.AlstarLocations.syncAll) {
+                window.AlstarLocations.syncAll();
+            }
         }
 
         function syncCreateShipFromYard() {
@@ -1314,6 +1767,14 @@ Calgary, AB T3S 0A2</textarea>
             document.getElementById('editBolCrateCount').value = crateCount;
             document.getElementById('editBolStatus').value = status;
             document.getElementById('editBolNotes').value = notes;
+
+            var editStageSel = document.getElementById('editBolStagingLocation');
+            var editStageDet = document.getElementById('editBolStagingLocationDetail');
+            if (editStageSel) editStageSel.value = 'Walkway';
+            if (editStageDet) editStageDet.value = '';
+            if (window.AlstarLocations && window.AlstarLocations.syncAll) {
+                window.AlstarLocations.syncAll();
+            }
 
             updateEditPriorityPreview();
 
@@ -1438,7 +1899,7 @@ Calgary, AB T3S 0A2</textarea>
             document.getElementById('sigCarrierName').value = carrier || 'Alstar Transport';
             document.getElementById('sigTruckNumber').value = truck || 'Unit 402 / Flatbed';
             document.getElementById('sigDriverName').value = driver || '';
-            document.getElementById('sigShipperName').value = shipper || 'Aaron Victoria';
+            document.getElementById('sigShipperName').value = shipper || @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Model.CurrentPersona.DisplayName));
 
             clearSignatureCanvas();
 
@@ -2030,6 +2491,449 @@ Calgary, AB T3S 0A2</textarea>
                 '</div>' +
                 '<div class="unit-desc-row">DESC: ' + escapePrintHtml(notes || '-') + '</div>' +
             '</div>';
+        }
+
+        // ==========================================
+        // Unified Pick List Create & Admin Edit Modal
+        // ==========================================
+        var pickListLines = [];
+        var pickListStockResultsCache = [];
+        var pickListIsLocked = false;
+        var lastPickListJobValue = '';
+
+        function showPickListError(msg) {
+            var el = document.getElementById('pickListErrorAlert');
+            if (!el) return;
+            if (!msg) {
+                el.classList.add('d-none');
+                el.innerText = '';
+            } else {
+                el.innerText = msg;
+                el.classList.remove('d-none');
+            }
+        }
+
+        function setPickListLockedUi(isLocked, message, kittingId) {
+            pickListIsLocked = Boolean(isLocked);
+            var alertBox = document.getElementById('pickListLockedAlert');
+            var saveBtn = document.getElementById('pickListSaveBtn');
+            var stockPanel = document.getElementById('pickListStockSearchPanel');
+            if (isLocked) {
+                if (alertBox) {
+                    document.getElementById('pickListLockedMessage').innerText = message || 'Pick List is staged and locked pending Admin Review.';
+                    var link = document.getElementById('pickListReturnKittingLink');
+                    if (link) {
+                        link.href = kittingId ? ('/KittingLog?openId=' + encodeURIComponent(kittingId)) : '/KittingLog';
+                    }
+                    alertBox.classList.remove('d-none');
+                }
+                if (saveBtn) saveBtn.disabled = true;
+                if (stockPanel) stockPanel.classList.add('d-none');
+            } else {
+                if (alertBox) alertBox.classList.add('d-none');
+                if (saveBtn) saveBtn.disabled = false;
+                if (stockPanel) stockPanel.classList.remove('d-none');
+            }
+        }
+
+        function openPickListCreateModal() {
+            document.getElementById('pickListMode').value = 'create';
+            document.getElementById('pickListBolId').value = '0';
+            document.getElementById('pickListModalTitleText').innerText = 'Create New Pick List';
+            document.getElementById('pickListHeaderBadge').classList.add('d-none');
+            document.getElementById('pickListRevisionBadge').classList.add('d-none');
+            document.getElementById('pickListPaperTrailWrap').classList.add('d-none');
+            document.getElementById('pickListSaveBtn').innerHTML = '<i class="bi bi-check2-circle me-1"></i> Create Pick List';
+
+            var jobSel = document.getElementById('pickListJobNumber');
+            if (jobSel) {
+                jobSel.disabled = false;
+                if (jobSel.options.length > 0 && !jobSel.value) {
+                    jobSel.selectedIndex = 0;
+                }
+                lastPickListJobValue = jobSel.value || '';
+            }
+            var originEl = document.getElementById('pickListOriginYard');
+            if (originEl && originEl.tagName === 'SELECT') {
+                originEl.disabled = false;
+            }
+            document.getElementById('pickListDestDept').value = 'Driver / External Client';
+            document.getElementById('pickListDestYard').value = '';
+            document.getElementById('pickListShipTo').value = '';
+            document.getElementById('pickListType').value = 'Shiploose';
+            document.getElementById('pickListPriorities').value = '101';
+            document.getElementById('pickListControlNumber').value = '';
+            document.getElementById('pickListNotes').value = '';
+            document.getElementById('pickListStockSearchInput').value = '';
+            document.getElementById('pickListStockResultsBox').classList.add('d-none');
+
+            pickListLines = [];
+            showPickListError('');
+            setPickListLockedUi(false, '', null);
+            onPickListDestDeptChanged();
+            updatePickListJobBadge();
+            renderPickListLines();
+
+            var modal = new bootstrap.Modal(document.getElementById('pickListModal'));
+            modal.show();
+        }
+
+        function openPickListEditModal(bolId) {
+            if (!bolId) return;
+            showPickListError('');
+            fetch('/Shipping?handler=PickListDetails&bolId=' + encodeURIComponent(bolId))
+                .then(function(res) { return res.json(); })
+                .then(function(data) {
+                    if (!data || !data.success) {
+                        alert((data && data.message) || 'Could not load Pick List details.');
+                        return;
+                    }
+                    document.getElementById('pickListMode').value = 'edit';
+                    document.getElementById('pickListBolId').value = String(data.bolId);
+                    document.getElementById('pickListModalTitleText').innerText = 'Edit Pick List';
+
+                    var hBadge = document.getElementById('pickListHeaderBadge');
+                    hBadge.innerText = data.bolNumber + ' (' + (data.pickListStatus || data.status) + ')';
+                    hBadge.classList.remove('d-none');
+
+                    var rBadge = document.getElementById('pickListRevisionBadge');
+                    rBadge.innerText = 'Rev v' + (data.revisionVersion || 1);
+                    rBadge.classList.remove('d-none');
+
+                    document.getElementById('pickListSaveBtn').innerHTML = '<i class="bi bi-save me-1"></i> Save Pick List Revisions';
+
+                    var jobSel = document.getElementById('pickListJobNumber');
+                    if (jobSel) {
+                        var hasOpt = Array.from(jobSel.options).some(function(o) { return o.value === data.jobNumber; });
+                        if (!hasOpt && data.jobNumber) {
+                            var opt = document.createElement('option');
+                            opt.value = data.jobNumber;
+                            opt.text = data.jobNumber;
+                            jobSel.appendChild(opt);
+                        }
+                        jobSel.value = data.jobNumber || '';
+                        jobSel.disabled = true;
+                        lastPickListJobValue = jobSel.value;
+                    }
+
+                    var originEl = document.getElementById('pickListOriginYard');
+                    if (originEl) {
+                        originEl.value = data.originYard || 'Shep North';
+                        if (originEl.tagName === 'SELECT') originEl.disabled = true;
+                    }
+
+                    document.getElementById('pickListDestDept').value = data.destinationDepartment || 'Driver / External Client';
+                    document.getElementById('pickListDestYard').value = data.destinationYard || '';
+                    document.getElementById('pickListShipTo').value = data.shipTo || '';
+                    document.getElementById('pickListType').value = (data.type && data.type.toLowerCase() === 'assembly') ? 'Assembly' : 'Shiploose';
+                    document.getElementById('pickListPriorities').value = data.priorities || '101';
+                    document.getElementById('pickListControlNumber').value = data.controlNumber || '';
+                    document.getElementById('pickListNotes').value = data.notes || '';
+                    document.getElementById('pickListStockResultsBox').classList.add('d-none');
+
+                    pickListLines = (data.lines || []).map(function(l) {
+                        return {
+                            ExistingKittingLineId: l.existingKittingLineId || null,
+                            SourceMaterialItemId: l.sourceMaterialItemId || null,
+                            BomId: l.bomId || '',
+                            Description: l.description || '',
+                            Category: l.category || '',
+                            Quantity: parseFloat(l.quantity) || 1,
+                            QuantityPicked: parseFloat(l.quantityPicked) || 0,
+                            Unit: l.unit || 'EA',
+                            HeatNumber: l.heatNumber || '',
+                            SourceLocation: l.sourceLocation || '',
+                            JobNumber: l.jobNumber || data.jobNumber || '',
+                            IsCustomLine: Boolean(l.isCustomLine),
+                            Notes: l.notes || '',
+                            WasModifiedByAdmin: Boolean(l.wasModifiedByAdmin),
+                            WasAddedByAdmin: Boolean(l.wasAddedByAdmin),
+                            HasPickedConflict: Boolean(l.hasPickedConflict)
+                        };
+                    });
+
+                    var locked = Boolean(data.isLockedForAdminEdit) || !Boolean(data.canEdit);
+                    var lockMsg = data.isLockedForAdminEdit
+                        ? ('Pick List ' + data.bolNumber + ' is "' + data.pickListStatus + '" and locked.')
+                        : ('Pick List ' + data.bolNumber + ' is read-only for your current persona.');
+                    setPickListLockedUi(locked, lockMsg, data.kittingLogEntryId);
+
+                    var trailWrap = document.getElementById('pickListPaperTrailWrap');
+                    var trailList = document.getElementById('pickListPaperTrailList');
+                    if (data.paperTrail && data.paperTrail.length > 0 && trailWrap && trailList) {
+                        trailList.innerHTML = data.paperTrail.map(function(ev) {
+                            return '<div class="mb-1"><span class="badge bg-secondary-subtle text-dark border me-1">' + escapePrintHtml(ev.action) + '</span>' +
+                                '<strong>' + escapePrintHtml(ev.actorName) + '</strong>: ' + escapePrintHtml(ev.details) + '</div>';
+                        }).join('');
+                        trailWrap.classList.remove('d-none');
+                    } else if (trailWrap) {
+                        trailWrap.classList.add('d-none');
+                    }
+
+                    onPickListDestDeptChanged();
+                    updatePickListJobBadge();
+                    renderPickListLines();
+
+                    var modal = new bootstrap.Modal(document.getElementById('pickListModal'));
+                    modal.show();
+                })
+                .catch(function(err) {
+                    alert('Failed to load Pick List: ' + err.message);
+                });
+        }
+
+        function updatePickListJobBadge() {
+            var jobVal = document.getElementById('pickListJobNumber').value || '';
+            var badge = document.getElementById('pickListStockJobBadge');
+            if (badge) badge.innerText = 'Job ' + jobVal;
+        }
+
+        function onPickListJobChanged() {
+            var newJob = document.getElementById('pickListJobNumber').value || '';
+            var hasNonCustom = pickListLines.some(function(l) { return !l.IsCustomLine; });
+            if (hasNonCustom && lastPickListJobValue && newJob !== lastPickListJobValue) {
+                pickListLines = pickListLines.filter(function(l) { return l.IsCustomLine; });
+                showPickListError('Job changed to ' + newJob + '. Non-custom inventory lines from the previous job were cleared to enforce the single-job rule.');
+            } else {
+                showPickListError('');
+            }
+            lastPickListJobValue = newJob;
+            document.getElementById('pickListStockResultsBox').classList.add('d-none');
+            updatePickListJobBadge();
+            renderPickListLines();
+        }
+
+        function onPickListOriginYardChanged() {
+            document.getElementById('pickListStockResultsBox').classList.add('d-none');
+        }
+
+        function onPickListDestDeptChanged() {
+            var dept = document.getElementById('pickListDestDept').value || 'Driver / External Client';
+            var yardWrap = document.getElementById('pickListDestYardWrap');
+            var destYardSel = document.getElementById('pickListDestYard');
+            var shipToEl = document.getElementById('pickListShipTo');
+            if (dept === 'Driver / Inter-Yard') {
+                yardWrap.classList.remove('d-none');
+                if (destYardSel && destYardSel.value && shipToEl) {
+                    shipToEl.value = 'Alstar Group - ' + destYardSel.value + ' Yard';
+                }
+            } else {
+                yardWrap.classList.add('d-none');
+                if (destYardSel) destYardSel.value = '';
+                if (shipToEl && (!shipToEl.value || shipToEl.value.indexOf('Alstar Group -') === 0)) {
+                    shipToEl.value = (dept === 'Driver / External Client' || dept === 'Customer Pickup') ? '' : dept;
+                }
+            }
+        }
+
+        function searchPickListStock() {
+            var job = document.getElementById('pickListJobNumber').value || '';
+            var yard = document.getElementById('pickListOriginYard').value || 'Shep North';
+            var query = document.getElementById('pickListStockSearchInput').value.trim();
+            var box = document.getElementById('pickListStockResultsBox');
+            var tbody = document.getElementById('pickListStockResultsBody');
+
+            tbody.innerHTML = '<tr><td colspan="6" class="text-center py-2 text-muted"><span class="spinner-border spinner-border-sm me-2"></span>Loading ' + escapePrintHtml(yard) + ' stock for Job ' + escapePrintHtml(job) + '...</td></tr>';
+            box.classList.remove('d-none');
+
+            var url = '/Shipping?handler=AvailableStock&search=' + encodeURIComponent(query) +
+                '&yard=' + encodeURIComponent(yard) +
+                '&jobNumber=' + encodeURIComponent(job);
+
+            fetch(url)
+                .then(function(res) { return res.json(); })
+                .then(function(items) {
+                    pickListStockResultsCache = items || [];
+                    if (pickListStockResultsCache.length === 0) {
+                        tbody.innerHTML = '<tr><td colspan="6" class="text-center py-2 text-muted">No available stock in ' + escapePrintHtml(yard) + ' for Job ' + escapePrintHtml(job) + '. Use + Add Custom Line if needed.</td></tr>';
+                        return;
+                    }
+                    var html = '';
+                    pickListStockResultsCache.slice(0, 20).forEach(function(item, idx) {
+                        html += '<tr>' +
+                            '<td class="font-monospace fw-bold">' + escapePrintHtml(item.bomId || '-') + '</td>' +
+                            '<td>' + escapePrintHtml(item.description) + '</td>' +
+                            '<td class="font-monospace">' + escapePrintHtml(item.heatNumber || '-') + '</td>' +
+                            '<td>' + escapePrintHtml(item.binLocation || '-') + '</td>' +
+                            '<td class="text-end fw-bold text-primary">' + item.availableOnHand + ' ' + escapePrintHtml(item.unit || 'EA') + '</td>' +
+                            '<td><button type="button" class="btn btn-xs btn-primary py-0 px-2" onclick="addPickListStockItem(' + idx + ')"><i class="bi bi-plus"></i> Add</button></td>' +
+                            '</tr>';
+                    });
+                    tbody.innerHTML = html;
+                })
+                .catch(function() {
+                    tbody.innerHTML = '<tr><td colspan="6" class="text-center py-2 text-danger">Failed to load yard stock.</td></tr>';
+                });
+        }
+
+        function addPickListStockItem(idx) {
+            var stockItem = pickListStockResultsCache[idx];
+            if (!stockItem) return;
+            var qty = parseFloat(document.getElementById('pickListQuickQty').value) || 1;
+            if (qty <= 0) qty = 1;
+            var jobVal = document.getElementById('pickListJobNumber').value || stockItem.jobNumber || '';
+
+            pickListLines.push({
+                ExistingKittingLineId: null,
+                SourceMaterialItemId: stockItem.sourceMaterialItemId || null,
+                BomId: stockItem.bomId || '',
+                Description: stockItem.description || '',
+                Category: stockItem.category || 'Shiploose',
+                Quantity: qty,
+                QuantityPicked: 0,
+                Unit: stockItem.unit || 'EA',
+                HeatNumber: stockItem.heatNumber || '',
+                SourceLocation: stockItem.binLocation || 'Shop Stock',
+                JobNumber: stockItem.jobNumber || jobVal,
+                IsCustomLine: false,
+                Notes: ''
+            });
+            renderPickListLines();
+        }
+
+        function addCustomPickListLine() {
+            if (pickListIsLocked) return;
+            var qty = parseFloat(document.getElementById('pickListQuickQty').value) || 1;
+            if (qty <= 0) qty = 1;
+            var jobVal = document.getElementById('pickListJobNumber').value || '';
+
+            pickListLines.push({
+                ExistingKittingLineId: null,
+                SourceMaterialItemId: null,
+                BomId: 'CUSTOM',
+                Description: '',
+                Category: 'Custom / Spool',
+                Quantity: qty,
+                QuantityPicked: 0,
+                Unit: 'EA',
+                HeatNumber: '',
+                SourceLocation: 'Custom Entry',
+                JobNumber: jobVal,
+                IsCustomLine: true,
+                Notes: ''
+            });
+            renderPickListLines();
+        }
+
+        function updatePickListLine(idx, field, val) {
+            if (pickListLines[idx]) {
+                pickListLines[idx][field] = val;
+            }
+        }
+
+        function removePickListLine(idx) {
+            if (pickListIsLocked) return;
+            pickListLines.splice(idx, 1);
+            renderPickListLines();
+        }
+
+        function renderPickListLines() {
+            var tbody = document.getElementById('pickListLinesBody');
+            var countBadge = document.getElementById('pickListLineCountBadge');
+            if (countBadge) countBadge.innerText = pickListLines.length + ' line' + (pickListLines.length === 1 ? '' : 's');
+            if (!tbody) return;
+
+            if (pickListLines.length === 0) {
+                tbody.innerHTML = '<tr><td colspan="8" class="text-center py-4 text-muted fst-italic">Search yard stock above or click + Add Custom Line.</td></tr>';
+                return;
+            }
+
+            var roAttr = pickListIsLocked ? ' disabled' : '';
+            var html = '';
+            for (var i = 0; i < pickListLines.length; i++) {
+                var l = pickListLines[i];
+                var rowCls = l.IsCustomLine ? 'picklist-custom-row' : '';
+                var sourceBadge = l.IsCustomLine
+                    ? '<span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle">Custom</span>'
+                    : '<span class="badge bg-primary-subtle text-primary border border-primary-subtle">Yard Stock</span>';
+                var pickedMeta = l.QuantityPicked > 0
+                    ? '<div class="text-muted mt-1" style="font-size:10px;">Picked: <strong>' + l.QuantityPicked + '</strong></div>'
+                    : '';
+                html += '<tr class="' + rowCls + '">' +
+                    '<td><input type="text" class="form-control form-control-sm font-monospace" value="' + escapePrintHtml(l.BomId) + '" onchange="updatePickListLine(' + i + ', \'BomId\', this.value)"' + roAttr + ' /></td>' +
+                    '<td><input type="text" class="form-control form-control-sm" placeholder="' + (l.IsCustomLine ? 'Enter custom spool / supply description...' : 'Description') + '" value="' + escapePrintHtml(l.Description) + '" onchange="updatePickListLine(' + i + ', \'Description\', this.value)"' + roAttr + ' /></td>' +
+                    '<td>' + sourceBadge + '</td>' +
+                    '<td><input type="number" step="any" min="0.01" class="form-control form-control-sm text-end font-monospace" value="' + l.Quantity + '" onchange="updatePickListLine(' + i + ', \'Quantity\', parseFloat(this.value)||0)"' + roAttr + ' />' + pickedMeta + '</td>' +
+                    '<td><input type="text" class="form-control form-control-sm" value="' + escapePrintHtml(l.Unit || 'EA') + '" onchange="updatePickListLine(' + i + ', \'Unit\', this.value)"' + roAttr + ' /></td>' +
+                    '<td><input type="text" class="form-control form-control-sm font-monospace" value="' + escapePrintHtml(l.HeatNumber || '') + '" onchange="updatePickListLine(' + i + ', \'HeatNumber\', this.value)"' + roAttr + ' /></td>' +
+                    '<td><input type="text" class="form-control form-control-sm" value="' + escapePrintHtml(l.SourceLocation || '') + '" onchange="updatePickListLine(' + i + ', \'SourceLocation\', this.value)"' + roAttr + ' /></td>' +
+                    '<td class="text-center"><button type="button" class="btn btn-sm btn-outline-danger py-0 px-2" onclick="removePickListLine(' + i + ')"' + roAttr + '><i class="bi bi-trash"></i></button></td>' +
+                    '</tr>';
+            }
+            tbody.innerHTML = html;
+        }
+
+        function savePickListModal() {
+            if (pickListIsLocked) return;
+            showPickListError('');
+
+            if (pickListLines.length === 0) {
+                showPickListError('Add at least one yard stock item or Custom Line before saving.');
+                return;
+            }
+            var invalidDesc = pickListLines.some(function(l) {
+                return (!l.Description || !l.Description.trim()) && (!l.BomId || !l.BomId.trim() || l.BomId.trim() === 'CUSTOM');
+            });
+            if (invalidDesc) {
+                showPickListError('Please enter a Description for every Custom Line.');
+                return;
+            }
+
+            var mode = document.getElementById('pickListMode').value;
+            var dept = document.getElementById('pickListDestDept').value;
+            var destYard = document.getElementById('pickListDestYard').value;
+            if (dept === 'Driver / Inter-Yard' && !destYard) {
+                showPickListError('Select a Target Alstar Yard when Destination is Driver / Inter-Yard.');
+                return;
+            }
+
+            var formData = new FormData();
+            formData.append('jobNumber', document.getElementById('pickListJobNumber').value || '');
+            formData.append('originYard', document.getElementById('pickListOriginYard').value || 'Shep North');
+            formData.append('destinationDepartment', dept);
+            formData.append('destinationYard', destYard);
+            formData.append('shipTo', document.getElementById('pickListShipTo').value || '');
+            formData.append('type', document.getElementById('pickListType').value || 'Shiploose');
+            formData.append('priorities', document.getElementById('pickListPriorities').value || '101');
+            formData.append('controlNumber', document.getElementById('pickListControlNumber').value || '');
+            formData.append('notes', document.getElementById('pickListNotes').value || '');
+            formData.append('linesJson', JSON.stringify(pickListLines));
+
+            var endpoint = '/Shipping?handler=CreatePickList';
+            if (mode === 'edit') {
+                formData.append('bolId', document.getElementById('pickListBolId').value || '0');
+                endpoint = '/Shipping?handler=EditPickList';
+            }
+
+            var saveBtn = document.getElementById('pickListSaveBtn');
+            if (saveBtn) saveBtn.disabled = true;
+
+            fetch(endpoint, {
+                method: 'POST',
+                headers: {
+                    'RequestVerificationToken': (window.getAntiForgeryToken ? window.getAntiForgeryToken() : '')
+                },
+                body: formData
+            })
+            .then(function(res) { return res.json(); })
+            .then(function(data) {
+                if (saveBtn) saveBtn.disabled = false;
+                if (data && data.success) {
+                    var modalEl = document.getElementById('pickListModal');
+                    var modal = bootstrap.Modal.getInstance(modalEl);
+                    if (modal) modal.hide();
+                    window.location.reload();
+                } else {
+                    if (data && data.locked) {
+                        setPickListLockedUi(true, data.message, data.kittingLogEntryId);
+                    }
+                    showPickListError((data && data.message) || 'Failed to save Pick List.');
+                }
+            })
+            .catch(function(err) {
+                if (saveBtn) saveBtn.disabled = false;
+                showPickListError('Request failed: ' + err.message);
+            });
         }
     </script>
 }

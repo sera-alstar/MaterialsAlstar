@@ -53,6 +53,71 @@
     border-color: rgba(52, 211, 153, 0.35);
 }
 
+.status-badge-picklist {
+    background-color: #ede9fe;
+    color: #5b21b6;
+    border: 1px solid #ddd6fe;
+}
+
+.status-badge-staged-review {
+    background-color: #fce7f3;
+    color: #9d174d;
+    border: 1px solid #fbcfe8;
+}
+
+.status-badge-custody-transferred {
+    background-color: #ccfbf1;
+    color: #0f766e;
+    border: 1px solid #99f6e4;
+}
+
+[data-theme="control-room"] .status-badge-picklist {
+    background-color: rgba(139, 92, 246, 0.18);
+    color: #c4b5fd;
+    border-color: rgba(139, 92, 246, 0.38);
+}
+
+[data-theme="control-room"] .status-badge-staged-review {
+    background-color: rgba(236, 72, 153, 0.18);
+    color: #f9a8d4;
+    border-color: rgba(236, 72, 153, 0.38);
+}
+
+[data-theme="control-room"] .status-badge-custody-transferred {
+    background-color: rgba(20, 184, 166, 0.18);
+    color: #5eead4;
+    border-color: rgba(20, 184, 166, 0.38);
+}
+
+.picklist-btn-cta {
+    background: linear-gradient(135deg, #4f46e5, #6366f1);
+    color: #ffffff;
+    border: none;
+    border-radius: 8px;
+    padding: 0.45rem 0.9rem;
+    font-size: 0.85rem;
+    font-weight: 700;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    box-shadow: 0 2px 6px rgba(79, 70, 229, 0.25);
+    transition: transform 0.12s ease, box-shadow 0.12s ease;
+}
+
+.picklist-btn-cta:hover {
+    color: #ffffff;
+    transform: translateY(-1px);
+    box-shadow: 0 4px 10px rgba(79, 70, 229, 0.35);
+}
+
+.picklist-custom-row {
+    background-color: rgba(245, 158, 11, 0.06);
+}
+
+[data-theme="control-room"] .picklist-custom-row {
+    background-color: rgba(245, 158, 11, 0.12);
+}
+
 /* Gatehouse Kiosk Driver Signature Modal */
 .kiosk-modal-header {
     background: #0f172a;
