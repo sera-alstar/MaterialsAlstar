@@ -2,7 +2,7 @@
 
 ## 1. Branch & Repository Safety
 - **NEVER** checkout, modify, merge into, or push to `main` or `origin/main`.
-- The active integration branch is `Refinements_v1`.
+- The active integration branch is `Redesign_v2`.
 - Swarm workers operate exclusively inside their assigned isolated worktree (`workspace: "share"`). Commit only to your local worktree branch when your task is complete; **never** run `git push`.
 
 ## 2. Strict Module Scope Matrix
