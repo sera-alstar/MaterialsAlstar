@@ -204,10 +204,19 @@
                                                     </div>
                                                 </td>
                                                 <td style="text-align: right;">
-                                                    <button type="button" class="btn btn-sm btn-primary fw-bold"
-                                                            onclick="openAdminReviewModal(@p.Id, '@p.JpKey', '@p.PoNumber', '@Html.Raw(p.VendorName)', '@(p.JobNumber ?? "251078")')">
-                                                        <i class="bi bi-shield-check me-1"></i> Review &amp; Approve
-                                                    </button>
+                                                    @if (Model.CurrentPersona.IsYardOrDevAdmin)
+                                                    {
+                                                        <button type="button" class="btn btn-sm btn-primary fw-bold"
+                                                                onclick="openAdminReviewModal(@p.Id, '@p.JpKey', '@p.PoNumber', '@Html.Raw(p.VendorName)', '@(p.JobNumber ?? "251078")')">
+                                                            <i class="bi bi-shield-check me-1"></i> Review &amp; Approve
+                                                        </button>
+                                                    }
+                                                    else
+                                                    {
+                                                        <span class="badge bg-warning-subtle text-dark border border-warning">
+                                                            <i class="bi bi-lock-fill me-1"></i>Materials Admin Sign-Off Required
+                                                        </span>
+                                                    }
                                                 </td>
                                             </tr>
                                         }
@@ -291,19 +300,28 @@
                                                     </div>
                                                 </td>
                                                 <td style="text-align: right;">
-                                                    <button type="button" class="btn btn-sm btn-warning text-dark fw-bold"
-                                                            data-id="@p.Id"
-                                                            data-po="@p.PoNumber"
-                                                            data-vendor="@p.VendorName"
-                                                            data-job="@(p.JobNumber ?? "")"
-                                                            data-slip="@p.PackingSlipNumber"
-                                                            data-bol="@p.BolNumber"
-                                                            data-loadtype="@p.LoadType"
-                                                            data-staging="@p.StagingLocation"
-                                                            data-notes="@(p.Notes ?? "")"
-                                                            onclick="openAdminVerifyModalFromBtn(this)">
-                                                        <i class="bi bi-pencil-square me-1"></i> Review &amp; Verify
-                                                    </button>
+                                                    @if (Model.CurrentPersona.IsYardOrDevAdmin)
+                                                    {
+                                                        <button type="button" class="btn btn-sm btn-warning text-dark fw-bold"
+                                                                data-id="@p.Id"
+                                                                data-po="@p.PoNumber"
+                                                                data-vendor="@p.VendorName"
+                                                                data-job="@(p.JobNumber ?? "")"
+                                                                data-slip="@p.PackingSlipNumber"
+                                                                data-bol="@p.BolNumber"
+                                                                data-loadtype="@p.LoadType"
+                                                                data-staging="@p.StagingLocation"
+                                                                data-notes="@(p.Notes ?? "")"
+                                                                onclick="openAdminVerifyModalFromBtn(this)">
+                                                            <i class="bi bi-pencil-square me-1"></i> Review &amp; Verify
+                                                        </button>
+                                                    }
+                                                    else
+                                                    {
+                                                        <span class="badge bg-warning-subtle text-dark border border-warning">
+                                                            <i class="bi bi-lock-fill me-1"></i>Materials Admin Sign-Off Required
+                                                        </span>
+                                                    }
                                                 </td>
                                             </tr>
                                         }
@@ -652,11 +670,20 @@
                                 <td style="text-align: right; white-space: nowrap;">
                                     @if (item.Status == "Pending Admin Approval")
                                     {
-                                        <button type="button" class="btn btn-sm btn-warning text-dark py-0 px-2 fw-bold"
-                                                onclick="event.stopPropagation(); openAdminReviewModal(@item.Id, '@item.JpKey', '@item.PoNumber', '@Html.Raw(item.VendorName)', '@(item.JobNumber ?? "251078")')"
-                                                title="Admin audit &amp; approval for received materials">
-                                            <i class="bi bi-shield-check me-1"></i> Review
-                                        </button>
+                                        if (Model.CurrentPersona.IsYardOrDevAdmin)
+                                        {
+                                            <button type="button" class="btn btn-sm btn-warning text-dark py-0 px-2 fw-bold"
+                                                    onclick="event.stopPropagation(); openAdminReviewModal(@item.Id, '@item.JpKey', '@item.PoNumber', '@Html.Raw(item.VendorName)', '@(item.JobNumber ?? "251078")')"
+                                                    title="Admin audit &amp; approval for received materials">
+                                                <i class="bi bi-shield-check me-1"></i> Review
+                                            </button>
+                                        }
+                                        else
+                                        {
+                                            <span class="badge bg-warning-subtle text-dark border border-warning">
+                                                <i class="bi bi-lock-fill me-1"></i>Materials Admin Sign-Off Required
+                                            </span>
+                                        }
                                     }
                                     else if (item.Status == "In Inspection" || item.Status == "Inspecting")
                                     {
@@ -668,22 +695,31 @@
                                     }
                                     else if (item.Status == "Approved - Pending QA")
                                     {
-                                        <form method="post" asp-page-handler="ApproveQaMtr" class="d-inline" onclick="event.stopPropagation();">
-                                            <input type="hidden" name="id" value="@item.Id" />
-                                            <input type="hidden" name="GroupBy" value="@Model.GroupBy" />
-                                            <input type="hidden" name="SearchTerm" value="@Model.SearchTerm" />
-                                            <input type="hidden" name="StagingFilter" value="@Model.StagingFilter" />
-                                            <input type="hidden" name="LoadTypeFilter" value="@Model.LoadTypeFilter" />
-                                            <input type="hidden" name="EntryStatusFilter" value="@Model.EntryStatusFilter" />
-                                            <input type="hidden" name="StatusFilter" value="@Model.StatusFilter" />
-                                            <input type="hidden" name="YardFilter" value="@Model.YardFilter" />
-                                            <input type="hidden" name="SortBy" value="@Model.SortBy" />
-                                            <input type="hidden" name="SortDir" value="@Model.SortDir" />
-                                            <button type="submit" class="btn btn-sm btn-success py-0 px-2 fw-semibold"
-                                                    title="Approve QA MTR &amp; Release stock to Received">
-                                                <i class="bi bi-patch-check-fill me-1"></i> QA MTR Release
-                                            </button>
-                                        </form>
+                                        if (Model.CurrentPersona.IsYardOrDevAdmin)
+                                        {
+                                            <form method="post" asp-page-handler="ApproveQaMtr" class="d-inline" onclick="event.stopPropagation();">
+                                                <input type="hidden" name="id" value="@item.Id" />
+                                                <input type="hidden" name="GroupBy" value="@Model.GroupBy" />
+                                                <input type="hidden" name="SearchTerm" value="@Model.SearchTerm" />
+                                                <input type="hidden" name="StagingFilter" value="@Model.StagingFilter" />
+                                                <input type="hidden" name="LoadTypeFilter" value="@Model.LoadTypeFilter" />
+                                                <input type="hidden" name="EntryStatusFilter" value="@Model.EntryStatusFilter" />
+                                                <input type="hidden" name="StatusFilter" value="@Model.StatusFilter" />
+                                                <input type="hidden" name="YardFilter" value="@Model.YardFilter" />
+                                                <input type="hidden" name="SortBy" value="@Model.SortBy" />
+                                                <input type="hidden" name="SortDir" value="@Model.SortDir" />
+                                                <button type="submit" class="btn btn-sm btn-success py-0 px-2 fw-semibold"
+                                                        title="Approve QA MTR &amp; Release stock to Received">
+                                                    <i class="bi bi-patch-check-fill me-1"></i> QA MTR Release
+                                                </button>
+                                            </form>
+                                        }
+                                        else
+                                        {
+                                            <span class="badge bg-warning-subtle text-dark border border-warning">
+                                                <i class="bi bi-lock-fill me-1"></i>Materials Admin Sign-Off Required
+                                            </span>
+                                        }
                                         <button type="button" class="btn btn-sm btn-outline-success py-0 px-2 fw-semibold ms-1"
                                                 onclick="event.stopPropagation(); openAdminReviewModal(@item.Id, '@item.JpKey', '@item.PoNumber', '@Html.Raw(item.VendorName)', '@(item.JobNumber ?? "251078")')"
                                                 title="View inspection records">
@@ -834,17 +870,23 @@
         <!-- Relocate Shipment Quick Action -->
         <div class="p-3 bg-light rounded-2 border">
             <h6 class="fw-bold small mb-2"><i class="bi bi-arrows-move me-1"></i> Relocate in Yard</h6>
-            <form method="post" asp-page-handler="UpdateStaging" class="d-flex gap-2">
+            <form method="post" asp-page-handler="UpdateStaging" class="d-flex flex-column gap-2" data-yard-location-group>
                 <input type="hidden" name="entryId" id="recDrawerEntryId" />
-                <select name="newStagingLocation" class="form-select form-select-sm">
-                    <option value="Walkway">Walkway</option>
-                    <option value="Bay 1 - Receiving Floor">Bay 1 - Receiving Floor</option>
-                    <option value="Bay 2 - Fabrication Staging">Bay 2 - Fabrication Staging</option>
-                    <option value="Yard Row A - Pipe Racks">Yard Row A - Pipe Racks</option>
-                    <option value="Yard Row B - Large Equipment">Yard Row B - Large Equipment</option>
-                    <option value="Quarantine / Inspection Pad">Quarantine / Inspection Pad</option>
-                </select>
-                <button type="submit" class="btn btn-sm btn-outline-secondary text-nowrap">Relocate</button>
+                <div class="d-flex gap-2">
+                    <select name="newStagingLocation" id="recDrawerStagingSelect" class="form-select form-select-sm"
+                            data-yard-location-select data-yard-location-target="recDrawerStagingDetailWrap" required>
+                        @foreach (var loc in MaterialsAlstar.Services.YardLocationsCatalog.AllLocations)
+                        {
+                            <option value="@loc">@loc</option>
+                        }
+                    </select>
+                    <button type="submit" class="btn btn-sm btn-outline-secondary text-nowrap">Relocate</button>
+                </div>
+                <div id="recDrawerStagingDetailWrap" data-yard-location-detail-wrap class="d-none" hidden>
+                    <input type="text" name="stagingLocationDetail" id="recDrawerStagingDetail"
+                           class="form-control form-control-sm" data-yard-location-detail
+                           placeholder="Location detail (required for Floor / Bin / Other)" />
+                </div>
             </form>
         </div>
     </div>
@@ -955,16 +997,20 @@
                         </div>
 
                         <!-- Staging Location Confirmation -->
-                        <div class="col-md-6">
-                            <label class="form-label fw-semibold small">Yard Staging Location</label>
-                            <select name="stagingLocation" id="verifyStagingInput" class="form-select">
-                                <option value="Walkway">📍 Walkway (Immediate Receiving Pad)</option>
-                                <option value="Bay 1 - Receiving Floor">📍 Bay 1 - Receiving Floor</option>
-                                <option value="Bay 2 - Fabrication Staging">📍 Bay 2 - Fabrication Staging</option>
-                                <option value="Yard Row A - Pipe Racks">📍 Yard Row A - Pipe Racks</option>
-                                <option value="Yard Row B - Large Equipment">📍 Yard Row B - Large Equipment</option>
-                                <option value="Quarantine / Inspection Pad">📍 Quarantine / Inspection Pad</option>
+                        <div class="col-md-6" data-yard-location-group>
+                            <label class="form-label fw-semibold small">Yard Staging Location <span class="text-danger">*</span></label>
+                            <select name="stagingLocation" id="verifyStagingInput" class="form-select"
+                                    data-yard-location-select data-yard-location-target="verifyStagingDetailWrap" required>
+                                @foreach (var loc in MaterialsAlstar.Services.YardLocationsCatalog.AllLocations)
+                                {
+                                    <option value="@loc">@loc</option>
+                                }
                             </select>
+                            <div id="verifyStagingDetailWrap" data-yard-location-detail-wrap class="mt-2 d-none" hidden>
+                                <input type="text" name="stagingLocationDetail" id="verifyStagingDetail"
+                                       class="form-control form-control-sm" data-yard-location-detail
+                                       placeholder="Location detail (required for Floor / Bin / Other)" />
+                            </div>
                         </div>
 
                         <!-- Admin Verification Notes -->
@@ -977,9 +1023,18 @@
 
                 <div class="modal-footer bg-light">
                     <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
-                    <button type="submit" class="btn btn-success fw-bold">
-                        <i class="bi bi-check-circle me-1"></i> Approve &amp; Move to Receiving Queue
-                    </button>
+                    @if (Model.CurrentPersona.IsYardOrDevAdmin)
+                    {
+                        <button type="submit" class="btn btn-success fw-bold">
+                            <i class="bi bi-check-circle me-1"></i> Approve &amp; Move to Receiving Queue
+                        </button>
+                    }
+                    else
+                    {
+                        <span class="badge bg-warning-subtle text-dark border border-warning px-3 py-2">
+                            <i class="bi bi-lock-fill me-1"></i>Materials Admin Sign-Off Required
+                        </span>
+                    }
                 </div>
             </form>
         </div>
@@ -1244,15 +1299,25 @@
             </div>
 
             <div class="modal-footer bg-light d-flex flex-wrap justify-content-between align-items-center py-2 px-3 gap-2">
-                <button type="button" class="btn btn-outline-danger btn-sm" onclick="returnInspectionForRevision()">
-                    <i class="bi bi-arrow-return-left me-1"></i> Return for Revision
-                </button>
-                <div class="d-flex align-items-center gap-2">
-                    <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Close</button>
-                    <button type="button" class="btn btn-success fw-bold px-3 py-1 text-nowrap" onclick="submitAdminApproval()">
-                        <i class="bi bi-check-circle-fill me-1"></i> Approve &amp; Commit to Inventory
+                @if (Model.CurrentPersona.IsYardOrDevAdmin)
+                {
+                    <button type="button" class="btn btn-outline-danger btn-sm" onclick="returnInspectionForRevision()">
+                        <i class="bi bi-arrow-return-left me-1"></i> Return for Revision
                     </button>
-                </div>
+                    <div class="d-flex align-items-center gap-2">
+                        <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Close</button>
+                        <button type="button" class="btn btn-success fw-bold px-3 py-1 text-nowrap" onclick="submitAdminApproval()">
+                            <i class="bi bi-check-circle-fill me-1"></i> Approve &amp; Commit to Inventory
+                        </button>
+                    </div>
+                }
+                else
+                {
+                    <span class="badge bg-warning-subtle text-dark border border-warning px-3 py-2">
+                        <i class="bi bi-lock-fill me-1"></i>Materials Admin Sign-Off Required
+                    </span>
+                    <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Close</button>
+                }
             </div>
         </div>
     </div>
@@ -1265,12 +1330,61 @@
 
 @section Scripts {
 <script>
+    window.ALSTAR_YARD_LOCATIONS = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(MaterialsAlstar.Services.YardLocationsCatalog.AllLocations));
+
+    function parseYardLocation(storedLocation, allowQuarantine) {
+        if (!storedLocation || !String(storedLocation).trim()) {
+            return { base: 'Walkway', detail: '' };
+        }
+        var trimmed = String(storedLocation).trim();
+        var canonicalList = window.ALSTAR_YARD_LOCATIONS || [];
+        function findCanonical(candidate) {
+            if (allowQuarantine && candidate.toLowerCase() === 'quarantine') return 'Quarantine';
+            for (var i = 0; i < canonicalList.length; i++) {
+                if (canonicalList[i].toLowerCase() === candidate.toLowerCase()) return canonicalList[i];
+            }
+            return null;
+        }
+        var colonIdx = trimmed.indexOf(':');
+        if (colonIdx > 0) {
+            var left = trimmed.slice(0, colonIdx).trim();
+            var right = trimmed.slice(colonIdx + 1).trim();
+            var cLeft = findCanonical(left);
+            if (cLeft) return { base: cLeft, detail: right };
+        }
+        var exact = findCanonical(trimmed);
+        if (exact) return { base: exact, detail: '' };
+        var parenOpen = trimmed.indexOf('(');
+        if (parenOpen > 0 && trimmed.endsWith(')')) {
+            var prefix = trimmed.slice(0, parenOpen).trim();
+            var cPrefix = findCanonical(prefix);
+            if (cPrefix) return { base: cPrefix, detail: trimmed.slice(parenOpen + 1, -1).trim() };
+        }
+        if (/^\d[A-Za-z]\d+$/.test(trimmed)) {
+            return { base: 'Warehouse Bin', detail: trimmed.toUpperCase() };
+        }
+        return { base: 'Other', detail: trimmed };
+    }
+
+    function applyParsedLocationToControls(selectEl, detailEl, storedLocation, allowQuarantine) {
+        if (!selectEl) return;
+        var parsed = parseYardLocation(storedLocation, allowQuarantine);
+        selectEl.value = parsed.base;
+        if (detailEl) detailEl.value = parsed.detail || '';
+        if (window.AlstarLocations) window.AlstarLocations.syncSelect(selectEl);
+    }
+
     function openReceivingDrawerFromRow(row) {
         var d = row.dataset;
         document.getElementById('recDrawerEntryId').value = d.id;
         document.getElementById('recDrawerJpKey').innerText = d.jpkey;
         document.getElementById('recDrawerVendor').innerText = d.vendor;
         document.getElementById('recDrawerStaging').innerText = d.staging;
+        applyParsedLocationToControls(
+            document.getElementById('recDrawerStagingSelect'),
+            document.getElementById('recDrawerStagingDetail'),
+            d.staging,
+            false);
         document.getElementById('recDrawerJob').innerText = d.job;
         document.getElementById('recDrawerPo').innerText = d.po;
         document.getElementById('recDrawerSlip').innerText = d.slip;
@@ -1327,7 +1441,11 @@
         document.getElementById('verifySlipBol').innerText = d.slip + ' / ' + d.bol;
         document.getElementById('verifyJobInput').value = d.job || '';
         document.getElementById('verifyLoadTypeInput').value = d.loadtype || 'General Materials';
-        document.getElementById('verifyStagingInput').value = d.staging || 'Walkway';
+        applyParsedLocationToControls(
+            document.getElementById('verifyStagingInput'),
+            document.getElementById('verifyStagingDetail'),
+            d.staging || 'Walkway',
+            false);
 
         if (window.resetJobSearchableDropdown) {
             window.resetJobSearchableDropdown(d.job || '');
@@ -2169,8 +2287,85 @@
         }
 
         updateSummaryMetrics();
+        if (window.AlstarLocations) window.AlstarLocations.syncAll();
     }
     window.renderInspectionTable = renderInspectionLines;
+
+    function buildLineLocationControlHtml(prefix, idx, line) {
+        var allowQuarantine = !!line.hasError;
+        var parsed = parseYardLocation(line.storageLocation || '', allowQuarantine || String(line.storageLocation || '').trim().toLowerCase() === 'quarantine');
+        var canonicalList = window.ALSTAR_YARD_LOCATIONS || [];
+        var opts = canonicalList.map(function(loc) {
+            return '<option value="' + escapeHtml(loc) + '"' + (parsed.base === loc ? ' selected' : '') + '>' + escapeHtml(loc) + '</option>';
+        }).join('');
+        if (allowQuarantine || parsed.base === 'Quarantine') {
+            opts += '<option value="Quarantine"' + (parsed.base === 'Quarantine' ? ' selected' : '') + '>Quarantine</option>';
+        }
+        var needsDetail = window.AlstarLocations
+            ? window.AlstarLocations.requiresDetail(parsed.base)
+            : (parsed.base === 'Warehouse Floor' || parsed.base === 'Warehouse Bin' || parsed.base === 'Other');
+        var detailPlaceholder = window.AlstarLocations
+            ? window.AlstarLocations.placeholderFor(parsed.base)
+            : 'Location detail';
+        var selectId = 'insp_' + prefix + '_storageBase_' + idx;
+        var detailWrapId = 'insp_' + prefix + '_storageDetailWrap_' + idx;
+        var detailId = 'insp_' + prefix + '_storageDetail_' + idx;
+
+        return '<div class="d-flex flex-column gap-1" data-yard-location-group>' +
+            '<select class="form-select form-select-sm font-monospace" ' +
+                'id="' + selectId + '" ' +
+                'data-yard-location-select ' +
+                'data-yard-location-target="' + detailWrapId + '" ' +
+                'onchange="updateLineLocationFromControls(' + idx + ', \'' + prefix + '\')">' +
+                opts +
+            '</select>' +
+            '<div id="' + detailWrapId + '" data-yard-location-detail-wrap class="' + (needsDetail ? '' : 'd-none') + '"' + (needsDetail ? '' : ' hidden') + '>' +
+                '<input type="text" class="form-control form-control-sm font-monospace" ' +
+                    'id="' + detailId + '" ' +
+                    'data-yard-location-detail ' +
+                    'placeholder="' + escapeHtml(detailPlaceholder) + '" ' +
+                    'value="' + escapeHtml(parsed.detail || '') + '" ' +
+                    (needsDetail ? 'required ' : '') +
+                    'oninput="updateLineLocationFromControls(' + idx + ', \'' + prefix + '\')" />' +
+            '</div>' +
+        '</div>';
+    }
+
+    function updateLineLocationFromControls(idx, sourcePrefix) {
+        if (!window.currentInspectionLines || !window.currentInspectionLines[idx]) return;
+        var line = window.currentInspectionLines[idx];
+        var baseEl = document.getElementById('insp_' + sourcePrefix + '_storageBase_' + idx);
+        var detailEl = document.getElementById('insp_' + sourcePrefix + '_storageDetail_' + idx);
+        var baseVal = baseEl ? baseEl.value : 'Walkway';
+        var detailVal = detailEl ? detailEl.value.trim() : '';
+
+        var needsDetail = window.AlstarLocations
+            ? window.AlstarLocations.requiresDetail(baseVal)
+            : (baseVal === 'Warehouse Floor' || baseVal === 'Warehouse Bin' || baseVal === 'Other');
+
+        if (!needsDetail) {
+            detailVal = '';
+            if (detailEl) detailEl.value = '';
+        }
+
+        line.storageLocationDetail = detailVal;
+        line.storageLocation = (needsDetail && detailVal) ? (baseVal + ': ' + detailVal) : baseVal;
+
+        if (window.AlstarLocations && baseEl) {
+            window.AlstarLocations.syncSelect(baseEl);
+        }
+
+        var otherPrefix = sourcePrefix === 'line' ? 'card' : 'line';
+        var otherBase = document.getElementById('insp_' + otherPrefix + '_storageBase_' + idx);
+        var otherDetail = document.getElementById('insp_' + otherPrefix + '_storageDetail_' + idx);
+        if (otherBase) {
+            otherBase.value = baseVal;
+            if (otherDetail) otherDetail.value = detailVal;
+            if (window.AlstarLocations) window.AlstarLocations.syncSelect(otherBase);
+        }
+
+        triggerDebouncedSave();
+    }
 
     function buildInspectionRowHtml(line, idx, isFullyReceived) {
         var bomKey = (line.bomId || '').trim().toLowerCase();
@@ -2276,12 +2471,9 @@
                     'oninput="updateLineField(' + idx + ', \'serialNumber\', this.value)" />' +
                 serialChipsHtml +
             '</td>' +
-            // Bin Location
+            // Bin Location (23 Canonical Locations + Conditional Detail)
             '<td>' +
-                '<input type="text" class="form-control form-control-sm font-monospace" list="dl_all_bin_locations" ' +
-                    'id="insp_line_storageLocation_' + idx + '" ' +
-                    'placeholder="e.g. 4 D 2 2" value="' + escapeHtml(line.storageLocation || '') + '" ' +
-                    'oninput="updateLineField(' + idx + ', \'storageLocation\', this.value)" />' +
+                buildLineLocationControlHtml('line', idx, line) +
                 binChipsHtml +
             '</td>' +
             // Line Notes
@@ -2421,13 +2613,10 @@
                         'oninput="updateLineField(' + idx + ', \'heatNumber\', this.value)" />' +
                     htChipsHtml +
                 '</div>' +
-                // Bin Location
+                // Bin Location (23 Canonical Locations + Conditional Detail)
                 '<div class="col-12 col-sm-6">' +
-                    '<label class="form-label small text-muted mb-0 fw-semibold" style="font-size: 11px;">Storage Location (Bin)</label>' +
-                    '<input type="text" class="form-control form-control-sm font-monospace" list="dl_all_bin_locations" ' +
-                        'id="insp_card_storageLocation_' + idx + '" ' +
-                        'placeholder="e.g. 4 D 2 2" value="' + escapeHtml(line.storageLocation || '') + '" ' +
-                        'oninput="updateLineField(' + idx + ', \'storageLocation\', this.value)" />' +
+                    '<label class="form-label small text-muted mb-0 fw-semibold" style="font-size: 11px;">Storage Location (23 Yard Locations)</label>' +
+                    buildLineLocationControlHtml('card', idx, line) +
                     binChipsHtml +
                 '</div>' +
                 // Serial / Tag #
@@ -2468,7 +2657,13 @@
 
         if (field === 'hasError') {
             window.currentInspectionLines[idx].manuallyToggledError = true;
+            if (!value && String(window.currentInspectionLines[idx].storageLocation || '').trim().toLowerCase() === 'quarantine') {
+                window.currentInspectionLines[idx].storageLocation = 'Walkway';
+                window.currentInspectionLines[idx].storageLocationDetail = '';
+            }
+            renderInspectionLines();
             saveDraftToServer();
+            return;
         }
 
         // Synchronize Table Input (if present)
@@ -2526,6 +2721,24 @@
 
     function autofillField(idx, field, value) {
         if (!window.currentInspectionLines || !window.currentInspectionLines[idx]) return;
+        if (field === 'storageLocation') {
+            var line = window.currentInspectionLines[idx];
+            var parsed = parseYardLocation(value, !!line.hasError);
+            line.storageLocationDetail = parsed.detail || '';
+            line.storageLocation = parsed.detail ? (parsed.base + ': ' + parsed.detail) : parsed.base;
+            applyParsedLocationToControls(
+                document.getElementById('insp_line_storageBase_' + idx),
+                document.getElementById('insp_line_storageDetail_' + idx),
+                line.storageLocation,
+                !!line.hasError);
+            applyParsedLocationToControls(
+                document.getElementById('insp_card_storageBase_' + idx),
+                document.getElementById('insp_card_storageDetail_' + idx),
+                line.storageLocation,
+                !!line.hasError);
+            triggerDebouncedSave();
+            return;
+        }
         updateLineField(idx, field, value);
 
         var tableEl = document.getElementById('insp_line_' + field + '_' + idx);
@@ -2714,6 +2927,19 @@
             }
         }
 
+        for (var i = 0; i < window.currentInspectionLines.length; i++) {
+            var ln = window.currentInspectionLines[i];
+            var qtyRec = parseFloat(ln.quantityReceivedThisShipment) || 0;
+            var parsedLoc = parseYardLocation(ln.storageLocation || '', !!ln.hasError);
+            var needsDetail = window.AlstarLocations
+                ? window.AlstarLocations.requiresDetail(parsedLoc.base)
+                : (parsedLoc.base === 'Warehouse Floor' || parsedLoc.base === 'Warehouse Bin' || parsedLoc.base === 'Other');
+            if ((qtyRec > 0 || (ln.storageLocation && ln.storageLocation.trim() !== '')) && needsDetail && !parsedLoc.detail) {
+                alert('Line ' + (ln.poLineNumber || (i + 1)) + ': Please enter required location detail for "' + parsedLoc.base + '".');
+                return;
+            }
+        }
+
         var payload = {
             entryId: window.currentInspectionEntryId,
             receiverName: inspector,
@@ -2736,7 +2962,11 @@
             body: JSON.stringify(payload)
         })
         .then(function(res) {
-            if (!res.ok) throw new Error('HTTP ' + res.status);
+            if (!res.ok) {
+                return res.json().catch(function() { return {}; }).then(function(errBody) {
+                    throw new Error(errBody.error || ('HTTP ' + res.status));
+                });
+            }
             return res.json();
         })
         .then(function(data) {
@@ -2752,7 +2982,7 @@
         })
         .catch(function(err) {
             console.error(err);
-            alert('Error submitting inspection report. Please check server logs.');
+            alert(err && err.message ? err.message : 'Error submitting inspection report. Please check server logs.');
             if (submitBtn) {
                 submitBtn.disabled = false;
                 submitBtn.innerHTML = '<i class="bi bi-send-check me-1"></i> Submit Inspection for Admin Approval';
