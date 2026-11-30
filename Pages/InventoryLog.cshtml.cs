@@ -948,6 +948,12 @@ public class InventoryLogModel : PageModel
         {
             normalizedDestYard = null;
         }
+        else if (!string.IsNullOrWhiteSpace(normalizedDestYard) &&
+                 string.Equals(normalizedDestYard, originYard, StringComparison.OrdinalIgnoreCase))
+        {
+            SetTempData("WarningMessage", "Origin Yard and Target Yard cannot be the same for an Inter-Yard transfer.");
+            return RedirectToPage(new { SelectedTab = targetTab, YardFilter = targetYard, SortBy, SortDir });
+        }
 
         string effectiveJobNumber = !string.IsNullOrWhiteSpace(jobNumber)
             ? jobNumber.Trim()
