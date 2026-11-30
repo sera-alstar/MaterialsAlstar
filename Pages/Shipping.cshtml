@@ -1575,21 +1575,24 @@ Calgary, AB T3S 0A2</textarea>
                         </div>
 
                         <div class="col-md-2">
-                            <label class="form-label fw-bold text-dark small mb-1">Load Type</label>
-                            <select id="pickListType" class="form-select form-select-sm">
-                                <option value="Shiploose" selected>Shiploose</option>
+                            <label class="form-label fw-bold text-dark small mb-1">
+                                Load Type <span class="text-danger">*</span>
+                            </label>
+                            <select id="pickListType" class="form-select form-select-sm" required>
+                                <option value="">Select load type...</option>
+                                <option value="Shiploose">Shiploose</option>
                                 <option value="Assembly">Assembly</option>
                             </select>
                         </div>
 
                         <div class="col-md-3">
                             <label class="form-label fw-bold text-dark small mb-1">Priorities</label>
-                            <input type="text" id="pickListPriorities" class="form-control form-control-sm font-monospace" value="101" placeholder="e.g. 101 or 1, 3-5" />
+                            <input type="text" id="pickListPriorities" class="form-control form-control-sm font-monospace" placeholder="e.g. 1, 21, 501" />
                         </div>
 
                         <div class="col-md-2">
                             <label class="form-label fw-bold text-dark small mb-1">Control #</label>
-                            <input type="text" id="pickListControlNumber" class="form-control form-control-sm font-monospace" placeholder="Optional" />
+                            <input type="text" id="pickListControlNumber" class="form-control form-control-sm font-monospace" placeholder="e.g. 4012A, 12012D, 13011A.1" />
                         </div>
 
                         <div class="col-md-5">
@@ -2650,8 +2653,8 @@ Calgary, AB T3S 0A2</textarea>
             document.getElementById('pickListDestDept').value = 'Driver / External Client';
             document.getElementById('pickListDestYard').value = '';
             document.getElementById('pickListShipTo').value = '';
-            document.getElementById('pickListType').value = 'Shiploose';
-            document.getElementById('pickListPriorities').value = '101';
+            document.getElementById('pickListType').value = '';
+            document.getElementById('pickListPriorities').value = '';
             document.getElementById('pickListControlNumber').value = '';
             document.getElementById('pickListNotes').value = '';
             document.getElementById('pickListStockSearchInput').value = '';
@@ -2718,8 +2721,8 @@ Calgary, AB T3S 0A2</textarea>
                     var safeDestYard = (data.destinationYard && data.destinationYard.toLowerCase() !== (data.originYard || '').toLowerCase()) ? data.destinationYard : '';
                     document.getElementById('pickListDestYard').value = safeDestYard;
                     document.getElementById('pickListShipTo').value = data.shipTo || '';
-                    document.getElementById('pickListType').value = (data.type && data.type.toLowerCase() === 'assembly') ? 'Assembly' : 'Shiploose';
-                    document.getElementById('pickListPriorities').value = data.priorities || '101';
+                    document.getElementById('pickListType').value = data.type || '';
+                    document.getElementById('pickListPriorities').value = data.priorities || '';
                     document.getElementById('pickListControlNumber').value = data.controlNumber || '';
                     document.getElementById('pickListNotes').value = data.notes || '';
                     document.getElementById('pickListStockResultsBox').classList.add('d-none');
@@ -2977,6 +2980,15 @@ Calgary, AB T3S 0A2</textarea>
             var mode = document.getElementById('pickListMode').value;
             var dept = document.getElementById('pickListDestDept').value;
             var destYard = document.getElementById('pickListDestYard').value;
+            var loadType = (document.getElementById('pickListType').value || '').trim();
+
+            if (!loadType) {
+                showPickListError('Please select a Load Type.');
+                var typeEl = document.getElementById('pickListType');
+                if (typeEl) typeEl.focus();
+                return;
+            }
+
             if (dept === 'Driver / Inter-Yard' && !destYard) {
                 showPickListError('Select a Target Alstar Yard when Destination is Driver / Inter-Yard.');
                 return;
@@ -2988,8 +3000,8 @@ Calgary, AB T3S 0A2</textarea>
             formData.append('destinationDepartment', dept);
             formData.append('destinationYard', destYard);
             formData.append('shipTo', document.getElementById('pickListShipTo').value || '');
-            formData.append('type', document.getElementById('pickListType').value || 'Shiploose');
-            formData.append('priorities', document.getElementById('pickListPriorities').value || '101');
+            formData.append('type', loadType);
+            formData.append('priorities', document.getElementById('pickListPriorities').value || '');
             formData.append('controlNumber', document.getElementById('pickListControlNumber').value || '');
             formData.append('notes', document.getElementById('pickListNotes').value || '');
             formData.append('linesJson', JSON.stringify(pickListLines));

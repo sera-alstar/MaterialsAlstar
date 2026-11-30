@@ -1705,4 +1705,53 @@ public class ShippingLogTests
         var badReq = Assert.IsType<BadRequestObjectResult>(resultPickList);
         Assert.Contains("Origin Yard and Target Yard cannot be the same", badReq.Value?.ToString() ?? "");
     }
+
+    [Fact]
+    public async Task CreatePickList_RequiresLoadType_AndAllowsBlankPriorities()
+    {
+        var dbName = $"ShippingTest_PickListTypeAndPriorities_{Guid.NewGuid()}";
+        await using var db = CreateInMemoryDb(dbName);
+        var adminSvc = new UserPersonaService("admin-shep-north");
+        var adminPage = new ShippingModel(db, adminSvc);
+        AttachHttpContext(adminPage);
+
+        // 1. Missing type should be rejected with BadRequest
+        var missingTypeResult = await adminPage.OnPostCreatePickListAsync(
+            jobNumber: "251078C",
+            originYard: "Shep North",
+            destinationDepartment: "Driver / External Client",
+            destinationYard: null,
+            shipTo: "CNRL",
+            type: "",
+            priorities: "",
+            controlNumber: "4012A",
+            notes: "Test missing type",
+            linesJson: "[{\"Description\":\"Test Line\",\"Quantity\":1,\"IsCustomLine\":true}]");
+
+        var badReq = Assert.IsType<BadRequestObjectResult>(missingTypeResult);
+        Assert.Contains("Load Type is required", badReq.Value?.ToString() ?? "");
+
+        // 2. Blank priorities should succeed and not default to 101
+        var validResult = await adminPage.OnPostCreatePickListAsync(
+            jobNumber: "251078C",
+            originYard: "Shep North",
+            destinationDepartment: "Driver / External Client",
+            destinationYard: null,
+            shipTo: "CNRL",
+            type: "Shiploose",
+            priorities: "",
+            controlNumber: "13011A.1",
+            notes: "Test blank priorities",
+            linesJson: "[{\"Description\":\"Test Line\",\"Quantity\":1,\"IsCustomLine\":true}]");
+
+        var jsonRes = Assert.IsType<JsonResult>(validResult);
+        dynamic val = jsonRes.Value!;
+        Assert.True((bool)val.GetType().GetProperty("success")!.GetValue(val)!);
+        int bolId = (int)val.GetType().GetProperty("bolId")!.GetValue(val)!;
+
+        var createdBol = await db.BillsOfLading.AsNoTracking().SingleAsync(b => b.Id == bolId);
+        Assert.Equal(string.Empty, createdBol.Priorities);
+        Assert.Equal("Shiploose", createdBol.Type);
+        Assert.Equal("13011A.1", createdBol.ControlNumber);
+    }
 }
