@@ -19,6 +19,8 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\HUB.Core\HUB.Core.csproj" />
+    <ProjectReference Include="..\HUB.Modules.Materials\HUB.Modules.Materials.csproj" />
     <ProjectReference Include="..\MaterialsAlstar.csproj" />
   </ItemGroup>
 

@@ -1,9 +1,17 @@
+using HUB.Core.Interfaces;
+using HUB.Core.Services;
+using HUB.Modules.Materials;
+using MaterialsAlstar.Controllers;
 using MaterialsAlstar.Data;
 using MaterialsAlstar.Models;
 using MaterialsAlstar.Services;
+using MaterialsAlstar.ViewModels;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.FileProviders;
 using Xunit;
 
@@ -215,5 +223,146 @@ public class SharedContractSmokeTests
         Assert.True(cnrlJob.MatchesClientJobScope("CNRL", "251078"));
         Assert.False(cnrlJob.MatchesClientJobScope("CNRL", "251082C"));
         Assert.False(cnrlJob.MatchesClientJobScope("Cenovus", "261073C"));
+    }
+
+    [Fact]
+    public void AlstarHub_MaterialsModule_ImplementsIHUBModuleContract_MenusAndWidgets()
+    {
+        IHUBModule module = new MaterialsModule();
+        Assert.Equal("materials", module.ModuleId);
+        Assert.False(string.IsNullOrWhiteSpace(module.DisplayName));
+        Assert.False(string.IsNullOrWhiteSpace(module.IconClass));
+
+        var menus = module.GetMenuItems().ToList();
+        Assert.Equal(7, menus.Count);
+        Assert.Equal(
+            new[] { "Materials", "OrderingLog", "ReceivingLog", "ErrorLog", "InventoryLog", "KittingLog", "Shipping" },
+            menus.Select(m => m.Controller).ToArray());
+        Assert.All(menus, m => Assert.Equal("Index", m.Action));
+
+        var invMenu = menus.Single(m => m.Controller == "InventoryLog");
+        Assert.NotEmpty(invMenu.SubMenuItems);
+
+        var widgets = module.GetDashboardWidgets().ToList();
+        Assert.Equal(4, widgets.Count);
+        Assert.All(widgets, w =>
+        {
+            Assert.Equal("materials", w.ModuleId);
+            Assert.StartsWith("materials_", w.WidgetId);
+            Assert.False(string.IsNullOrWhiteSpace(w.Controller));
+        });
+    }
+
+    [Fact]
+    public void AlstarHub_AppDbContext_EnforcesMaterialsSnakeCaseTableNamingConvention()
+    {
+        var options = new DbContextOptionsBuilder<AppDbContext>()
+            .UseInMemoryDatabase($"TableConvention_{Guid.NewGuid()}")
+            .Options;
+
+        using var db = new AppDbContext(options);
+
+        Assert.Equal("materials_items", db.Model.FindEntityType(typeof(MaterialItem))!.GetTableName());
+        Assert.Equal("materials_expected_orders", db.Model.FindEntityType(typeof(ExpectedOrder))!.GetTableName());
+        Assert.Equal("materials_receiving_logs", db.Model.FindEntityType(typeof(ReceivingLogEntry))!.GetTableName());
+        Assert.Equal("materials_inspection_lines", db.Model.FindEntityType(typeof(InspectionLineItem))!.GetTableName());
+        Assert.Equal("materials_inspection_errors", db.Model.FindEntityType(typeof(InspectionError))!.GetTableName());
+        Assert.Equal("materials_bills_of_lading", db.Model.FindEntityType(typeof(BillOfLading))!.GetTableName());
+        Assert.Equal("materials_bol_line_items", db.Model.FindEntityType(typeof(BolLineItem))!.GetTableName());
+        Assert.Equal("materials_kitting_logs", db.Model.FindEntityType(typeof(KittingLogEntry))!.GetTableName());
+        Assert.Equal("materials_kitting_lines", db.Model.FindEntityType(typeof(KittingLineItem))!.GetTableName());
+
+        foreach (var entityType in db.Model.GetEntityTypes())
+        {
+            var tableName = entityType.GetTableName();
+            Assert.NotNull(tableName);
+            Assert.StartsWith("materials_", tableName!);
+            Assert.Equal(tableName!.ToLowerInvariant(), tableName);
+        }
+    }
+
+    [Fact]
+    public void AlstarHub_ConfigureServices_SupportsMySqlAndInMemory_NeverSqlite_AndRegistersDiscovery()
+    {
+        // 1. MySQL connection string selects MySql.EntityFrameworkCore provider (never SQLite)
+        var mySqlConfig = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["ConnectionStrings:MaterialsConnection"] = "Server=localhost;Port=3306;Database=alstar_hub;Uid=root;Pwd=example;",
+                ["MaterialsModule:AutoInitializeDatabase"] = "false"
+            })
+            .Build();
+
+        var mySqlServices = new ServiceCollection();
+        mySqlServices.AddSingleton<IWebHostEnvironment>(new FakeEnv("Development"));
+        mySqlServices.AddControllersWithViews().DiscoverAndRegisterModules(mySqlServices, mySqlConfig);
+
+        using (var sp = mySqlServices.BuildServiceProvider())
+        {
+            var registry = sp.GetRequiredService<IModuleRegistry>();
+            Assert.NotNull(registry.GetModule("materials"));
+            Assert.True(registry.IsModuleEnabled("materials"));
+
+            using var scope = sp.CreateScope();
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            Assert.Contains("MySql", db.Database.ProviderName ?? string.Empty, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("Sqlite", db.Database.ProviderName ?? string.Empty, StringComparison.OrdinalIgnoreCase);
+        }
+
+        // 2. Empty connection string falls back cleanly to InMemory provider (never SQLite)
+        var inMemConfig = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["MaterialsModule:AutoInitializeDatabase"] = "false"
+            })
+            .Build();
+
+        var inMemServices = new ServiceCollection();
+        inMemServices.AddSingleton<IWebHostEnvironment>(new FakeEnv("Development"));
+        inMemServices.AddControllersWithViews().DiscoverAndRegisterModules(inMemServices, inMemConfig);
+
+        using (var sp = inMemServices.BuildServiceProvider())
+        {
+            using var scope = sp.CreateScope();
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            Assert.Equal("Microsoft.EntityFrameworkCore.InMemory", db.Database.ProviderName);
+        }
+    }
+
+    [Fact]
+    public async Task AlstarHub_AllSevenMvcControllers_ReturnStronglyTypedViewModels()
+    {
+        var options = new DbContextOptionsBuilder<AppDbContext>()
+            .UseInMemoryDatabase($"MvcControllersSmoke_{Guid.NewGuid()}")
+            .Options;
+
+        await using var db = new AppDbContext(options);
+        DbInitializer.Initialize(db);
+        var env = new FakeEnv("Development");
+        var persona = new UserPersonaService("dev-admin");
+        var shipSvc = new ShippingService(db);
+        var kitSync = new KittingSyncService(db, shipSvc);
+        var errSvc = new ErrorLogService(db);
+
+        var homeRes = Assert.IsType<ViewResult>(await new MaterialsController(db, persona).Index());
+        Assert.IsType<MaterialsIndexViewModel>(homeRes.Model);
+
+        var orderRes = Assert.IsType<ViewResult>(await new OrderingLogController(db, env, persona).Index());
+        Assert.IsType<OrderingLogViewModel>(orderRes.Model);
+
+        var recRes = Assert.IsType<ViewResult>(await new ReceivingLogController(db, env, persona).Index());
+        Assert.IsType<ReceivingLogViewModel>(recRes.Model);
+
+        var errRes = Assert.IsType<ViewResult>(await new ErrorLogController(db, errSvc, persona).Index());
+        Assert.IsType<ErrorLogViewModel>(errRes.Model);
+
+        var invRes = Assert.IsType<ViewResult>(await new InventoryLogController(db, persona, kitSync).Index());
+        Assert.IsType<InventoryLogViewModel>(invRes.Model);
+
+        var kitRes = Assert.IsType<ViewResult>(await new KittingLogController(db, kitSync, shipSvc, persona).Index());
+        Assert.IsType<KittingLogViewModel>(kitRes.Model);
+
+        var shipRes = Assert.IsType<ViewResult>(await new ShippingController(db, persona, kitSync).Index());
+        Assert.IsType<ShippingViewModel>(shipRes.Model);
     }
 }

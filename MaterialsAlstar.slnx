@@ -1,4 +1,6 @@
 <Solution>
+  <Project Path="HUB.Core/HUB.Core.csproj" />
+  <Project Path="HUB.Modules.Materials/HUB.Modules.Materials.csproj" />
   <Project Path="MaterialsAlstar.csproj" />
   <Project Path="MaterialsAlstar.Tests/MaterialsAlstar.Tests.csproj" />
 </Solution>

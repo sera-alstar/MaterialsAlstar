@@ -7,7 +7,7 @@ using MaterialsAlstar.Data;
 using MaterialsAlstar.Models;
 using MaterialsAlstar.Pages;
 using MaterialsAlstar.Services;
-using static MaterialsAlstar.Pages.ReceivingLogModel;
+using static MaterialsAlstar.ViewModels.ReceivingLogViewModel;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.ViewFeatures;
