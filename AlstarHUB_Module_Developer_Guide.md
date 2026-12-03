@@ -92,10 +92,6 @@ public void ConfigureServices(IServiceCollection services, IConfiguration config
         {
             options.UseMySQL(connectionString);
         }
-        else if (!string.IsNullOrEmpty(connectionString) && connectionString.Contains("Data Source=", StringComparison.OrdinalIgnoreCase))
-        {
-            options.UseSqlite(connectionString);
-        }
         else
         {
             options.UseInMemoryDatabase("AdministrationModuleDb");
