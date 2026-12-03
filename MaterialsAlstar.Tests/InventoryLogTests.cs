@@ -335,7 +335,7 @@ public class InventoryLogTests
 
         var createdBol = await db.BillsOfLading.FirstOrDefaultAsync();
         Assert.NotNull(createdBol);
-        Assert.StartsWith("AO", createdBol!.BolNumber);
+        Assert.StartsWith("BOL-251078-SN-SS-", createdBol!.BolNumber);
         Assert.Equal("Shep North", createdBol.OriginYard);
         Assert.Equal("Shep South", createdBol.DestinationYard);
         Assert.Equal("Alstar Group - Shep South Yard", createdBol.ShipTo);

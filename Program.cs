@@ -4,12 +4,31 @@ using MaterialsAlstar.Data;
 var builder = WebApplication.CreateBuilder(args);
 
 // Add services to the container.
-builder.Services.AddRazorPages();
+builder.Services.AddRazorPages(options =>
+{
+    options.Conventions.AddPageRoute("/ReportingDashboard", "");
+});
+builder.Services.AddMemoryCache();
+builder.Services.AddDataProtection();
+builder.Services.AddHttpClient();
 builder.Services.AddAntiforgery(options =>
 {
     options.HeaderName = "RequestVerificationToken";
 });
 builder.Services.AddHttpContextAccessor();
+builder.Services.AddAuthentication(MaterialsAlstar.Services.PersonaForbidAuthenticationHandler.SchemeName)
+    .AddScheme<Microsoft.AspNetCore.Authentication.AuthenticationSchemeOptions, MaterialsAlstar.Services.PersonaForbidAuthenticationHandler>(
+        MaterialsAlstar.Services.PersonaForbidAuthenticationHandler.SchemeName,
+        _ => { });
+builder.Services.AddSingleton<MaterialsAlstar.Services.IDatabaseModeService, MaterialsAlstar.Services.DatabaseModeService>();
+builder.Services.AddSingleton<MaterialsAlstar.Services.LiveDatabasePersistenceService>();
+builder.Services.AddSingleton<MaterialsAlstar.Services.DatabaseSchemaCatalog>(sp =>
+    new MaterialsAlstar.Services.DatabaseSchemaCatalog(sp.GetRequiredService<MaterialsAlstar.Services.IDatabaseModeService>()));
+builder.Services.AddSingleton<MaterialsAlstar.Services.GoogleOAuthManager>();
+builder.Services.AddSingleton<MaterialsAlstar.Services.IGoogleSheetsApiAdapter, MaterialsAlstar.Services.GoogleSheetsHttpApiAdapter>();
+builder.Services.AddSingleton<MaterialsAlstar.Services.GoogleSheetsSyncService>();
+builder.Services.AddHostedService<MaterialsAlstar.Services.GoogleSheetsSyncHostedService>();
+builder.Services.AddScoped<MaterialsAlstar.Services.SpreadsheetImportEngine>();
 builder.Services.AddScoped<MaterialsAlstar.Services.IUserPersonaService>(sp =>
     new MaterialsAlstar.Services.UserPersonaService(
         sp.GetRequiredService<IHttpContextAccessor>(),
@@ -18,20 +37,52 @@ builder.Services.AddScoped<MaterialsAlstar.Services.IErrorLogService, MaterialsA
 builder.Services.AddScoped<MaterialsAlstar.Services.ShippingService>();
 builder.Services.AddScoped<MaterialsAlstar.Services.KittingSyncService>();
 
-// Configure EF Core with In-Memory Database for local testing
-builder.Services.AddDbContext<AppDbContext>(options =>
+// Dynamic Database Context switching between blank/imported Live DB ("MaterialsAlstarDb_Live")
+// and seeded Test Mock DB ("MaterialsAlstarDb_Test"), with auto-persistence on Live DB mutations
+builder.Services.AddDbContext<AppDbContext>((sp, options) =>
 {
-    options.UseInMemoryDatabase("MaterialsAlstarDb");
+    var modeService = sp.GetRequiredService<MaterialsAlstar.Services.IDatabaseModeService>();
+    options.UseInMemoryDatabase(modeService.ActiveStoreName);
+});
+
+builder.Services.AddScoped<AppDbContext>(sp =>
+{
+    var opts = sp.GetRequiredService<DbContextOptions<AppDbContext>>();
+    var ctx = new AppDbContext(opts);
+    var modeService = sp.GetRequiredService<MaterialsAlstar.Services.IDatabaseModeService>();
+    if (modeService.IsLiveMode)
+    {
+        var livePersistence = sp.GetRequiredService<MaterialsAlstar.Services.LiveDatabasePersistenceService>();
+        ctx.OnSavedAsync = db => livePersistence.SaveFromLiveContextAsync(db);
+        ctx.OnSaved = db => livePersistence.SaveFromLiveContextAsync(db).GetAwaiter().GetResult();
+    }
+    return ctx;
 });
 
 var app = builder.Build();
 
-// Seed initial test data
+// Initialize both named stores independently:
+// 1. Test store gets full 25-job, 4-yard Mock Data
+// 2. Live store starts completely blank unless a persisted snapshot exists in App_Data/live_database.json
 using (var scope = app.Services.CreateScope())
 {
-    var services = scope.ServiceProvider;
-    var context = services.GetRequiredService<AppDbContext>();
-    DbInitializer.Initialize(context);
+    var livePersistence = scope.ServiceProvider.GetRequiredService<MaterialsAlstar.Services.LiveDatabasePersistenceService>();
+
+    var testOpts = new DbContextOptionsBuilder<AppDbContext>()
+        .UseInMemoryDatabase(MaterialsAlstar.Services.DatabaseModeService.TestStoreName)
+        .Options;
+    using (var testContext = new AppDbContext(testOpts))
+    {
+        DbInitializer.Initialize(testContext);
+    }
+
+    var liveOpts = new DbContextOptionsBuilder<AppDbContext>()
+        .UseInMemoryDatabase(MaterialsAlstar.Services.DatabaseModeService.LiveStoreName)
+        .Options;
+    using (var liveContext = new AppDbContext(liveOpts))
+    {
+        livePersistence.LoadIntoLiveContext(liveContext);
+    }
 }
 
 // Configure the HTTP request pipeline.
@@ -42,7 +93,9 @@ if (!app.Environment.IsDevelopment())
 }
 
 app.UseHttpsRedirection();
+app.UseStaticFiles();
 app.UseRouting();
+app.UseAuthentication();
 app.UseAuthorization();
 app.UseAntiforgery();
 
@@ -134,18 +187,22 @@ app.MapGet("/api/search", async (
     var orders = (await db.ExpectedOrders.AsNoTracking().ToListAsync())
         .Where(o => persona.CanAccessYard(o.DestinationYard)
             && persona.MatchesClientJobScope(o.ClientName, o.JobNumber)
-            && (Matches(o.JpKey, term) || Matches(o.PoNumber, term) || Matches(o.VendorName, term) || Matches(o.PackingSlipNumber, term) || Matches(o.JobNumber, term)))
+            && (Matches(o.OrderId, term) || Matches(o.JpKey, term) || Matches(o.PoNumber, term) || Matches(o.VendorName, term) || Matches(o.PackingSlipNumber, term) || Matches(o.JobNumber, term)))
         .Take(5);
     foreach (var o in orders)
     {
+        var isRequestStage = string.Equals(o.OrderStage, "Requested", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(o.OrderStage, "Quoting", StringComparison.OrdinalIgnoreCase);
         results.Add(new
         {
-            category = "Ordering Log",
-            icon = "bi-clock-history",
-            title = $"{o.JpKey} • {o.VendorName}",
-            subtitle = $"PO {o.PoNumber} • {o.DestinationYard} • {o.YardStatus}",
-            url = $"/OrderingLog?SearchTerm={Uri.EscapeDataString(o.JpKey)}",
-            badge = o.YardStatus,
+            category = isRequestStage ? "Ordering Dashboard" : "Expected Receiving",
+            icon = isRequestStage ? "bi-cart-plus-fill" : "bi-clock-history",
+            title = $"{o.DisplayTrackingId} • {(string.IsNullOrWhiteSpace(o.VendorName) ? o.RequestedBy : o.VendorName)}",
+            subtitle = $"PO {(string.IsNullOrWhiteSpace(o.PoNumber) ? "Pending" : o.PoNumber)} • {o.DestinationYard} • {(isRequestStage ? o.OrderStage : o.YardStatus)}",
+            url = isRequestStage
+                ? $"/OrderingDashboard?SearchTerm={Uri.EscapeDataString(o.DisplayTrackingId)}"
+                : $"/OrderingLog?SearchTerm={Uri.EscapeDataString(o.DisplayTrackingId)}",
+            badge = isRequestStage ? o.OrderStage : o.YardStatus,
             heat = (string?)null
         });
     }
@@ -153,17 +210,18 @@ app.MapGet("/api/search", async (
     var receipts = (await db.ReceivingLogs.AsNoTracking().ToListAsync())
         .Where(r => persona.CanAccessYard(r.YardName)
             && persona.MatchesClientJobScope(r.ClientName, r.JobNumber)
-            && (Matches(r.JpKey, term) || Matches(r.PoNumber, term) || Matches(r.VendorName, term) || Matches(r.PackingSlipNumber, term) || Matches(r.BolNumber, term)))
+            && (Matches(r.InspectionId, term) || Matches(r.OrderId, term) || Matches(r.JpKey, term) || Matches(r.PoNumber, term) || Matches(r.VendorName, term) || Matches(r.PackingSlipNumber, term) || Matches(r.BolNumber, term)))
         .Take(5);
     foreach (var r in receipts)
     {
+        var recKey = !string.IsNullOrWhiteSpace(r.InspectionId) ? r.InspectionId : r.JpKey;
         results.Add(new
         {
-            category = "Receiving Log",
+            category = "Ready to be Received",
             icon = "bi-geo-alt",
-            title = $"{r.JpKey} • {r.VendorName}",
+            title = $"{recKey} • {r.VendorName}",
             subtitle = $"PS {r.PackingSlipNumber} • {r.YardName} • {r.StagingLocation}",
-            url = $"/ReceivingLog?SearchTerm={Uri.EscapeDataString(r.JpKey)}",
+            url = $"/ReceivingLog?SearchTerm={Uri.EscapeDataString(recKey)}",
             badge = r.Status,
             heat = (string?)null
         });
@@ -172,17 +230,18 @@ app.MapGet("/api/search", async (
     var errors = (await db.InspectionErrors.AsNoTracking().ToListAsync())
         .Where(e => persona.CanAccessError(e.YardName, e.OriginYard)
             && persona.MatchesClientJobScope(null, e.JobNumber)
-            && (Matches(e.JpKey, term) || Matches(e.VendorName, term) || Matches(e.BomId, term) || Matches(e.HeatNumber, term) || Matches(e.ErrorDescription, term)))
+            && (Matches(e.ErrorId, term) || Matches(e.InspectionId, term) || Matches(e.OrderId, term) || Matches(e.JpKey, term) || Matches(e.VendorName, term) || Matches(e.BomId, term) || Matches(e.HeatNumber, term) || Matches(e.ErrorDescription, term)))
         .Take(5);
     foreach (var e in errors)
     {
+        var errKey = !string.IsNullOrWhiteSpace(e.ErrorId) ? e.ErrorId : e.JpKey;
         results.Add(new
         {
             category = "Error Log",
             icon = "bi-exclamation-triangle",
-            title = $"{e.JpKey} • {e.ErrorType}",
+            title = $"{errKey} • {e.ErrorType}",
             subtitle = $"{e.BomId} • Heat {e.HeatNumber} • {e.YardName}",
-            url = $"/ErrorLog?SearchTerm={Uri.EscapeDataString(e.JpKey)}",
+            url = $"/ErrorLog?SearchTerm={Uri.EscapeDataString(errKey)}",
             badge = e.Status,
             heat = string.IsNullOrWhiteSpace(e.HeatNumber) ? null : e.HeatNumber
         });
@@ -191,7 +250,7 @@ app.MapGet("/api/search", async (
     var materials = (await db.Materials.AsNoTracking().ToListAsync())
         .Where(m => persona.CanAccessYard(m.YardName)
             && persona.MatchesClientJobScope(null, m.JobNumber)
-            && (Matches(m.BomId, term) || Matches(m.Description, term) || Matches(m.HeatNumber, term) || Matches(m.BinLocation, term) || Matches(m.PoNumber, term) || Matches(m.ControlNumber, term)))
+            && (Matches(m.InventoryId, term) || Matches(m.OrderId, term) || Matches(m.InspectionId, term) || Matches(m.BomId, term) || Matches(m.Description, term) || Matches(m.HeatNumber, term) || Matches(m.BinLocation, term) || Matches(m.PoNumber, term) || Matches(m.ControlNumber, term)))
         .Take(6);
     foreach (var m in materials)
     {
@@ -199,7 +258,7 @@ app.MapGet("/api/search", async (
         {
             category = "Inventory Log",
             icon = "bi-boxes",
-            title = $"{m.BomId} • {m.Description}",
+            title = $"{(!string.IsNullOrWhiteSpace(m.InventoryId) ? m.InventoryId + " • " : "")}{m.BomId} • {m.Description}",
             subtitle = $"Bin {m.BinLocation} • Heat {m.HeatNumber} • {m.YardName} ({m.QuantityReceived:0.##} {m.Unit})",
             url = $"/InventoryLog?SearchTerm={Uri.EscapeDataString(m.BomId)}",
             badge = m.Status,
@@ -235,7 +294,7 @@ app.MapGet("/api/search", async (
     {
         results.Add(new
         {
-            category = "Shipping (BOL)",
+            category = "Shipping Log",
             icon = "bi-truck",
             title = $"{b.BolNumber} → {b.ShipTo}",
             subtitle = $"Job {b.JobNumber} • {b.OriginYard} • {b.Status}",
@@ -293,11 +352,29 @@ app.MapGet("/api/traceability", async (
         .Select(e => new { e.Id, e.JpKey, e.ErrorType, e.Status, e.BallInCourt, e.YardName, e.OriginYard, e.ErrorDescription })
         .ToList();
 
+    var recIds = matchedMaterials
+        .Where(m => m.ReceivingLogEntryId.HasValue)
+        .Select(m => m.ReceivingLogEntryId!.Value)
+        .ToHashSet();
+
     var matchedReceipts = (await db.ReceivingLogs.AsNoTracking().ToListAsync())
         .Where(r => persona.CanAccessYard(r.YardName)
             && persona.MatchesClientJobScope(r.ClientName, r.JobNumber)
-            && jpKeys.Contains(r.JpKey))
-        .Select(r => new { r.Id, r.JpKey, Vendor = r.VendorName, r.PackingSlipNumber, r.YardName, r.Status, r.MaterialsMtrCheck, r.QcMtrCheck, r.MrrNumber })
+            && (recIds.Contains(r.Id) || jpKeys.Contains(r.JpKey)))
+        .Select(r => new
+        {
+            r.Id,
+            r.JpKey,
+            Vendor = r.VendorName,
+            r.PackingSlipNumber,
+            r.YardName,
+            r.Status,
+            r.MaterialsMtrCheck,
+            r.QcMtrCheck,
+            r.MrrNumber,
+            AuditPdfPath = MaterialsAlstar.Services.UrlSafetyHelper.IsSafeAuditPdfPath(r.AuditPdfPath) ? r.AuditPdfPath : null,
+            r.AuditPdfFileName
+        })
         .Take(6)
         .ToList();
 
@@ -327,6 +404,7 @@ app.MapGet("/api/traceability", async (
     });
 });
 
+app.MapGet("/Index", () => Results.Redirect("/PipelineBreakdown"));
 app.MapStaticAssets();
 app.MapRazorPages()
    .WithStaticAssets();

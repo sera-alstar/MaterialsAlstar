@@ -29,4 +29,7 @@ public class BolLineItem
     public bool WasAddedByAdmin { get; set; } = false;
     public bool HasPickedConflict { get; set; } = false;
     public string? AdminEditNote { get; set; } = null;
+    public string InventoryId { get; set; } = string.Empty;
+    public string OrderId { get; set; } = string.Empty;
+    public string CustomFieldsJson { get; set; } = string.Empty;
 }

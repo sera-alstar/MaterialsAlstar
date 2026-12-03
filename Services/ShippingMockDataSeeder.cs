@@ -14,13 +14,15 @@ public static class ShippingMockDataSeeder
     public static List<BillOfLading> BuildActiveJobsMockBols(DateTime now)
     {
         var bols = new List<BillOfLading>();
+        var generatedBolNumbers = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         string yy = (now.Year % 100).ToString("00");
 
-        // 1. All 5 Inter-Yard Transfer Templates (AOxx.BOL101..BOL105)
+        // 1. All 5 Inter-Yard Transfer Templates (BOL-{Job6}-{Orig}-{Dest}-0001)
         var transferTemplates = ActiveJobsCatalog.GetInterYardTransferTemplates(yy);
         for (int i = 0; i < transferTemplates.Count; i++)
         {
             var tpl = transferTemplates[i];
+            generatedBolNumbers.Add(tpl.BolNumber);
             DateTime created = tpl.IsCompleted
                 ? now.AddDays(-5)
                 : now.AddHours(-(i + 1) * 4);
@@ -94,13 +96,14 @@ public static class ShippingMockDataSeeder
         for (int i = 0; i < remainingJobs.Count; i++)
         {
             var job = remainingJobs[i];
-            int bolSeq = 110 + i;
-            string bolNumber = $"AO{yy}.BOL{bolSeq:D3}";
             bool isDraft = i % 3 == 0; // Mix of Draft (unstaged) and Ready for Driver (staged)
             bool isInterYard = i % 4 == 1;
 
             string originYard = job.PrimaryYard;
             string? destYard = isInterYard ? job.SecondaryYard : null;
+            string destDept = isInterYard ? "Driver / Inter-Yard" : "Driver / External Client";
+            string bolNumber = UniqueIdService.GenerateBolId(generatedBolNumbers, job.JobNumber, originYard, destDept, destYard);
+            generatedBolNumbers.Add(bolNumber);
             string shipTo = isInterYard
                 ? $"Alstar Group - {destYard} Yard"
                 : $"{job.ClientAutoName} — Field Site ({job.JobNumber})";

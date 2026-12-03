@@ -12,6 +12,7 @@ public static class OrderingMockDataSeeder
     {
         var baseDate = refDate.Date;
         var orders = new List<ExpectedOrder>();
+        var generatedOrderIds = new List<string>();
 
         // 1. Vendor ExpectedOrders covering all 25 ActiveJobsCatalog jobs across all 4 yards
         foreach (var job in ActiveJobsCatalog.Jobs)
@@ -54,8 +55,21 @@ public static class OrderingMockDataSeeder
                     break;
             }
 
+            string purchaserType = job.Index % 4 == 3 ? "CS" : "AS";
+            string orderingYardCode = UniqueIdService.ToYardCode(job.PrimaryYard);
+            string orderId = UniqueIdService.GenerateOrderId(generatedOrderIds, job.JobNumber, purchaserType, job.PrimaryYard);
+            generatedOrderIds.Add(orderId);
+            DateTime? nextExpectedReceivingDate = job.Index % 3 == 0 ? expectedDate : null;
+
             orders.Add(new ExpectedOrder
             {
+                OrderId = orderId,
+                PurchaserType = purchaserType,
+                OrderingYard = orderingYardCode,
+                RequestedBy = job.ProjectManager,
+                QuoteNumber = $"Q-{job.JobNumber}-{job.Index + 101}",
+                NextExpectedReceivingDate = nextExpectedReceivingDate,
+                ExpectedFulfillmentDate = expectedDate,
                 JobNumber = job.JobNumber,
                 PoNumber = job.PrimaryPoNumber,
                 VendorName = job.VendorName,
@@ -99,7 +113,6 @@ public static class OrderingMockDataSeeder
 
             var bolYy = (bol.DateCreated.Year % 100).ToString("00");
             bool isCompleted = completedBolNumbers.Contains(bol.BolNumber) ||
-                               bol.BolNumber.EndsWith(".BOL105", StringComparison.OrdinalIgnoreCase) ||
                                ActiveJobsCatalog.GetInterYardTransferTemplates(bolYy)
                                    .Any(t => t.IsCompleted && string.Equals(t.BolNumber, bol.BolNumber, StringComparison.OrdinalIgnoreCase));
 
@@ -108,6 +121,10 @@ public static class OrderingMockDataSeeder
 
             orders.Add(new ExpectedOrder
             {
+                OrderId = string.Empty,
+                PurchaserType = "AS",
+                OrderingYard = UniqueIdService.ToYardCode(bol.DestinationYard),
+                ExpectedFulfillmentDate = isCompleted ? baseDate.AddDays(-1) : baseDate,
                 JobNumber = bol.JobNumber,
                 PoNumber = bol.BolNumber,
                 BolNumber = bol.BolNumber,
@@ -120,7 +137,7 @@ public static class OrderingMockDataSeeder
                 ActualArrivalDate = isCompleted ? baseDate.AddDays(-1).AddHours(14) : null,
                 YardStatus = isCompleted ? "Landed in Yard" : "In Transit",
                 ReceivingStatus = isCompleted ? "Received" : "Not Received",
-                StagingLocation = isCompleted ? "1A11" : null,
+                StagingLocation = isCompleted ? "Warehouse Bin: 1A11" : null,
                 PalletCount = bol.PalletCount > 0 ? bol.PalletCount : 1,
                 CrateCount = bol.CrateCount,
                 BoxCount = 0,

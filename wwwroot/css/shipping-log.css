@@ -224,6 +224,142 @@
     border-color: var(--border-subtle);
 }
 
+/* ==========================================================================
+   3-Tier Responsive Shipping Log Table (Zero Horizontal Scrolling)
+   ========================================================================== */
+.ship-subtext {
+    font-size: 11px;
+    color: var(--text-muted);
+    line-height: 1.3;
+}
+
+.ship-clamp-2 {
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    line-height: 1.3;
+}
+
+.ship-compact-meta {
+    display: none;
+    font-size: 11px;
+    color: var(--text-muted);
+}
+
+.ship-bol-row {
+    cursor: pointer;
+}
+
+table.ship-table {
+    width: 100%;
+    table-layout: fixed;
+}
+
+table.ship-table thead th,
+table.ship-table tbody td {
+    max-width: none !important;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+    vertical-align: middle;
+}
+
+.col-ship-bol     { width: 15%; }
+.col-ship-status  { width: 15%; }
+.col-ship-route   { width: 20%; }
+.col-ship-job     { width: 13%; }
+.col-ship-load    { width: 11%; }
+.col-ship-kitter  { width: 9%; }
+.col-ship-actions { width: 17%; }
+
+.ship-actions-cluster {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 4px;
+}
+
+.ship-actions-cluster .btn-sm {
+    padding: 3px 8px;
+    font-size: 11px;
+    font-weight: 600;
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    white-space: nowrap;
+}
+
+.ship-modal-meta-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px 12px;
+    padding: 10px 12px;
+    background: var(--bg-elevated);
+    border: 1px solid var(--border-subtle);
+    border-radius: 10px;
+}
+
+.ship-modal-meta-label {
+    font-size: 10px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--text-muted);
+}
+
+.ship-modal-meta-val {
+    font-size: 12.5px;
+    font-weight: 700;
+    color: var(--text-primary);
+    overflow-wrap: anywhere;
+}
+
+/* Tier B: Half-Desktop / Split-Screen & Tablet (768px - 1279.98px) */
+@media (min-width: 768px) and (max-width: 1279.98px) {
+    th.col-ship-load,
+    td.col-ship-load,
+    col.col-ship-load,
+    th.col-ship-kitter,
+    td.col-ship-kitter,
+    col.col-ship-kitter {
+        display: none;
+    }
+
+    .col-ship-bol     { width: 19%; }
+    .col-ship-status  { width: 19%; }
+    .col-ship-route   { width: 24%; }
+    .col-ship-job     { width: 16%; }
+    .col-ship-actions { width: 22%; }
+
+    .ship-compact-meta {
+        display: block;
+    }
+}
+
+/* Tier C: Mobile Field Cards (< 767.98px) */
+@media (max-width: 767.98px) {
+    .ship-compact-meta {
+        display: none;
+    }
+
+    .ship-actions-cluster {
+        width: 100%;
+        justify-content: flex-end;
+    }
+
+    .ship-modal-meta-grid {
+        grid-template-columns: 1fr;
+    }
+}
+
+[data-theme="control-room"] .badge.bg-light,
+[data-theme="control-room"] .badge.bg-secondary-subtle {
+    background-color: var(--bg-elevated) !important;
+    color: var(--text-primary) !important;
+    border-color: var(--border-strong) !important;
+}
+
 /* Print View Styles */
 @media print {
     body {

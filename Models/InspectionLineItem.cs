@@ -4,6 +4,8 @@ public class InspectionLineItem
 {
     public int Id { get; set; }
     public int ReceivingLogEntryId { get; set; }
+    public string InspectionId { get; set; } = string.Empty;
+    public string OrderId { get; set; } = string.Empty;
     public string JpKey { get; set; } = string.Empty;
     public string PoNumber { get; set; } = string.Empty;
     public string PoLineNumber { get; set; } = string.Empty;
@@ -26,4 +28,10 @@ public class InspectionLineItem
     public string Notes { get; set; } = string.Empty;
     public bool HasError { get; set; }
     public int? SourceBolLineItemId { get; set; }
+
+    // Pressure classification fields
+    public string Category { get; set; } = string.Empty;
+    public bool IsPressurized { get; set; }
+    public bool IsPressureOverridden { get; set; }
+    public string CustomFieldsJson { get; set; } = string.Empty;
 }

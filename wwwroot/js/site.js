@@ -159,7 +159,7 @@
                                 <span class="badge bg-info-subtle text-info-emphasis">${escapeHtml(r.status)}</span>
                             </div>
                             <div class="small text-muted">${escapeHtml(r.vendor)} • PS ${escapeHtml(r.packingSlipNumber)} • ${escapeHtml(r.yardName)}</div>
-                            <div class="small mt-1">MTR Check: <strong>${escapeHtml(r.materialsMtrCheck || "Pending")}</strong> • QC: <strong>${escapeHtml(r.qcMtrCheck || "Pending")}</strong> ${r.mrrNumber ? `• MRR ${escapeHtml(r.mrrNumber)}` : ""}</div>
+                            <div class="small mt-1">MTR Check: <strong>${escapeHtml(r.materialsMtrCheck || "Pending")}</strong> • QC: <strong>${escapeHtml(r.qcMtrCheck || "Pending")}</strong> ${r.mrrNumber ? `• MRR ${escapeHtml(r.mrrNumber)}` : ""}${r.auditPdfPath ? `<a href="${escapeHtml(r.auditPdfPath)}" target="_blank" rel="noopener noreferrer" class="ms-2 text-danger fw-semibold"><i class="bi bi-file-earmark-pdf-fill"></i> ${escapeHtml(r.auditPdfFileName || "Audit PDF")}</a>` : ""}</div>
                         </div>`).join("")
                     : `<div class="small text-muted">No matching receiving logs in active scope.</div>`;
 

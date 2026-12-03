@@ -132,6 +132,10 @@ public class InventoryLogModel : PageModel
         public string PrimaryJobNumber { get; set; } = string.Empty;
         public string PrimaryPo { get; set; } = string.Empty;
         public string PrimaryForm { get; set; } = string.Empty;
+        public bool IsPressurized { get; set; }
+        public bool IsPressureOverridden { get; set; }
+        public bool IsQaApproved { get; set; } = true;
+        public decimal PendingQaQty { get; set; }
     }
 
     public class BolItemSelectionDto
@@ -471,6 +475,9 @@ public class InventoryLogModel : PageModel
         {
             var term = SearchTerm.Trim();
             query = query.Where(m =>
+                m.InventoryId.Contains(term, StringComparison.OrdinalIgnoreCase) ||
+                m.OrderId.Contains(term, StringComparison.OrdinalIgnoreCase) ||
+                m.InspectionId.Contains(term, StringComparison.OrdinalIgnoreCase) ||
                 m.Description.Contains(term, StringComparison.OrdinalIgnoreCase) ||
                 m.BomId.Contains(term, StringComparison.OrdinalIgnoreCase) ||
                 m.PoNumber.Contains(term, StringComparison.OrdinalIgnoreCase) ||
@@ -629,6 +636,11 @@ public class InventoryLogModel : PageModel
             ? primaryItem.JobNumber
             : (items.FirstOrDefault(i => !string.IsNullOrWhiteSpace(i.JobNumber))?.JobNumber ?? string.Empty);
 
+        bool isPressurized = items.Any(i => i.IsPressurized);
+        bool isPressureOverridden = items.Any(i => i.IsPressureOverridden);
+        bool isQaApproved = items.All(i => i.IsQaApproved);
+        decimal pendingQaQty = items.Where(i => i.IsPressurized && !i.IsQaApproved).Sum(GetEffectiveQuantity);
+
         return new InventoryRolledUpItem
         {
             GroupKey = key,
@@ -651,7 +663,11 @@ public class InventoryLogModel : PageModel
             PrimaryMaterialItemId = primaryItem.Id,
             PrimaryJobNumber = primaryJob,
             PrimaryPo = po,
-            PrimaryForm = form
+            PrimaryForm = form,
+            IsPressurized = isPressurized,
+            IsPressureOverridden = isPressureOverridden,
+            IsQaApproved = isQaApproved,
+            PendingQaQty = pendingQaQty
         };
     }
 
@@ -725,6 +741,12 @@ public class InventoryLogModel : PageModel
             return RedirectToPage(new { SelectedTab = targetTab, YardFilter = targetYard, SortBy, SortDir });
         }
 
+        if (sourceMat.IsPressurized && !sourceMat.IsQaApproved)
+        {
+            SetTempData("WarningMessage", $"Cannot kit {sourceMat.BomId}: Pressurized material requires QA MTR approval. (Admin can apply pressure override if pre-approved for site).");
+            return RedirectToPage(new { SelectedTab = targetTab, YardFilter = targetYard, SortBy, SortDir });
+        }
+
         string effectiveYard = NormalizeYardOrDefault(sourceMat.YardName);
         decimal availableOnHand = await ComputeAvailableOnHandForGroupAsync(effectiveYard, GetGroupKey(sourceMat));
         if (quantity > availableOnHand)
@@ -754,6 +776,12 @@ public class InventoryLogModel : PageModel
 
         var kittingEntry = new MaterialItem
         {
+            OrderId = sourceMat.OrderId,
+            InspectionId = sourceMat.InspectionId,
+            ExpectedOrderId = sourceMat.ExpectedOrderId,
+            ReceivingLogEntryId = sourceMat.ReceivingLogEntryId,
+            InspectionLineItemId = sourceMat.InspectionLineItemId,
+            SourceMaterialItemId = sourceMat.Id,
             JobNumber = string.IsNullOrWhiteSpace(sourceMat.JobNumber) ? "251078C" : sourceMat.JobNumber,
             PoNumber = sourceMat.PoNumber,
             ReceiverId = !string.IsNullOrWhiteSpace(effectiveControl) ? $"KIT-{effectiveControl}" : $"KIT-{DateTime.Now:yyyyMMddHHmm}",
@@ -862,6 +890,13 @@ public class InventoryLogModel : PageModel
         if (materials.Any(m => !_personaService.CanPerformFloorOps(m.YardName)))
         {
             return Forbid();
+        }
+
+        var unapprovedPressurized = materials.FirstOrDefault(m => m.IsPressurized && !m.IsQaApproved);
+        if (unapprovedPressurized != null)
+        {
+            SetTempData("WarningMessage", $"Cannot add '{unapprovedPressurized.BomId}' to Pick List: Pressurized material requires QA MTR approval before picking. (Admin can apply pressure override if pre-approved for site).");
+            return RedirectToPage(new { SelectedTab = targetTab, YardFilter = targetYard, SortBy, SortDir });
         }
 
         var distinctSourceYards = materials
@@ -1093,6 +1128,44 @@ public class InventoryLogModel : PageModel
         }
 
         return (pallets, crates);
+    }
+
+    public async Task<IActionResult> OnPostTogglePressureOverrideAsync(
+        int materialId,
+        bool isPressurized,
+        string? reason,
+        string? yardFilter = null,
+        string? selectedTab = null)
+    {
+        var mat = await _context.Materials.FindAsync(materialId);
+        if (mat == null) return NotFound();
+
+        if (!_personaService.CanOverridePressure(mat.YardName))
+        {
+            return Forbid();
+        }
+
+        mat.IsPressurized = isPressurized;
+        mat.IsPressureOverridden = true;
+        mat.PressureOverrideBy = CurrentPersona.DisplayName;
+        mat.PressureOverrideReason = !string.IsNullOrWhiteSpace(reason) ? reason.Trim() : "Admin pressure override";
+
+        if (!isPressurized)
+        {
+            mat.IsQaApproved = true;
+            if (mat.Status == "Received - Pending QA")
+            {
+                mat.Status = "Received";
+            }
+        }
+
+        await _context.SaveChangesAsync();
+
+        string targetTab = string.IsNullOrWhiteSpace(selectedTab) ? "ledger" : selectedTab;
+        string targetYard = string.IsNullOrWhiteSpace(yardFilter) ? YardFilter : yardFilter;
+
+        SetTempData("SuccessMessage", $"Pressure status for {mat.BomId} ({mat.Description}) updated to {(isPressurized ? "Pressurized" : "Non-Pressurized")}.");
+        return RedirectToPage(new { SelectedTab = targetTab, YardFilter = targetYard, SortBy, SortDir });
     }
 
     public static IComparer<string> NaturalComparerInstance { get; } = new NaturalSortComparer();

@@ -16,21 +16,14 @@ public static class KittingMockDataSeeder
     {
         if (context.KittingLogs.Any()) return;
 
-        string yy = (DateTime.Now.Year % 100).ToString("00");
         var existingBolNumbers = new HashSet<string>(
             context.BillsOfLading.Select(b => b.BolNumber),
             StringComparer.OrdinalIgnoreCase);
 
-        int seq = 701;
-        string NextBolNumber()
+        string NextBolNumber(string jobNumber, string originYard, string destDept, string? destYard)
         {
-            while (existingBolNumbers.Contains($"AO{yy}.BOL{seq:000}"))
-            {
-                seq++;
-            }
-            string num = $"AO{yy}.BOL{seq:000}";
+            string num = UniqueIdService.GenerateBolId(existingBolNumbers, jobNumber, originYard, destDept, destYard);
             existingBolNumbers.Add(num);
-            seq++;
             return num;
         }
 
@@ -75,7 +68,7 @@ public static class KittingMockDataSeeder
                 ReceivedBy = "System Kitting Seed",
                 ReceivedDate = DateTime.Now.AddDays(-5),
                 TransactionType = "Rec",
-                FormNumber = $"PS-KIT-{seq}",
+                FormNumber = $"PS-KIT-{bomId}",
                 Status = "Received",
                 Priority = "101",
                 Notes = "Baseline receiving stock supporting Kitting Pick Lists."
@@ -91,7 +84,7 @@ public static class KittingMockDataSeeder
         {
             // 1. Open Pick List (Shep North - CNRL 251078C -> External Client)
             new(
-                BolNumber: NextBolNumber(),
+                BolNumber: NextBolNumber("251078C", "Shep North", "Driver / External Client", null),
                 ClientName: "CNRL",
                 JobNumber: "251078C",
                 OriginYard: "Shep North",
@@ -133,7 +126,7 @@ public static class KittingMockDataSeeder
 
             // 2. Open Pick List (Fulton - Enbridge 261030C -> Fabrication)
             new(
-                BolNumber: NextBolNumber(),
+                BolNumber: NextBolNumber("261030C", "Fulton", "Fabrication", null),
                 ClientName: "Enbridge",
                 JobNumber: "261030C",
                 OriginYard: "Fulton",
@@ -174,7 +167,7 @@ public static class KittingMockDataSeeder
 
             // 3. In-Progress Kitting Pick List WITH Live Admin-Edited Conflict Line (Shep North - CNRL 251078C)
             new(
-                BolNumber: NextBolNumber(),
+                BolNumber: NextBolNumber("251078C", "Shep North", "Driver / External Client", null),
                 ClientName: "CNRL",
                 JobNumber: "251078C",
                 OriginYard: "Shep North",
@@ -235,7 +228,7 @@ public static class KittingMockDataSeeder
 
             // 4. Staged - Pending Admin Review (Shep South - Cenovus 251079C -> Assembly)
             new(
-                BolNumber: NextBolNumber(),
+                BolNumber: NextBolNumber("251079C", "Shep South", "Assembly", null),
                 ClientName: "Cenovus",
                 JobNumber: "251079C",
                 OriginYard: "Shep South",
@@ -295,7 +288,7 @@ public static class KittingMockDataSeeder
 
             // 5. Approved - Ready for Driver (Fulton - Enbridge 261030C -> Driver / External Client)
             new(
-                BolNumber: NextBolNumber(),
+                BolNumber: NextBolNumber("261030C", "Fulton", "Driver / External Client", null),
                 ClientName: "Enbridge",
                 JobNumber: "261030C",
                 OriginYard: "Fulton",
@@ -354,7 +347,7 @@ public static class KittingMockDataSeeder
 
             // 6. Complete - Custody Transferred (Shep North - CNRL 251078C -> Assembly)
             new(
-                BolNumber: NextBolNumber(),
+                BolNumber: NextBolNumber("251078C", "Shep North", "Assembly", null),
                 ClientName: "CNRL",
                 JobNumber: "251078C",
                 OriginYard: "Shep North",
@@ -405,7 +398,7 @@ public static class KittingMockDataSeeder
 
             // 7. Complete - Custody Transferred (Leduc - AltaGas 251048C -> Hydro)
             new(
-                BolNumber: NextBolNumber(),
+                BolNumber: NextBolNumber("251048C", "Leduc", "Hydro", null),
                 ClientName: "AltaGas",
                 JobNumber: "251048C",
                 OriginYard: "Leduc",
@@ -456,7 +449,7 @@ public static class KittingMockDataSeeder
 
             // 8. Open Inter-Yard Pick List (Leduc -> Shep North)
             new(
-                BolNumber: NextBolNumber(),
+                BolNumber: NextBolNumber("251048C", "Leduc", "Driver / Inter-Yard", "Shep North"),
                 ClientName: "AltaGas",
                 JobNumber: "251048C",
                 OriginYard: "Leduc",

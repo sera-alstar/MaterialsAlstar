@@ -212,6 +212,12 @@ public class CrossLogPipelineIntegrationTests
         Assert.Equal(createdError.Id, quarMat.LinkedErrorId);
         Assert.True(createdError.IsQuarantinedInInventory);
 
+        // 3.5 AUDIT LOG -> QA Lead reviews MTR and approves pressurized shipment for VISTA export and kitting release
+        var qaPersona = new UserPersonaService("qa-lead");
+        var auditPage = new AuditLogModel(db, qaPersona);
+        AttachHttpContext(auditPage);
+        await auditPage.OnPostApproveSubmissionAsync(recEntry.Id, "QA Lead approved MTR and VISTA export");
+
         // 4. ERROR LOG -> Horizontal Routing (PM -> Vendor -> PM) -> Resolve ("Approved for Use") -> Releases Quarantine to Rec
         var errorService = new ErrorLogService(db);
         var errorPage = new ErrorLogModel(db, errorService);
@@ -1120,9 +1126,15 @@ public class CrossLogPipelineIntegrationTests
         await using var db = new AppDbContext(options);
         var env = new StubWebHostEnvironment();
 
-        // Confirm exact 17 personas exist: 1 DevAdmin + 4 Yards x (Admin, Unloader, Receiver, Kitter)
+        // Confirm exact 21 personas exist: 1 DevAdmin + 3 Upstream (SCM, PM, Drafting) + 1 QA Lead + 4 Yards x (Admin, Unloader, Receiver, Kitter)
         var devAdmin = new UserPersonaService("dev-admin");
-        Assert.Equal(17, devAdmin.AvailablePersonas.Count);
+        Assert.Equal(21, devAdmin.AvailablePersonas.Count);
+        var qa = devAdmin.AvailablePersonas.Single(p => p.IsQaRole);
+        Assert.Equal("qa-lead", qa.Id);
+        Assert.False(new UserPersonaService(qa.Id).CanPerformFloorOps("Shep North"));
+        var upstream = devAdmin.AvailablePersonas.Where(p => p.IsUpstreamRole).ToList();
+        Assert.Equal(3, upstream.Count);
+        Assert.All(upstream, p => Assert.False(new UserPersonaService(p.Id).CanPerformFloorOps("Shep North")));
         foreach (var yard in UserPersonaService.AllYards)
         {
             var yardRoles = devAdmin.AvailablePersonas.Where(p => string.Equals(p.AssignedYard, yard, StringComparison.OrdinalIgnoreCase)).ToList();

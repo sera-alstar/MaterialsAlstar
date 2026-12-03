@@ -432,3 +432,6 @@ FodyWeavers.xsd
 appsettings.Local.json
 appsettings.*.local.json
 appsettings.Development.json
+
+# Live database mode state & JSON snapshots
+App_Data/

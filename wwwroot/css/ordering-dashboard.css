@@ -1,0 +1,114 @@
+/* Ordering Dashboard (SCM / PC-PM / Drafting) */
+
+.ord-dash-card {
+    border: 1px solid var(--border-subtle, #e2e8f0);
+    border-radius: 12px;
+    background: var(--bg-surface, #ffffff);
+}
+
+.ord-kpi-tile {
+    border: 1px solid var(--border-subtle, #e2e8f0);
+    border-radius: 10px;
+    padding: 12px 14px;
+    background: var(--bg-surface, #ffffff);
+    color: var(--text-primary);
+    text-decoration: none;
+    display: block;
+    transition: transform 0.12s ease, border-color 0.15s ease;
+}
+
+.ord-kpi-tile:hover,
+.ord-kpi-tile.active {
+    border-color: var(--accent-amber, #f59e0b);
+    color: var(--text-primary);
+    transform: translateY(-1px);
+}
+
+.ord-stage-badge {
+    font-size: 0.72rem;
+    font-weight: 700;
+    padding: 3px 8px;
+    border-radius: 999px;
+    display: inline-block;
+}
+
+.stage-requested { background: #fef3c7; color: #92400e; border: 1px solid #fde68a; }
+.stage-quoting { background: #e0f2fe; color: #075985; border: 1px solid #bae6fd; }
+.stage-ordered { background: #dcfce7; color: #166534; border: 1px solid #bbf7d0; }
+.stage-site { background: #ede9fe; color: #5b21b6; border: 1px solid #ddd6fe; }
+.stage-cancelled { background: #f1f5f9; color: #64748b; border: 1px solid #cbd5e1; text-decoration: line-through; }
+
+.ord-id-preview-box {
+    background: #0f172a;
+    color: #fbbf24;
+    border-radius: 8px;
+    padding: 8px 12px;
+    font-family: 'JetBrains Mono', ui-monospace, monospace;
+    font-size: 0.85rem;
+}
+
+/* ==========================================================================
+   3-Tier Responsive Ordering Dashboard Table (Zero Horizontal Scrolling)
+   ========================================================================== */
+.od-clamp-2 {
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    line-height: 1.3;
+}
+
+.od-compact-meta {
+    display: none;
+    font-size: 11px;
+    color: var(--text-muted);
+    line-height: 1.3;
+}
+
+table.ord-dash-table {
+    width: 100%;
+    table-layout: fixed;
+}
+
+table.ord-dash-table thead th,
+table.ord-dash-table tbody td {
+    max-width: none !important;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+    vertical-align: middle;
+}
+
+.col-od-id        { width: 16%; }
+.col-od-stage     { width: 12%; }
+.col-od-job       { width: 13%; }
+.col-od-vendor    { width: 21%; }
+.col-od-eta       { width: 14%; }
+.col-od-shipments { width: 13%; }
+.col-od-actions   { width: 11%; }
+
+/* Tier B: Half-Desktop / Split-Screen & Tablet (768px - 1279.98px) */
+@media (min-width: 768px) and (max-width: 1279.98px) {
+    th.col-od-shipments,
+    td.col-od-shipments,
+    col.col-od-shipments {
+        display: none;
+    }
+
+    .col-od-id      { width: 18%; }
+    .col-od-stage   { width: 14%; }
+    .col-od-job     { width: 15%; }
+    .col-od-vendor  { width: 24%; }
+    .col-od-eta     { width: 16%; }
+    .col-od-actions { width: 13%; }
+
+    .od-compact-meta {
+        display: block;
+    }
+}
+
+/* Tier C: Mobile Field Cards (< 767.98px) */
+@media (max-width: 767.98px) {
+    .od-compact-meta {
+        display: none;
+    }
+}

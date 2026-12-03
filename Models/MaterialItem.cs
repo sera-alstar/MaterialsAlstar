@@ -3,6 +3,10 @@ namespace MaterialsAlstar.Models;
 public class MaterialItem
 {
     public int Id { get; set; }
+    public string InventoryId { get; set; } = string.Empty; // Canonical ID e.g. INV-251078-AS-SN-0001
+    public string OrderId { get; set; } = string.Empty;
+    public string InspectionId { get; set; } = string.Empty;
+    public string PurchaserType { get; set; } = "AS"; // AS, CS, IY
     public string JobNumber { get; set; } = string.Empty;
     public string PoNumber { get; set; } = string.Empty;
     public string ReceiverId { get; set; } = string.Empty;
@@ -39,4 +43,18 @@ public class MaterialItem
     public string? ControlNumber { get; set; } // e.g., "10101A"
     public string? Priority { get; set; } // e.g., "101"
     public int? SourceBolLineItemId { get; set; } // Links Staged/Outbound/Transfer In rows to exact BolLineItem for partial-receipt tracking
+
+    // Pressurized classification & QA Audit status
+    public bool IsPressurized { get; set; }
+    public bool IsPressureOverridden { get; set; }
+    public string? PressureOverrideBy { get; set; }
+    public string? PressureOverrideReason { get; set; }
+    public bool IsQaApproved { get; set; } = true;
+
+    // Cross-log Relational Foreign Keys (1-to-Many parent linkage)
+    public int? ExpectedOrderId { get; set; }
+    public int? ReceivingLogEntryId { get; set; }
+    public int? InspectionLineItemId { get; set; }
+    public int? SourceMaterialItemId { get; set; }
+    public string CustomFieldsJson { get; set; } = string.Empty;
 }

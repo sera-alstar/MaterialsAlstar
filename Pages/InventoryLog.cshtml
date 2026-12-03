@@ -19,7 +19,7 @@
         <div>
             <nav aria-label="breadcrumb">
                 <ol class="breadcrumb mb-1 small">
-                    <li class="breadcrumb-item"><a asp-page="/Index" class="text-decoration-none">Pipeline Home</a></li>
+                    <li class="breadcrumb-item"><a asp-page="/ReportingDashboard" class="text-decoration-none">Reporting Dashboard</a></li>
                     <li class="breadcrumb-item active" aria-current="page">Inventory Log</li>
                 </ol>
             </nav>
@@ -229,60 +229,60 @@
 
             <div class="hs-table-container">
                 <div class="table-responsive">
-                    <table class="table hs-table table-hover align-middle mb-0 alstar-table-responsive" id="rollupTable">
+                    <table class="table hs-table inv-rollup-table table-hover align-middle mb-0 alstar-table-responsive" id="rollupTable">
+                        <colgroup>
+                            <col class="col-inv-sel" />
+                            <col class="col-inv-bom" />
+                            <col class="col-inv-desc" />
+                            <col class="col-inv-avail" />
+                            <col class="col-inv-net" />
+                            <col class="col-inv-heats" />
+                            <col class="col-inv-bins" />
+                            <col class="col-inv-actions" />
+                        </colgroup>
                         <thead>
                             <tr>
-                                <th style="width: 40px;" class="text-center">
+                                <th class="col-inv-sel text-center">
                                     <input type="checkbox" class="form-check-input" id="selectAllCheckbox" onchange="toggleSelectAll(this)" title="Select All Available" />
                                 </th>
-                                <th class="sortable-header">
-                                    <a asp-page="/InventoryLog" asp-route-SelectedTab="rollup" asp-route-YardFilter="@Model.YardFilter" asp-route-SearchTerm="@Model.SearchTerm" asp-route-CategoryFilter="@Model.CategoryFilter" asp-route-BinFilter="@Model.BinFilter" asp-route-HeatFilter="@Model.HeatFilter" asp-route-SortBy="yard" asp-route-SortDir="@Model.GetNextSortDir("yard")">
-                                        Yard <span class="ms-auto">@Model.GetSortIndicator("yard")</span>
-                                    </a>
-                                </th>
-                                <th class="sortable-header">
+                                <th class="sortable-header col-inv-bom">
                                     <a asp-page="/InventoryLog" asp-route-SelectedTab="rollup" asp-route-YardFilter="@Model.YardFilter" asp-route-SearchTerm="@Model.SearchTerm" asp-route-CategoryFilter="@Model.CategoryFilter" asp-route-BinFilter="@Model.BinFilter" asp-route-HeatFilter="@Model.HeatFilter" asp-route-SortBy="bom" asp-route-SortDir="@Model.GetNextSortDir("bom")">
-                                        BOM ID <span class="ms-auto">@Model.GetSortIndicator("bom")</span>
+                                        BOM, Yard &amp; Size <span class="ms-auto">@Model.GetSortIndicator("bom")</span>
                                     </a>
                                 </th>
-                                <th class="sortable-header">
-                                    <a asp-page="/InventoryLog" asp-route-SelectedTab="rollup" asp-route-YardFilter="@Model.YardFilter" asp-route-SearchTerm="@Model.SearchTerm" asp-route-CategoryFilter="@Model.CategoryFilter" asp-route-BinFilter="@Model.BinFilter" asp-route-HeatFilter="@Model.HeatFilter" asp-route-SortBy="size" asp-route-SortDir="@Model.GetNextSortDir("size")">
-                                        Size <span class="ms-auto">@Model.GetSortIndicator("size")</span>
-                                    </a>
-                                </th>
-                                <th class="sortable-header">
+                                <th class="sortable-header col-inv-desc">
                                     <a asp-page="/InventoryLog" asp-route-SelectedTab="rollup" asp-route-YardFilter="@Model.YardFilter" asp-route-SearchTerm="@Model.SearchTerm" asp-route-CategoryFilter="@Model.CategoryFilter" asp-route-BinFilter="@Model.BinFilter" asp-route-HeatFilter="@Model.HeatFilter" asp-route-SortBy="description" asp-route-SortDir="@Model.GetNextSortDir("description")">
                                         Description / Category <span class="ms-auto">@Model.GetSortIndicator("description")</span>
                                     </a>
                                 </th>
-                                <th class="sortable-header text-end">
+                                <th class="sortable-header col-inv-avail text-end">
                                     <a asp-page="/InventoryLog" asp-route-SelectedTab="rollup" asp-route-YardFilter="@Model.YardFilter" asp-route-SearchTerm="@Model.SearchTerm" asp-route-CategoryFilter="@Model.CategoryFilter" asp-route-BinFilter="@Model.BinFilter" asp-route-HeatFilter="@Model.HeatFilter" asp-route-SortBy="available" asp-route-SortDir="@Model.GetNextSortDir("available")" class="justify-content-end">
-                                        Available On Hand <span class="ms-1">@Model.GetSortIndicator("available")</span>
+                                        Available <span class="ms-1">@Model.GetSortIndicator("available")</span>
                                     </a>
                                 </th>
-                                <th class="sortable-header">
+                                <th class="sortable-header col-inv-net">
                                     <a asp-page="/InventoryLog" asp-route-SelectedTab="rollup" asp-route-YardFilter="@Model.YardFilter" asp-route-SearchTerm="@Model.SearchTerm" asp-route-CategoryFilter="@Model.CategoryFilter" asp-route-BinFilter="@Model.BinFilter" asp-route-HeatFilter="@Model.HeatFilter" asp-route-SortBy="received" asp-route-SortDir="@Model.GetNextSortDir("received")">
                                         Net Breakdown <span class="ms-auto">@Model.GetSortIndicator("received")</span>
                                     </a>
                                 </th>
-                                <th class="sortable-header">
+                                <th class="sortable-header col-inv-heats">
                                     <a asp-page="/InventoryLog" asp-route-SelectedTab="rollup" asp-route-YardFilter="@Model.YardFilter" asp-route-SearchTerm="@Model.SearchTerm" asp-route-CategoryFilter="@Model.CategoryFilter" asp-route-BinFilter="@Model.BinFilter" asp-route-HeatFilter="@Model.HeatFilter" asp-route-SortBy="heats" asp-route-SortDir="@Model.GetNextSortDir("heats")">
                                         Active Heat #s <span class="ms-auto">@Model.GetSortIndicator("heats")</span>
                                     </a>
                                 </th>
-                                <th class="sortable-header">
+                                <th class="sortable-header col-inv-bins">
                                     <a asp-page="/InventoryLog" asp-route-SelectedTab="rollup" asp-route-YardFilter="@Model.YardFilter" asp-route-SearchTerm="@Model.SearchTerm" asp-route-CategoryFilter="@Model.CategoryFilter" asp-route-BinFilter="@Model.BinFilter" asp-route-HeatFilter="@Model.HeatFilter" asp-route-SortBy="locations" asp-route-SortDir="@Model.GetNextSortDir("locations")">
-                                        Physical Bin Locations <span class="ms-auto">@Model.GetSortIndicator("locations")</span>
+                                        Physical Bins <span class="ms-auto">@Model.GetSortIndicator("locations")</span>
                                     </a>
                                 </th>
-                                <th class="text-end" style="width: 245px;">Actions</th>
+                                <th class="col-inv-actions text-end">Actions</th>
                             </tr>
                         </thead>
                         <tbody>
                             @if (Model.RolledUpItems.Count == 0)
                             {
                                 <tr>
-                                    <td colspan="10" class="text-center py-4 text-muted">
+                                    <td colspan="8" data-label="" class="text-center py-4 text-muted">
                                         <i class="bi bi-inbox fs-3 d-block mb-2"></i> No inventory items found matching your yard, client/job, and filters.
                                     </td>
                                 </tr>
@@ -291,7 +291,7 @@
                             {
                                 bool canShip = item.AvailableOnHand > 0;
                                 <tr class="@(canShip ? "" : "opacity-75")">
-                                    <td class="text-center" data-label="Select">
+                                    <td class="col-inv-sel text-center" data-label="Select">
                                         <input type="checkbox"
                                                class="form-check-input item-select-checkbox"
                                                data-id="@item.PrimaryMaterialItemId"
@@ -306,36 +306,59 @@
                                                onchange="updateSelectionBar()"
                                                disabled="@(!canShip)" />
                                     </td>
-                                    <td data-label="Yard">
-                                        <span class="yard-badge @GetYardBadgeClass(item.YardName)">@item.YardName</span>
+                                    <td class="col-inv-bom" data-label="BOM, Yard &amp; Size">
+                                        <div>
+                                            @if (item.BomId != "N/A")
+                                            {
+                                                <span class="badge bg-primary-subtle text-primary-emphasis font-mono fw-bold">@item.BomId</span>
+                                            }
+                                            else
+                                            {
+                                                <span class="badge bg-secondary-subtle text-secondary-emphasis">N/A</span>
+                                            }
+                                        </div>
+                                        <div class="mt-1 d-flex flex-wrap align-items-center gap-1">
+                                            <span class="yard-badge @GetYardBadgeClass(item.YardName)">@item.YardName</span>
+                                            @if (!string.IsNullOrWhiteSpace(item.Dimensions))
+                                            {
+                                                <span class="text-muted font-mono" style="font-size: 11px;">@item.Dimensions</span>
+                                            }
+                                        </div>
                                     </td>
-                                    <td data-label="BOM ID">
-                                        @if (item.BomId != "N/A")
-                                        {
-                                            <span class="badge bg-primary-subtle text-primary-emphasis font-mono fw-bold">@item.BomId</span>
-                                        }
-                                        else
-                                        {
-                                            <span class="badge bg-secondary-subtle text-secondary-emphasis">N/A</span>
-                                        }
-                                    </td>
-                                    <td class="small text-nowrap font-mono" data-label="Size">
-                                        @(string.IsNullOrWhiteSpace(item.Dimensions) ? "-" : item.Dimensions)
-                                    </td>
-                                    <td data-label="Description">
-                                        <div class="fw-semibold">@item.Description</div>
-                                        <div class="text-muted small">
+                                    <td class="col-inv-desc" data-label="Description">
+                                        <div class="fw-semibold inv-clamp-2" title="@item.Description">
+                                            @item.Description
+                                        </div>
+                                        <div class="d-flex flex-wrap gap-1 align-items-center mt-1">
+                                            @if (item.IsPressurized)
+                                            {
+                                                if (!item.IsQaApproved)
+                                                {
+                                                    <span class="badge bg-warning text-dark border border-warning" style="font-size: 10px;" title="Pressurized material pending QA MTR approval"><i class="bi bi-shield-exclamation me-1"></i>Pressurized (Pending QA)</span>
+                                                }
+                                                else
+                                                {
+                                                    <span class="badge bg-primary-subtle text-primary border border-primary" style="font-size: 10px;" title="Pressurized material QA approved"><i class="bi bi-shield-check me-1"></i>Pressurized (QA Approved)</span>
+                                                }
+                                            }
+                                            @if (item.IsPressureOverridden)
+                                            {
+                                                <span class="badge bg-info-subtle text-info border" style="font-size: 10px;" title="Pressure override applied by Admin"><i class="bi bi-gear me-1"></i>Override</span>
+                                            }
                                             <span class="loc-pill mb-0">@item.Category</span>
                                             @if (!string.IsNullOrWhiteSpace(item.Subcategory))
                                             {
                                                 <span class="loc-pill mb-0 text-muted">@item.Subcategory</span>
                                             }
                                         </div>
+                                        <div class="inv-compact-meta mt-1">
+                                            <span>Bins: @(item.ActiveLocations.Count == 0 ? "Walkway" : string.Join(", ", item.ActiveLocations))</span>
+                                        </div>
                                     </td>
-                                    <td class="text-end" data-label="Available">
+                                    <td class="col-inv-avail text-end" data-label="Available">
                                         @if (item.AvailableOnHand > 0)
                                         {
-                                            <span class="badge bg-success-subtle text-success-emphasis fs-6 border border-success-subtle px-2 py-1 font-mono">
+                                            <span class="badge bg-success-subtle text-success-emphasis border border-success-subtle px-2 py-1 font-mono fw-bold">
                                                 @item.AvailableOnHand.ToString("N0") @item.Unit
                                             </span>
                                         }
@@ -345,8 +368,11 @@
                                                 0 @item.Unit
                                             </span>
                                         }
+                                        <div class="inv-compact-meta mt-1 font-mono">
+                                            <span>+@item.TotalReceived.ToString("N0") / -@item.TotalIssuedShipped.ToString("N0")</span>
+                                        </div>
                                     </td>
-                                    <td data-label="Breakdown">
+                                    <td class="col-inv-net" data-label="Net Breakdown">
                                         <div class="d-flex flex-wrap gap-1 align-items-center">
                                             <span class="badge bg-success-subtle text-success-emphasis font-mono" title="Total Received (Rec + Transfer In)">
                                                 <i class="bi bi-box-arrow-in-down me-1"></i>+@item.TotalReceived.ToString("N0")
@@ -364,7 +390,7 @@
                                             {
                                                 <span class="badge badge-outbound font-mono"
                                                       title="Included in Total Issued &amp; Shipped (-@item.TotalIssuedShipped.ToString("N0")); currently in transit to destination yard">
-                                                    <i class="bi bi-truck me-1"></i>In-Transit: @item.OutboundQty.ToString("N0")
+                                                    <i class="bi bi-truck me-1"></i>Transit: @item.OutboundQty.ToString("N0")
                                                 </span>
                                             }
                                             @if (item.QuarantinedQty > 0)
@@ -375,7 +401,7 @@
                                             }
                                         </div>
                                     </td>
-                                    <td data-label="Active Heat #s">
+                                    <td class="col-inv-heats" data-label="Active Heat #s">
                                         @if (item.ActiveHeatNumbers.Count == 0)
                                         {
                                             <span class="text-muted small">None</span>
@@ -416,7 +442,7 @@
                                             </div>
                                         }
                                     </td>
-                                    <td data-label="Locations">
+                                    <td class="col-inv-bins" data-label="Locations">
                                         @if (item.ActiveLocations.Count == 0 && item.QuarantinedQty == 0)
                                         {
                                             <span class="text-muted small">Walkway</span>
@@ -437,14 +463,14 @@
                                             </div>
                                         }
                                     </td>
-                                    <td class="text-end text-nowrap" data-label="Actions">
+                                    <td class="col-inv-actions text-end" data-label="Actions">
                                         @if (canShip)
                                         {
-                                            <div class="d-inline-flex align-items-center justify-content-end gap-1">
+                                            <div class="inv-actions-cluster">
                                                 @if (Model.CanApproveCustodyExit)
                                                 {
                                                     <button type="button"
-                                                            class="btn btn-outline-secondary btn-sm py-0 px-2"
+                                                            class="btn btn-outline-secondary btn-sm"
                                                             data-id="@item.PrimaryMaterialItemId"
                                                             data-yard="@item.YardName"
                                                             data-bom="@item.BomId"
@@ -459,7 +485,7 @@
                                                 else
                                                 {
                                                     <button type="button"
-                                                            class="btn btn-outline-secondary btn-sm py-0 px-2 opacity-50"
+                                                            class="btn btn-outline-secondary btn-sm opacity-50"
                                                             disabled
                                                             title="Materials Admin sign-off required for direct department custody exit. Use + Add to Cart to build a Pick List.">
                                                         <i class="bi bi-lock-fill me-1"></i>Admin Exit
@@ -469,7 +495,7 @@
                                                      data-id="@item.PrimaryMaterialItemId"
                                                      data-job="@item.PrimaryJobNumber">
                                                     <button type="button"
-                                                            class="btn btn-outline-primary btn-sm py-0 px-2 add-to-cart-btn"
+                                                            class="btn btn-outline-primary btn-sm add-to-cart-btn"
                                                             data-id="@item.PrimaryMaterialItemId"
                                                             data-job="@item.PrimaryJobNumber"
                                                             data-yard="@item.YardName"
@@ -482,7 +508,7 @@
                                                             title="Add to Pick List Cart">
                                                         <i class="bi bi-cart-plus me-1"></i>Add to Cart
                                                     </button>
-                                                    <div class="input-group input-group-sm qty-stepper-group d-none" style="width: 108px;">
+                                                    <div class="input-group input-group-sm qty-stepper-group d-none" style="width: 102px;">
                                                         <button type="button" class="btn btn-outline-primary py-0 px-1" onclick="adjustCartQty(@item.PrimaryMaterialItemId, -1)" title="Decrease qty in cart">-</button>
                                                         <input type="text" readonly class="form-control form-control-sm text-center font-mono fw-bold px-1 cart-row-qty-display" value="0" aria-label="Cart Quantity" />
                                                         <button type="button" class="btn btn-primary py-0 px-1" onclick="adjustCartQty(@item.PrimaryMaterialItemId, 1)" title="Increase qty in cart">+</button>
@@ -562,77 +588,56 @@
 
             <div class="hs-table-container">
                 <div class="table-responsive">
-                    <table class="table hs-table table-hover align-middle mb-0 small alstar-table-responsive" id="ledgerTable">
+                    <table class="table hs-table inv-ledger-table table-hover align-middle mb-0 small alstar-table-responsive" id="ledgerTable">
+                        <colgroup>
+                            <col class="col-led-date" />
+                            <col class="col-led-po" />
+                            <col class="col-led-desc" />
+                            <col class="col-led-qty" />
+                            <col class="col-led-heat" />
+                            <col class="col-led-bin" />
+                            <col class="col-led-actions" />
+                        </colgroup>
                         <thead>
                             <tr>
-                                <th class="sortable-header">
+                                <th class="sortable-header col-led-date">
                                     <a asp-page="/InventoryLog" asp-route-SelectedTab="ledger" asp-route-YardFilter="@Model.YardFilter" asp-route-SearchTerm="@Model.SearchTerm" asp-route-TypeFilter="@Model.TypeFilter" asp-route-CategoryFilter="@Model.CategoryFilter" asp-route-PoFilter="@Model.PoFilter" asp-route-BinFilter="@Model.BinFilter" asp-route-SortBy="date" asp-route-SortDir="@Model.GetNextSortDir("date")">
-                                        Date <span class="ms-auto">@Model.GetSortIndicator("date")</span>
+                                        Date &amp; Type <span class="ms-auto">@Model.GetSortIndicator("date")</span>
                                     </a>
                                 </th>
-                                <th class="sortable-header">
-                                    <a asp-page="/InventoryLog" asp-route-SelectedTab="ledger" asp-route-YardFilter="@Model.YardFilter" asp-route-SearchTerm="@Model.SearchTerm" asp-route-TypeFilter="@Model.TypeFilter" asp-route-CategoryFilter="@Model.CategoryFilter" asp-route-PoFilter="@Model.PoFilter" asp-route-BinFilter="@Model.BinFilter" asp-route-SortBy="yard" asp-route-SortDir="@Model.GetNextSortDir("yard")">
-                                        Yard <span class="ms-auto">@Model.GetSortIndicator("yard")</span>
-                                    </a>
-                                </th>
-                                <th class="sortable-header">
-                                    <a asp-page="/InventoryLog" asp-route-SelectedTab="ledger" asp-route-YardFilter="@Model.YardFilter" asp-route-SearchTerm="@Model.SearchTerm" asp-route-TypeFilter="@Model.TypeFilter" asp-route-CategoryFilter="@Model.CategoryFilter" asp-route-PoFilter="@Model.PoFilter" asp-route-BinFilter="@Model.BinFilter" asp-route-SortBy="type" asp-route-SortDir="@Model.GetNextSortDir("type")">
-                                        Type <span class="ms-auto">@Model.GetSortIndicator("type")</span>
-                                    </a>
-                                </th>
-                                <th class="sortable-header">
-                                    <a asp-page="/InventoryLog" asp-route-SelectedTab="ledger" asp-route-YardFilter="@Model.YardFilter" asp-route-SearchTerm="@Model.SearchTerm" asp-route-TypeFilter="@Model.TypeFilter" asp-route-CategoryFilter="@Model.CategoryFilter" asp-route-PoFilter="@Model.PoFilter" asp-route-BinFilter="@Model.BinFilter" asp-route-SortBy="kitting" asp-route-SortDir="@Model.GetNextSortDir("kitting")">
-                                        Kitting / Control # <span class="ms-auto">@Model.GetSortIndicator("kitting")</span>
-                                    </a>
-                                </th>
-                                <th class="sortable-header">
-                                    <a asp-page="/InventoryLog" asp-route-SelectedTab="ledger" asp-route-YardFilter="@Model.YardFilter" asp-route-SearchTerm="@Model.SearchTerm" asp-route-TypeFilter="@Model.TypeFilter" asp-route-CategoryFilter="@Model.CategoryFilter" asp-route-PoFilter="@Model.PoFilter" asp-route-BinFilter="@Model.BinFilter" asp-route-SortBy="form" asp-route-SortDir="@Model.GetNextSortDir("form")">
-                                        Form / Slip # <span class="ms-auto">@Model.GetSortIndicator("form")</span>
-                                    </a>
-                                </th>
-                                <th class="sortable-header">
+                                <th class="sortable-header col-led-po">
                                     <a asp-page="/InventoryLog" asp-route-SelectedTab="ledger" asp-route-YardFilter="@Model.YardFilter" asp-route-SearchTerm="@Model.SearchTerm" asp-route-TypeFilter="@Model.TypeFilter" asp-route-CategoryFilter="@Model.CategoryFilter" asp-route-PoFilter="@Model.PoFilter" asp-route-BinFilter="@Model.BinFilter" asp-route-SortBy="po" asp-route-SortDir="@Model.GetNextSortDir("po")">
-                                        PO # <span class="ms-auto">@Model.GetSortIndicator("po")</span>
+                                        PO &amp; Slip <span class="ms-auto">@Model.GetSortIndicator("po")</span>
                                     </a>
                                 </th>
-                                <th class="sortable-header">
-                                    <a asp-page="/InventoryLog" asp-route-SelectedTab="ledger" asp-route-YardFilter="@Model.YardFilter" asp-route-SearchTerm="@Model.SearchTerm" asp-route-TypeFilter="@Model.TypeFilter" asp-route-CategoryFilter="@Model.CategoryFilter" asp-route-PoFilter="@Model.PoFilter" asp-route-BinFilter="@Model.BinFilter" asp-route-SortBy="bom" asp-route-SortDir="@Model.GetNextSortDir("bom")">
-                                        BOM ID <span class="ms-auto">@Model.GetSortIndicator("bom")</span>
-                                    </a>
-                                </th>
-                                <th class="sortable-header">
+                                <th class="sortable-header col-led-desc">
                                     <a asp-page="/InventoryLog" asp-route-SelectedTab="ledger" asp-route-YardFilter="@Model.YardFilter" asp-route-SearchTerm="@Model.SearchTerm" asp-route-TypeFilter="@Model.TypeFilter" asp-route-CategoryFilter="@Model.CategoryFilter" asp-route-PoFilter="@Model.PoFilter" asp-route-BinFilter="@Model.BinFilter" asp-route-SortBy="description" asp-route-SortDir="@Model.GetNextSortDir("description")">
-                                        Description <span class="ms-auto">@Model.GetSortIndicator("description")</span>
+                                        BOM &amp; Description <span class="ms-auto">@Model.GetSortIndicator("description")</span>
                                     </a>
                                 </th>
-                                <th class="sortable-header text-end">
+                                <th class="sortable-header col-led-qty text-end">
                                     <a asp-page="/InventoryLog" asp-route-SelectedTab="ledger" asp-route-YardFilter="@Model.YardFilter" asp-route-SearchTerm="@Model.SearchTerm" asp-route-TypeFilter="@Model.TypeFilter" asp-route-CategoryFilter="@Model.CategoryFilter" asp-route-PoFilter="@Model.PoFilter" asp-route-BinFilter="@Model.BinFilter" asp-route-SortBy="qty" asp-route-SortDir="@Model.GetNextSortDir("qty")" class="justify-content-end">
                                         Qty <span class="ms-1">@Model.GetSortIndicator("qty")</span>
                                     </a>
                                 </th>
-                                <th class="sortable-header">
+                                <th class="sortable-header col-led-heat">
                                     <a asp-page="/InventoryLog" asp-route-SelectedTab="ledger" asp-route-YardFilter="@Model.YardFilter" asp-route-SearchTerm="@Model.SearchTerm" asp-route-TypeFilter="@Model.TypeFilter" asp-route-CategoryFilter="@Model.CategoryFilter" asp-route-PoFilter="@Model.PoFilter" asp-route-BinFilter="@Model.BinFilter" asp-route-SortBy="heat" asp-route-SortDir="@Model.GetNextSortDir("heat")">
                                         Heat # <span class="ms-auto">@Model.GetSortIndicator("heat")</span>
                                     </a>
                                 </th>
-                                <th class="sortable-header">
+                                <th class="sortable-header col-led-bin">
                                     <a asp-page="/InventoryLog" asp-route-SelectedTab="ledger" asp-route-YardFilter="@Model.YardFilter" asp-route-SearchTerm="@Model.SearchTerm" asp-route-TypeFilter="@Model.TypeFilter" asp-route-CategoryFilter="@Model.CategoryFilter" asp-route-PoFilter="@Model.PoFilter" asp-route-BinFilter="@Model.BinFilter" asp-route-SortBy="bin" asp-route-SortDir="@Model.GetNextSortDir("bin")">
-                                        Bin Trail (Prev &rarr; Curr) <span class="ms-auto">@Model.GetSortIndicator("bin")</span>
+                                        Bin &amp; Actor <span class="ms-auto">@Model.GetSortIndicator("bin")</span>
                                     </a>
                                 </th>
-                                <th class="sortable-header">
-                                    <a asp-page="/InventoryLog" asp-route-SelectedTab="ledger" asp-route-YardFilter="@Model.YardFilter" asp-route-SearchTerm="@Model.SearchTerm" asp-route-TypeFilter="@Model.TypeFilter" asp-route-CategoryFilter="@Model.CategoryFilter" asp-route-PoFilter="@Model.PoFilter" asp-route-BinFilter="@Model.BinFilter" asp-route-SortBy="receiver" asp-route-SortDir="@Model.GetNextSortDir("receiver")">
-                                        Receiver / Kitter <span class="ms-auto">@Model.GetSortIndicator("receiver")</span>
-                                    </a>
-                                </th>
-                                <th>Links / Notes</th>
+                                <th class="col-led-actions text-end">Actions &amp; Links</th>
                             </tr>
                         </thead>
                         <tbody>
                             @if (Model.LedgerItems.Count == 0)
                             {
                                 <tr>
-                                    <td colspan="13" class="text-center py-4 text-muted">
+                                    <td colspan="7" data-label="" class="text-center py-4 text-muted">
                                         <i class="bi bi-inbox fs-3 d-block mb-2"></i> No ledger transactions found matching your filters.
                                     </td>
                                 </tr>
@@ -659,49 +664,68 @@
                                     : item.TransactionType;
 
                                 <tr>
-                                    <td class="text-nowrap font-mono" data-label="Date">@(item.ReceivedDate?.ToString("yyyy-MM-dd") ?? "-")</td>
-                                    <td data-label="Yard"><span class="yard-badge @GetYardBadgeClass(item.YardName)">@item.YardName</span></td>
-                                    <td data-label="Type"><span class="badge @badgeClass">@displayType</span></td>
-                                    <td data-label="Kitting / Control">
-                                        @if (!string.IsNullOrWhiteSpace(item.KittingType))
+                                    <td class="col-led-date" data-label="Date &amp; Type">
+                                        <div class="font-mono fw-semibold">@(item.ReceivedDate?.ToString("yyyy-MM-dd") ?? "-")</div>
+                                        <div class="mt-1 d-flex flex-wrap gap-1 align-items-center">
+                                            <span class="badge @badgeClass">@displayType</span>
+                                            <span class="yard-badge @GetYardBadgeClass(item.YardName)">@item.YardName</span>
+                                        </div>
+                                        <div class="inv-compact-meta mt-1 font-mono">
+                                            <span>PO: @item.PoNumber &middot; Slip: @(string.IsNullOrWhiteSpace(item.FormNumber) ? "-" : item.FormNumber)</span>
+                                        </div>
+                                    </td>
+                                    <td class="col-led-po font-mono" data-label="PO &amp; Slip">
+                                        <div class="fw-semibold">@item.PoNumber</div>
+                                        <div class="text-muted" style="font-size: 11px;">Slip: @(string.IsNullOrWhiteSpace(item.FormNumber) ? "-" : item.FormNumber)</div>
+                                        @if (!string.IsNullOrWhiteSpace(item.InventoryId))
                                         {
-                                            <span class="badge bg-primary-subtle text-primary-emphasis border">@item.KittingType</span>
-                                        }
-                                        @if (!string.IsNullOrWhiteSpace(item.ControlNumber))
-                                        {
-                                            <span class="badge bg-dark text-white font-mono ms-1">@item.ControlNumber</span>
-                                        }
-                                        @if (!string.IsNullOrWhiteSpace(item.Priority))
-                                        {
-                                            <span class="badge bg-secondary-subtle text-secondary-emphasis border ms-1">P:@item.Priority</span>
-                                        }
-                                        @if (string.IsNullOrWhiteSpace(item.KittingType) && string.IsNullOrWhiteSpace(item.ControlNumber) && string.IsNullOrWhiteSpace(item.Priority))
-                                        {
-                                            <span class="text-muted">-</span>
+                                            <div class="text-muted" style="font-size: 10px;">@item.InventoryId</div>
                                         }
                                     </td>
-                                    <td class="font-mono" data-label="Form / Slip">@(string.IsNullOrWhiteSpace(item.FormNumber) ? "-" : item.FormNumber)</td>
-                                    <td class="font-mono" data-label="PO #">@item.PoNumber</td>
-                                    <td data-label="BOM ID">
-                                        @if (!string.IsNullOrWhiteSpace(item.BomId) && item.BomId != "N/A")
-                                        {
-                                            <span class="badge bg-primary-subtle text-primary-emphasis font-mono">@item.BomId</span>
-                                        }
-                                        else
-                                        {
-                                            <span class="text-muted">-</span>
-                                        }
+                                    <td class="col-led-desc" data-label="BOM &amp; Description">
+                                        <div class="d-flex flex-wrap align-items-center gap-1 mb-1">
+                                            @if (!string.IsNullOrWhiteSpace(item.BomId) && item.BomId != "N/A")
+                                            {
+                                                <span class="badge bg-primary-subtle text-primary-emphasis font-mono">@item.BomId</span>
+                                            }
+                                            @if (!string.IsNullOrWhiteSpace(item.KittingType))
+                                            {
+                                                <span class="badge bg-primary-subtle text-primary-emphasis border">@item.KittingType</span>
+                                            }
+                                            @if (!string.IsNullOrWhiteSpace(item.ControlNumber))
+                                            {
+                                                <span class="badge bg-dark text-white font-mono">Ctrl @item.ControlNumber</span>
+                                            }
+                                            @if (!string.IsNullOrWhiteSpace(item.Priority))
+                                            {
+                                                <span class="badge bg-secondary-subtle text-secondary-emphasis border">P:@item.Priority</span>
+                                            }
+                                        </div>
+                                        <div class="inv-clamp-2 fw-medium" title="@item.Description">@item.Description</div>
+                                        <div class="text-muted d-flex align-items-center flex-wrap gap-1 mt-1" style="font-size: 0.72rem;">
+                                            <span>@item.Category</span>
+                                            @if (item.IsPressurized)
+                                            {
+                                                if (!item.IsQaApproved)
+                                                {
+                                                    <span class="badge bg-warning text-dark font-mono" style="font-size: 0.62rem;" title="Pressurized (Pending QA MTR Approval)"><i class="bi bi-shield-exclamation me-1"></i>Pressurized (Pending QA)</span>
+                                                }
+                                                else
+                                                {
+                                                    <span class="badge bg-primary-subtle text-primary font-mono" style="font-size: 0.62rem;" title="Pressurized (QA Approved)"><i class="bi bi-shield-check me-1"></i>Pressurized (Approved)</span>
+                                                }
+                                            }
+                                            @if (item.IsPressureOverridden)
+                                            {
+                                                <span class="badge bg-info-subtle text-info font-mono" style="font-size: 0.62rem;" title="Admin Pressure Override: @item.PressureOverrideReason"><i class="bi bi-gear me-1"></i>Override</span>
+                                            }
+                                        </div>
                                     </td>
-                                    <td class="text-wrap" style="max-width: 220px;" data-label="Description">
-                                        <div>@item.Description</div>
-                                        <div class="text-muted" style="font-size: 0.72rem;">@item.Category</div>
-                                    </td>
-                                    <td class="text-end fw-bold font-mono" data-label="Qty">@item.QuantityReceived.ToString("N0")</td>
-                                    <td style="max-width: 160px;" data-label="Heat #">
+                                    <td class="col-led-qty text-end fw-bold font-mono" data-label="Qty">@item.QuantityReceived.ToString("N0")</td>
+                                    <td class="col-led-heat" data-label="Heat #">
                                         @if (!string.IsNullOrWhiteSpace(firstHeat))
                                         {
-                                            <span class="badge hs-badge-heat font-mono text-truncate d-inline-block"
-                                                  style="max-width: 150px;"
+                                            <span class="badge hs-badge-heat font-mono d-inline-block"
                                                   data-trace-heat="@firstHeat"
                                                   data-trace-bom="@item.BomId"
                                                   title="Click for Heat # Chain-of-Custody">
@@ -713,47 +737,87 @@
                                             <span class="text-muted">-</span>
                                         }
                                     </td>
-                                    <td class="text-nowrap" data-label="Bin Trail">
-                                        @if (!string.IsNullOrWhiteSpace(item.PreviousBinLocation))
+                                    <td class="col-led-bin" data-label="Bin &amp; Actor">
+                                        <div>
+                                            @if (!string.IsNullOrWhiteSpace(item.PreviousBinLocation))
+                                            {
+                                                <span class="text-muted font-mono">@item.PreviousBinLocation</span>
+                                                <i class="bi bi-arrow-right mx-1 text-amber"></i>
+                                            }
+                                            <span class="loc-pill font-mono mb-0">@item.BinLocation</span>
+                                        </div>
+                                        @if (!string.IsNullOrWhiteSpace(item.ReceivedBy))
                                         {
-                                            <span class="text-muted font-mono">@item.PreviousBinLocation</span>
-                                            <i class="bi bi-arrow-right mx-1 text-amber"></i>
+                                            <div class="text-muted mt-1" style="font-size: 11px;">By: @item.ReceivedBy</div>
                                         }
-                                        <span class="loc-pill font-mono mb-0">@item.BinLocation</span>
                                     </td>
-                                    <td data-label="Receiver / Kitter">@item.ReceivedBy</td>
-                                    <td class="text-nowrap" data-label="Links / Notes">
-                                        @if (string.Equals(item.TransactionType, "Rec", StringComparison.OrdinalIgnoreCase) || string.Equals(item.TransactionType, "Transfer In", StringComparison.OrdinalIgnoreCase))
-                                        {
+                                    <td class="col-led-actions text-end" data-label="Actions">
+                                        <div class="inv-actions-cluster">
+                                            @if (Model.CurrentPersona.IsYardOrDevAdmin)
+                                            {
+                                                <form method="post" asp-page-handler="TogglePressureOverride" class="d-inline" onsubmit="return confirm('Toggle pressure classification for @item.BomId?');">
+                                                    <input type="hidden" name="materialId" value="@item.Id" />
+                                                    <input type="hidden" name="isPressurized" value="@(!item.IsPressurized ? "true" : "false")" />
+                                                    <input type="hidden" name="reason" value="Admin pressure toggle override" />
+                                                    <input type="hidden" name="yardFilter" value="@Model.YardFilter" />
+                                                    <input type="hidden" name="selectedTab" value="ledger" />
+                                                    <button type="submit" class="btn btn-outline-info btn-sm" title="@(item.IsPressurized ? "Admin Override: Mark Non-Pressurized" : "Admin Override: Mark Pressurized")">
+                                                        <i class="bi bi-speedometer2 me-1"></i>Override
+                                                    </button>
+                                                </form>
+                                            }
+                                            @if (string.Equals(item.TransactionType, "Rec", StringComparison.OrdinalIgnoreCase) || string.Equals(item.TransactionType, "Transfer In", StringComparison.OrdinalIgnoreCase))
+                                            {
+                                                <button type="button"
+                                                        class="btn btn-outline-secondary btn-sm"
+                                                        data-id="@item.Id"
+                                                        data-yard="@item.YardName"
+                                                        data-bom="@item.BomId"
+                                                        data-desc="@item.Description"
+                                                        data-avail="@item.QuantityReceived"
+                                                        data-heats="@item.HeatNumber.Replace("\r", "").Replace("\n", ", ")"
+                                                        onclick="openKittingModalFromBtn(this)"
+                                                        title="Log Kitting Issue">
+                                                    <i class="bi bi-tools me-1"></i>Kit
+                                                </button>
+                                            }
+                                            @if (item.LinkedBolId.HasValue)
+                                            {
+                                                <a asp-page="/Shipping" class="badge bg-dark text-white text-decoration-none">
+                                                    <i class="bi bi-truck me-1"></i>BOL #@item.LinkedBolId
+                                                </a>
+                                            }
+                                            @if (item.LinkedErrorId.HasValue)
+                                            {
+                                                <a asp-page="/ErrorLog" class="badge bg-danger text-white text-decoration-none">
+                                                    <i class="bi bi-exclamation-octagon me-1"></i>Err #@item.LinkedErrorId
+                                                </a>
+                                            }
                                             <button type="button"
-                                                    class="btn btn-outline-secondary btn-sm py-0 px-1 me-1"
-                                                    data-id="@item.Id"
+                                                    class="btn btn-light border btn-sm"
+                                                    data-inv-id="@(item.InventoryId ?? "")"
+                                                    data-date="@(item.ReceivedDate?.ToString("yyyy-MM-dd HH:mm") ?? "-")"
+                                                    data-type="@displayType"
                                                     data-yard="@item.YardName"
+                                                    data-po="@item.PoNumber"
+                                                    data-slip="@(item.FormNumber ?? "-")"
                                                     data-bom="@item.BomId"
                                                     data-desc="@item.Description"
-                                                    data-avail="@item.QuantityReceived"
-                                                    data-heats="@item.HeatNumber.Replace("\r", "").Replace("\n", ", ")"
-                                                    onclick="openKittingModalFromBtn(this)"
-                                                    title="Log Kitting Issue">
-                                                <i class="bi bi-tools"></i>
+                                                    data-category="@item.Category"
+                                                    data-qty="@item.QuantityReceived.ToString("N0") @item.Unit"
+                                                    data-heat="@item.HeatNumber"
+                                                    data-prev-bin="@(item.PreviousBinLocation ?? "")"
+                                                    data-curr-bin="@item.BinLocation"
+                                                    data-actor="@item.ReceivedBy"
+                                                    data-ctrl="@(item.ControlNumber ?? "")"
+                                                    data-priority="@(item.Priority ?? "")"
+                                                    data-kitting-type="@(item.KittingType ?? "")"
+                                                    data-notes="@(item.Notes ?? "")"
+                                                    onclick="openInvLedgerDetailModal(this)"
+                                                    title="Inspect full ledger record">
+                                                <i class="bi bi-eye me-1"></i>Details
                                             </button>
-                                        }
-                                        @if (item.LinkedBolId.HasValue)
-                                        {
-                                            <a asp-page="/Shipping" class="badge bg-dark text-white text-decoration-none">
-                                                <i class="bi bi-truck me-1"></i>BOL #@item.LinkedBolId
-                                            </a>
-                                        }
-                                        @if (item.LinkedErrorId.HasValue)
-                                        {
-                                            <a asp-page="/ErrorLog" class="badge bg-danger text-white text-decoration-none ms-1">
-                                                <i class="bi bi-exclamation-octagon me-1"></i>Err #@item.LinkedErrorId
-                                            </a>
-                                        }
-                                        @if (!string.IsNullOrWhiteSpace(item.Notes))
-                                        {
-                                            <span class="text-muted small ms-1" title="@item.Notes"><i class="bi bi-info-circle"></i></span>
-                                        }
+                                        </div>
                                     </td>
                                 </tr>
                             }
@@ -793,62 +857,54 @@
 
             <div class="hs-table-container">
                 <div class="table-responsive">
-                    <table class="table hs-table table-hover align-middle mb-0 small alstar-table-responsive" id="outboundTable">
+                    <table class="table hs-table inv-outbound-table table-hover align-middle mb-0 small alstar-table-responsive" id="outboundTable">
+                        <colgroup>
+                            <col class="col-ob-status" />
+                            <col class="col-ob-route" />
+                            <col class="col-ob-desc" />
+                            <col class="col-ob-qty" />
+                            <col class="col-ob-heat" />
+                            <col class="col-ob-bin" />
+                        </colgroup>
                         <thead>
                             <tr>
-                                <th class="sortable-header">
+                                <th class="sortable-header col-ob-status">
                                     <a asp-page="/InventoryLog" asp-route-SelectedTab="outbound" asp-route-OutboundStatusFilter="@Model.OutboundStatusFilter" asp-route-YardFilter="@Model.YardFilter" asp-route-SearchTerm="@Model.SearchTerm" asp-route-SortBy="status" asp-route-SortDir="@Model.GetNextSortDir("status")">
-                                        Status <span class="ms-auto">@Model.GetSortIndicator("status")</span>
+                                        Status &amp; Date <span class="ms-auto">@Model.GetSortIndicator("status")</span>
                                     </a>
                                 </th>
-                                <th class="sortable-header">
+                                <th class="sortable-header col-ob-route">
                                     <a asp-page="/InventoryLog" asp-route-SelectedTab="outbound" asp-route-OutboundStatusFilter="@Model.OutboundStatusFilter" asp-route-YardFilter="@Model.YardFilter" asp-route-SearchTerm="@Model.SearchTerm" asp-route-SortBy="route" asp-route-SortDir="@Model.GetNextSortDir("route")">
-                                        Origin &rarr; Destination <span class="ms-auto">@Model.GetSortIndicator("route")</span>
+                                        Route &amp; BOL <span class="ms-auto">@Model.GetSortIndicator("route")</span>
                                     </a>
                                 </th>
-                                <th class="sortable-header">
-                                    <a asp-page="/InventoryLog" asp-route-SelectedTab="outbound" asp-route-OutboundStatusFilter="@Model.OutboundStatusFilter" asp-route-YardFilter="@Model.YardFilter" asp-route-SearchTerm="@Model.SearchTerm" asp-route-SortBy="bol" asp-route-SortDir="@Model.GetNextSortDir("bol")">
-                                        BOL # <span class="ms-auto">@Model.GetSortIndicator("bol")</span>
-                                    </a>
-                                </th>
-                                <th class="sortable-header">
-                                    <a asp-page="/InventoryLog" asp-route-SelectedTab="outbound" asp-route-OutboundStatusFilter="@Model.OutboundStatusFilter" asp-route-YardFilter="@Model.YardFilter" asp-route-SearchTerm="@Model.SearchTerm" asp-route-SortBy="bom" asp-route-SortDir="@Model.GetNextSortDir("bom")">
-                                        BOM ID <span class="ms-auto">@Model.GetSortIndicator("bom")</span>
-                                    </a>
-                                </th>
-                                <th class="sortable-header">
+                                <th class="sortable-header col-ob-desc">
                                     <a asp-page="/InventoryLog" asp-route-SelectedTab="outbound" asp-route-OutboundStatusFilter="@Model.OutboundStatusFilter" asp-route-YardFilter="@Model.YardFilter" asp-route-SearchTerm="@Model.SearchTerm" asp-route-SortBy="description" asp-route-SortDir="@Model.GetNextSortDir("description")">
-                                        Description <span class="ms-auto">@Model.GetSortIndicator("description")</span>
+                                        BOM &amp; Description <span class="ms-auto">@Model.GetSortIndicator("description")</span>
                                     </a>
                                 </th>
-                                <th class="sortable-header">
-                                    <a asp-page="/InventoryLog" asp-route-SelectedTab="outbound" asp-route-OutboundStatusFilter="@Model.OutboundStatusFilter" asp-route-YardFilter="@Model.YardFilter" asp-route-SearchTerm="@Model.SearchTerm" asp-route-SortBy="bin" asp-route-SortDir="@Model.GetNextSortDir("bin")">
-                                        Bin Audit Trail <span class="ms-auto">@Model.GetSortIndicator("bin")</span>
-                                    </a>
-                                </th>
-                                <th class="sortable-header">
-                                    <a asp-page="/InventoryLog" asp-route-SelectedTab="outbound" asp-route-OutboundStatusFilter="@Model.OutboundStatusFilter" asp-route-YardFilter="@Model.YardFilter" asp-route-SearchTerm="@Model.SearchTerm" asp-route-SortBy="heat" asp-route-SortDir="@Model.GetNextSortDir("heat")">
-                                        Heat # <span class="ms-auto">@Model.GetSortIndicator("heat")</span>
-                                    </a>
-                                </th>
-                                <th class="sortable-header text-end">
+                                <th class="sortable-header col-ob-qty text-end">
                                     <a asp-page="/InventoryLog" asp-route-SelectedTab="outbound" asp-route-OutboundStatusFilter="@Model.OutboundStatusFilter" asp-route-YardFilter="@Model.YardFilter" asp-route-SearchTerm="@Model.SearchTerm" asp-route-SortBy="qty" asp-route-SortDir="@Model.GetNextSortDir("qty")" class="justify-content-end">
                                         Qty <span class="ms-1">@Model.GetSortIndicator("qty")</span>
                                     </a>
                                 </th>
-                                <th class="sortable-header">
-                                    <a asp-page="/InventoryLog" asp-route-SelectedTab="outbound" asp-route-OutboundStatusFilter="@Model.OutboundStatusFilter" asp-route-YardFilter="@Model.YardFilter" asp-route-SearchTerm="@Model.SearchTerm" asp-route-SortBy="date" asp-route-SortDir="@Model.GetNextSortDir("date")">
-                                        Date Dispatched <span class="ms-auto">@Model.GetSortIndicator("date")</span>
+                                <th class="sortable-header col-ob-heat">
+                                    <a asp-page="/InventoryLog" asp-route-SelectedTab="outbound" asp-route-OutboundStatusFilter="@Model.OutboundStatusFilter" asp-route-YardFilter="@Model.YardFilter" asp-route-SearchTerm="@Model.SearchTerm" asp-route-SortBy="heat" asp-route-SortDir="@Model.GetNextSortDir("heat")">
+                                        Heat # <span class="ms-auto">@Model.GetSortIndicator("heat")</span>
                                     </a>
                                 </th>
-                                <th>Notes</th>
+                                <th class="sortable-header col-ob-bin">
+                                    <a asp-page="/InventoryLog" asp-route-SelectedTab="outbound" asp-route-OutboundStatusFilter="@Model.OutboundStatusFilter" asp-route-YardFilter="@Model.YardFilter" asp-route-SearchTerm="@Model.SearchTerm" asp-route-SortBy="bin" asp-route-SortDir="@Model.GetNextSortDir("bin")">
+                                        Bin Trail <span class="ms-auto">@Model.GetSortIndicator("bin")</span>
+                                    </a>
+                                </th>
                             </tr>
                         </thead>
                         <tbody>
                             @if (Model.OutboundItems.Count == 0)
                             {
                                 <tr>
-                                    <td colspan="10" class="text-center py-4 text-muted">
+                                    <td colspan="6" data-label="" class="text-center py-4 text-muted">
                                         <i class="bi bi-truck fs-3 d-block mb-2"></i> No inter-yard outbound transfers visible for this yard/client scope.
                                     </td>
                                 </tr>
@@ -857,7 +913,7 @@
                             {
                                 var obHeat = MaterialsAlstar.Pages.InventoryLogModel.ExtractHeatNumbers(ob.HeatNumber).FirstOrDefault();
                                 <tr>
-                                    <td data-label="Status">
+                                    <td class="col-ob-status" data-label="Status &amp; Date">
                                         @if (ob.IsOutboundCleared)
                                         {
                                             <span class="badge bg-success-subtle text-success-emphasis border border-success-subtle">
@@ -870,25 +926,33 @@
                                                 <i class="bi bi-truck me-1"></i>In Transit
                                             </span>
                                         }
+                                        <div class="text-muted font-mono mt-1" style="font-size: 11px;">@(ob.ReceivedDate?.ToString("yyyy-MM-dd HH:mm") ?? "-")</div>
                                     </td>
-                                    <td class="text-nowrap" data-label="Route">
-                                        <span class="yard-badge @GetYardBadgeClass(ob.OriginYard ?? ob.YardName)">@(ob.OriginYard ?? ob.YardName)</span>
-                                        <i class="bi bi-arrow-right mx-1 text-muted"></i>
-                                        <span class="yard-badge @GetYardBadgeClass(ob.DestinationYard)">@(ob.DestinationYard ?? "External")</span>
+                                    <td class="col-ob-route" data-label="Route &amp; BOL">
+                                        <div class="d-flex flex-wrap align-items-center gap-1">
+                                            <span class="yard-badge @GetYardBadgeClass(ob.OriginYard ?? ob.YardName)">@(ob.OriginYard ?? ob.YardName)</span>
+                                            <i class="bi bi-arrow-right text-muted"></i>
+                                            <span class="yard-badge @GetYardBadgeClass(ob.DestinationYard)">@(ob.DestinationYard ?? "External")</span>
+                                        </div>
+                                        <div class="mt-1">
+                                            <a asp-page="/Shipping" class="badge bg-dark text-white text-decoration-none font-mono">
+                                                @(string.IsNullOrWhiteSpace(ob.FormNumber) ? ob.PoNumber : ob.FormNumber)
+                                            </a>
+                                        </div>
                                     </td>
-                                    <td data-label="BOL #">
-                                        <a asp-page="/Shipping" class="badge bg-dark text-white text-decoration-none font-mono">
-                                            @(string.IsNullOrWhiteSpace(ob.FormNumber) ? ob.PoNumber : ob.FormNumber)
-                                        </a>
+                                    <td class="col-ob-desc" data-label="BOM &amp; Description">
+                                        <div><span class="badge bg-primary-subtle text-primary-emphasis font-mono">@ob.BomId</span></div>
+                                        <div class="inv-clamp-2 fw-medium mt-1" title="@ob.Description">@ob.Description</div>
+                                        @if (!string.IsNullOrWhiteSpace(ob.Notes))
+                                        {
+                                            <div class="text-muted mt-1" style="font-size: 11px;">@ob.Notes</div>
+                                        }
+                                        <div class="inv-compact-meta mt-1 font-mono">
+                                            <span>Bin: @(string.IsNullOrWhiteSpace(ob.PreviousBinLocation) ? "-" : ob.PreviousBinLocation) &rarr; @ob.BinLocation</span>
+                                        </div>
                                     </td>
-                                    <td data-label="BOM ID"><span class="badge bg-primary-subtle text-primary-emphasis font-mono">@ob.BomId</span></td>
-                                    <td data-label="Description">@ob.Description</td>
-                                    <td class="text-nowrap" data-label="Bin Trail">
-                                        <span class="text-muted font-mono">@(string.IsNullOrWhiteSpace(ob.PreviousBinLocation) ? "-" : ob.PreviousBinLocation)</span>
-                                        <i class="bi bi-arrow-right mx-1 text-amber"></i>
-                                        <span class="loc-pill font-mono mb-0">@ob.BinLocation</span>
-                                    </td>
-                                    <td data-label="Heat #">
+                                    <td class="col-ob-qty text-end fw-bold font-mono" data-label="Qty">@ob.QuantityReceived.ToString("N0") @ob.Unit</td>
+                                    <td class="col-ob-heat" data-label="Heat #">
                                         @if (!string.IsNullOrWhiteSpace(obHeat))
                                         {
                                             <span class="badge hs-badge-heat font-mono"
@@ -903,9 +967,11 @@
                                             <span class="text-muted">-</span>
                                         }
                                     </td>
-                                    <td class="text-end fw-bold font-mono" data-label="Qty">@ob.QuantityReceived.ToString("N0") @ob.Unit</td>
-                                    <td class="text-nowrap font-mono" data-label="Dispatched">@(ob.ReceivedDate?.ToString("yyyy-MM-dd HH:mm") ?? "-")</td>
-                                    <td class="text-muted" data-label="Notes">@ob.Notes</td>
+                                    <td class="col-ob-bin" data-label="Bin Trail">
+                                        <span class="text-muted font-mono">@(string.IsNullOrWhiteSpace(ob.PreviousBinLocation) ? "-" : ob.PreviousBinLocation)</span>
+                                        <i class="bi bi-arrow-right mx-1 text-amber"></i>
+                                        <span class="loc-pill font-mono mb-0">@ob.BinLocation</span>
+                                    </td>
                                 </tr>
                             }
                         </tbody>
@@ -930,6 +996,76 @@
         <button type="button" class="btn btn-outline-light btn-sm" onclick="clearSelections()">
             Clear Cart
         </button>
+    </div>
+</div>
+
+<!-- Modal 0: Ledger Transaction Details -->
+<div class="modal fade" id="invLedgerDetailModal" tabindex="-1" aria-labelledby="invLedgerDetailModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+        <div class="modal-content shadow border-0">
+            <div class="modal-header bg-light">
+                <div>
+                    <div class="d-flex align-items-center gap-2">
+                        <span class="badge bg-dark font-mono" id="ledDetailInvId">--</span>
+                        <span class="badge bg-primary-subtle text-primary border" id="ledDetailType">--</span>
+                    </div>
+                    <h5 class="modal-title fw-bold mt-1 mb-0" id="invLedgerDetailModalLabel">Inventory Ledger Transaction Details</h5>
+                </div>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body p-4">
+                <div class="inv-modal-meta-grid mb-3">
+                    <div>
+                        <div class="inv-modal-meta-label">Date Recorded</div>
+                        <div class="inv-modal-meta-val font-mono" id="ledDetailDate">--</div>
+                    </div>
+                    <div>
+                        <div class="inv-modal-meta-label">Yard</div>
+                        <div class="inv-modal-meta-val" id="ledDetailYard">--</div>
+                    </div>
+                    <div>
+                        <div class="inv-modal-meta-label">PO &amp; Form / Slip #</div>
+                        <div class="inv-modal-meta-val font-mono" id="ledDetailPoSlip">--</div>
+                    </div>
+                    <div>
+                        <div class="inv-modal-meta-label">BOM ID</div>
+                        <div class="inv-modal-meta-val font-mono" id="ledDetailBom">--</div>
+                    </div>
+                    <div>
+                        <div class="inv-modal-meta-label">Quantity</div>
+                        <div class="inv-modal-meta-val font-mono" id="ledDetailQty">--</div>
+                    </div>
+                    <div>
+                        <div class="inv-modal-meta-label">Heat #</div>
+                        <div class="inv-modal-meta-val font-mono" id="ledDetailHeat">--</div>
+                    </div>
+                    <div>
+                        <div class="inv-modal-meta-label">Bin Trail</div>
+                        <div class="inv-modal-meta-val font-mono" id="ledDetailBin">--</div>
+                    </div>
+                    <div>
+                        <div class="inv-modal-meta-label">Receiver / Kitter</div>
+                        <div class="inv-modal-meta-val" id="ledDetailActor">--</div>
+                    </div>
+                    <div>
+                        <div class="inv-modal-meta-label">Kitting / Control / Priority</div>
+                        <div class="inv-modal-meta-val font-mono" id="ledDetailCtrl">--</div>
+                    </div>
+                </div>
+                <div class="p-3 rounded border bg-light mb-2">
+                    <div class="inv-modal-meta-label mb-1">Material Description &amp; Category</div>
+                    <div class="fw-semibold small text-dark" id="ledDetailDesc">--</div>
+                    <div class="small text-muted mt-1" id="ledDetailCategory">--</div>
+                </div>
+                <div class="p-3 rounded border bg-light">
+                    <div class="inv-modal-meta-label mb-1">Transaction Notes</div>
+                    <div class="small text-dark" id="ledDetailNotes">--</div>
+                </div>
+            </div>
+            <div class="modal-footer bg-light">
+                <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Close</button>
+            </div>
+        </div>
     </div>
 </div>
 
@@ -1772,6 +1908,27 @@
         document.getElementById('selectedItemsJsonInput').value = JSON.stringify(itemsPayload);
         document.getElementById('customLinesJsonInput').value = JSON.stringify(validCustom);
     });
+
+    function openInvLedgerDetailModal(btn) {
+        if (!btn) return;
+        const d = btn.dataset;
+        document.getElementById('ledDetailInvId').innerText = d.invId || 'Ledger Row';
+        document.getElementById('ledDetailType').innerText = d.type || '--';
+        document.getElementById('ledDetailDate').innerText = d.date || '--';
+        document.getElementById('ledDetailYard').innerText = d.yard || '--';
+        document.getElementById('ledDetailPoSlip').innerText = (d.po || '-') + ' • Slip: ' + (d.slip || '-');
+        document.getElementById('ledDetailBom').innerText = d.bom || 'N/A';
+        document.getElementById('ledDetailQty').innerText = d.qty || '--';
+        document.getElementById('ledDetailHeat').innerText = d.heat || '-';
+        document.getElementById('ledDetailBin').innerText = (d.prevBin ? (d.prevBin + ' → ') : '') + (d.currBin || '-');
+        document.getElementById('ledDetailActor').innerText = d.actor || '-';
+        const ctrlParts = [d.kittingType, d.ctrl ? ('Ctrl ' + d.ctrl) : '', d.priority ? ('P:' + d.priority) : ''].filter(Boolean);
+        document.getElementById('ledDetailCtrl').innerText = ctrlParts.length ? ctrlParts.join(' • ') : '-';
+        document.getElementById('ledDetailDesc').innerText = d.desc || '--';
+        document.getElementById('ledDetailCategory').innerText = d.category || '--';
+        document.getElementById('ledDetailNotes').innerText = d.notes || 'None';
+        new bootstrap.Modal(document.getElementById('invLedgerDetailModal')).show();
+    }
 
     document.addEventListener('DOMContentLoaded', refreshCartUi);
 </script>

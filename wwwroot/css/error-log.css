@@ -239,3 +239,127 @@
 .pie-status-row.is-disabled .pie-status-label {
     text-decoration: line-through;
 }
+
+/* ==========================================================================
+   3-Tier Responsive Error Log Table (Zero Horizontal Scrolling)
+   ========================================================================== */
+.err-log-row {
+    cursor: pointer;
+}
+
+.err-clamp-2 {
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    line-height: 1.3;
+}
+
+.err-compact-meta {
+    display: none;
+    font-size: 11px;
+    color: var(--text-muted);
+    line-height: 1.3;
+}
+
+table.err-table {
+    width: 100%;
+    table-layout: fixed;
+}
+
+table.err-table thead th,
+table.err-table tbody td {
+    max-width: none !important;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+    vertical-align: middle;
+}
+
+.col-err-id      { width: 14%; }
+.col-err-po      { width: 14%; }
+.col-err-item    { width: 17%; }
+.col-err-desc    { width: 22%; }
+.col-err-stage   { width: 12%; }
+.col-err-checks  { width: 9%; }
+.col-err-actions { width: 12%; }
+
+.err-actions-cluster {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 4px;
+}
+
+.err-actions-cluster .btn-sm {
+    padding: 3px 8px;
+    font-size: 11px;
+    font-weight: 600;
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    white-space: nowrap;
+}
+
+.err-modal-meta-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px 12px;
+    padding: 10px 12px;
+    background: var(--bg-elevated);
+    border: 1px solid var(--border-subtle);
+    border-radius: 10px;
+}
+
+.err-modal-meta-label {
+    font-size: 10px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--text-muted);
+}
+
+.err-modal-meta-val {
+    font-size: 12.5px;
+    font-weight: 700;
+    color: var(--text-primary);
+    overflow-wrap: anywhere;
+}
+
+/* Tier B: Half-Desktop / Split-Screen & Tablet (768px - 1279.98px) */
+@media (min-width: 768px) and (max-width: 1279.98px) {
+    th.col-err-po,
+    td.col-err-po,
+    col.col-err-po,
+    th.col-err-checks,
+    td.col-err-checks,
+    col.col-err-checks {
+        display: none;
+    }
+
+    .col-err-id      { width: 19%; }
+    .col-err-item    { width: 21%; }
+    .col-err-desc    { width: 28%; }
+    .col-err-stage   { width: 16%; }
+    .col-err-actions { width: 16%; }
+
+    .err-compact-meta {
+        display: block;
+    }
+}
+
+/* Tier C: Mobile Field Cards (< 767.98px) */
+@media (max-width: 767.98px) {
+    .err-compact-meta {
+        display: none;
+    }
+
+    .err-actions-cluster {
+        width: 100%;
+        justify-content: flex-end;
+    }
+
+    .err-modal-meta-grid {
+        grid-template-columns: 1fr;
+    }
+}

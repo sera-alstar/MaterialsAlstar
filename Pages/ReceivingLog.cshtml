@@ -1,7 +1,7 @@
 @page
 @model MaterialsAlstar.Pages.ReceivingLogModel
 @{
-    ViewData["Title"] = "Receiving Log (Landed Shipments)";
+    ViewData["Title"] = "Ready to be Received";
 }
 <link rel="stylesheet" href="~/css/receiving-log.css" asp-append-version="true" />
 
@@ -34,17 +34,17 @@
 <!-- Page Sub-Header / Breadcrumb -->
 <div class="hs-page-header">
     <div class="hs-breadcrumb">
-        <a asp-page="/Index">Materials &amp; QC</a> 
+        <a asp-page="/ReportingDashboard">Reporting Dashboard</a> 
         <i class="bi bi-chevron-right mx-1 small"></i> 
-        <span>Shipping &amp; Receiving</span> 
+        <span>Inspection &amp; Receiving</span> 
         <i class="bi bi-chevron-right mx-1 small"></i> 
-        <span class="text-dark fw-semibold">Receiving Log (Landed in Yard)</span>
+        <span class="text-dark fw-semibold">Inspection Log (Ready to be Received)</span>
     </div>
 
     <div class="hs-title-row">
         <div class="d-flex align-items-center gap-3">
             <h1 class="hs-page-title mb-0">
-                Receiving Log
+                Ready to be Received
                 <span class="hs-count-badge">@Model.TotalLandedCount Landed</span>
             </h1>
             <span class="badge bg-success-subtle text-success border border-success-subtle px-2 py-1 small">
@@ -166,44 +166,54 @@
                                 <span class="small text-muted">Field inspector submitted counts &amp; Heat #s awaiting approval</span>
                             </div>
                             <div class="table-responsive">
-                                <table class="table table-hover align-middle mb-0" style="font-size: 13px;">
+                                <table class="table alstar-table-responsive rec-admin-table table-hover align-middle mb-0" style="font-size: 13px;">
+                                    <colgroup>
+                                        <col class="col-ra-id" />
+                                        <col class="col-ra-vendor" />
+                                        <col class="col-ra-inspector" />
+                                        <col class="col-ra-time" />
+                                        <col class="col-ra-notes" />
+                                        <col class="col-ra-action" />
+                                    </colgroup>
                                     <thead class="table-light">
                                         <tr>
-                                            <th>JP Key</th>
-                                            <th>Vendor</th>
-                                            <th>PO #</th>
-                                            <th>Job #</th>
-                                            <th>Inspector</th>
-                                            <th>Inspection Time</th>
-                                            <th>Notes / Issues</th>
-                                            <th style="text-align: right;">Action</th>
+                                            <th class="col-ra-id">JP Key &amp; Job</th>
+                                            <th class="col-ra-vendor">Vendor &amp; PO</th>
+                                            <th class="col-ra-inspector">Inspector</th>
+                                            <th class="col-ra-time">Inspection Time</th>
+                                            <th class="col-ra-notes">Notes / Issues</th>
+                                            <th class="col-ra-action" style="text-align: right;">Action</th>
                                         </tr>
                                     </thead>
                                     <tbody>
                                         @foreach (var p in Model.AdminInspectionApprovalQueue)
                                         {
                                             <tr>
-                                                <td><span class="badge bg-dark font-monospace">@p.JpKey</span></td>
-                                                <td class="fw-bold">@p.VendorName</td>
-                                                <td class="font-monospace">@p.PoNumber</td>
-                                                <td><span class="badge bg-secondary-subtle text-secondary font-monospace">@(p.JobNumber ?? "Client Supplied")</span></td>
-                                                <td>
+                                                <td class="col-ra-id" data-label="JP Key &amp; Job">
+                                                    <div><span class="badge bg-dark font-monospace">@p.JpKey</span></div>
+                                                    <div class="mt-1"><span class="badge bg-secondary-subtle text-secondary font-monospace">@(p.JobNumber ?? "Client Supplied")</span></div>
+                                                </td>
+                                                <td class="col-ra-vendor" data-label="Vendor &amp; PO">
+                                                    <div class="fw-bold rec-clamp-2" title="@p.VendorName">@p.VendorName</div>
+                                                    <div class="font-monospace small text-primary">PO: @p.PoNumber</div>
+                                                </td>
+                                                <td class="col-ra-inspector" data-label="Inspector">
                                                     <span class="fw-semibold text-dark"><i class="bi bi-person me-1"></i>@(p.ReceiverName ?? "Receiver")</span>
                                                 </td>
-                                                <td>
-                                                    <div class="small fw-semibold text-dark">Submitted: @(p.ReceiveEndTime?.ToString("MMM d, h:mm tt") ?? "--")</div>
+                                                <td class="col-ra-time" data-label="Inspection Time">
+                                                    <div class="small fw-semibold text-dark">@(p.ReceiveEndTime?.ToString("MMM d, h:mm tt") ?? "--")</div>
                                                     @if (p.ReceiveStartTime.HasValue && p.ReceiveEndTime.HasValue)
                                                     {
                                                         var duration = p.ReceiveEndTime.Value - p.ReceiveStartTime.Value;
-                                                        <div class="text-muted" style="font-size: 11px;">Inspection time: @((int)Math.Max(1, duration.TotalMinutes)) mins</div>
+                                                        <div class="text-muted" style="font-size: 11px;">Duration: @((int)Math.Max(1, duration.TotalMinutes)) mins</div>
                                                     }
                                                 </td>
-                                                <td>
-                                                    <div class="text-truncate" style="max-width: 160px;" title="@p.InspectionNotes">
+                                                <td class="col-ra-notes" data-label="Notes">
+                                                    <div class="rec-clamp-2" title="@p.InspectionNotes">
                                                         @(string.IsNullOrWhiteSpace(p.InspectionNotes) ? "--" : p.InspectionNotes)
                                                     </div>
                                                 </td>
-                                                <td style="text-align: right;">
+                                                <td class="col-ra-action" data-label="Action" style="text-align: right;">
                                                     @if (Model.CurrentPersona.IsYardOrDevAdmin)
                                                     {
                                                         <button type="button" class="btn btn-sm btn-primary fw-bold"
@@ -219,7 +229,7 @@
                                                     else
                                                     {
                                                         <span class="badge bg-warning-subtle text-dark border border-warning">
-                                                            <i class="bi bi-lock-fill me-1"></i>Materials Admin Sign-Off Required
+                                                            <i class="bi bi-lock-fill me-1"></i>Admin Sign-Off Req.
                                                         </span>
                                                     }
                                                 </td>
@@ -243,68 +253,76 @@
                                 <span class="small text-muted">Unscheduled or client-supplied arrivals must be verified before official receiving</span>
                             </div>
                             <div class="table-responsive">
-                                <table class="table table-hover align-middle mb-0" style="font-size: 13px;">
+                                <table class="table alstar-table-responsive rec-pending-table table-hover align-middle mb-0" style="font-size: 13px;">
+                                    <colgroup>
+                                        <col class="col-rp-key" />
+                                        <col class="col-rp-vendor" />
+                                        <col class="col-rp-docs" />
+                                        <col class="col-rp-pkg" />
+                                        <col class="col-rp-stage" />
+                                        <col class="col-rp-notes" />
+                                        <col class="col-rp-action" />
+                                    </colgroup>
                                     <thead class="table-light">
                                         <tr>
-                                            <th>Arrived</th>
-                                            <th>Temporary Key</th>
-                                            <th>Vendor</th>
-                                            <th>PO #</th>
-                                            <th>Job # (Status)</th>
-                                            <th>Packing Slip / BOL</th>
-                                            <th>Packages</th>
-                                            <th>Load Type</th>
-                                            <th>Staging</th>
-                                            <th>Photo</th>
-                                            <th>Notes</th>
-                                            <th style="text-align: right;">Admin Action</th>
+                                            <th class="col-rp-key">Temp Key &amp; Job</th>
+                                            <th class="col-rp-vendor">Vendor &amp; PO</th>
+                                            <th class="col-rp-docs">Packing Slip / BOL</th>
+                                            <th class="col-rp-pkg">Packages &amp; Type</th>
+                                            <th class="col-rp-stage">Staging &amp; Arrived</th>
+                                            <th class="col-rp-notes">Notes</th>
+                                            <th class="col-rp-action" style="text-align: right;">Admin Action</th>
                                         </tr>
                                     </thead>
                                     <tbody>
                                         @foreach (var p in Model.AdminPendingShipments)
                                         {
                                             <tr>
-                                                <td>@p.ArrivalDateTime.ToString("MMM d, h:mm tt")</td>
-                                                <td><span class="badge bg-secondary font-monospace">@p.JpKey</span></td>
-                                                <td class="fw-bold">@p.VendorName</td>
-                                                <td class="font-monospace">@p.PoNumber</td>
-                                                <td>
-                                                    @if (string.IsNullOrEmpty(p.JobNumber))
-                                                    {
-                                                        <span class="badge bg-danger-subtle text-danger border border-danger-subtle">
-                                                            <i class="bi bi-question-circle me-1"></i> Missing / Client Supplied
-                                                        </span>
-                                                    }
-                                                    else
-                                                    {
-                                                        <span class="badge bg-dark-subtle text-dark">@p.JobNumber</span>
-                                                    }
+                                                <td class="col-rp-key" data-label="Temp Key &amp; Job">
+                                                    <div><span class="badge bg-secondary font-monospace">@p.JpKey</span></div>
+                                                    <div class="mt-1">
+                                                        @if (string.IsNullOrEmpty(p.JobNumber))
+                                                        {
+                                                            <span class="badge bg-danger-subtle text-danger border border-danger-subtle">
+                                                                <i class="bi bi-question-circle me-1"></i> Client Supplied
+                                                            </span>
+                                                        }
+                                                        else
+                                                        {
+                                                            <span class="badge bg-dark-subtle text-dark">@p.JobNumber</span>
+                                                        }
+                                                    </div>
                                                 </td>
-                                                <td>
+                                                <td class="col-rp-vendor" data-label="Vendor &amp; PO">
+                                                    <div class="fw-bold rec-clamp-2" title="@p.VendorName">@p.VendorName</div>
+                                                    <div class="font-monospace small text-primary">PO: @p.PoNumber</div>
+                                                </td>
+                                                <td class="col-rp-docs" data-label="Packing Slip / BOL">
                                                     <div class="font-monospace small">PS: @p.PackingSlipNumber</div>
                                                     <div class="font-monospace text-muted" style="font-size: 11px;">BOL: @p.BolNumber</div>
                                                 </td>
-                                                <td>@p.PackageSummary</td>
-                                                <td><span class="badge bg-light text-dark border">@p.LoadType</span></td>
-                                                <td><span class="badge bg-info-subtle text-dark">📍 @p.StagingLocation</span></td>
-                                                <td>
-                                                    @if (!string.IsNullOrEmpty(p.PhotoPath))
-                                                    {
-                                                        <a href="@p.PhotoPath" target="_blank" title="View shipment photo">
-                                                            <img src="@p.PhotoPath" class="rounded border" style="width: 38px; height: 38px; object-fit: cover;" alt="Photo" />
-                                                        </a>
-                                                    }
-                                                    else
-                                                    {
-                                                        <span class="text-muted fst-italic" style="font-size: 11px;">No photo</span>
-                                                    }
-                                                </td>
-                                                <td>
-                                                    <div class="text-truncate" style="max-width: 150px;" title="@p.Notes">
-                                                        @p.Notes
+                                                <td class="col-rp-pkg" data-label="Packages &amp; Type">
+                                                    <div class="small">@p.PackageSummary</div>
+                                                    <div class="mt-1 d-flex align-items-center gap-1 flex-wrap">
+                                                        <span class="badge bg-light text-dark border">@p.LoadType</span>
+                                                        @if (!string.IsNullOrEmpty(p.PhotoPath))
+                                                        {
+                                                            <a href="@p.PhotoPath" target="_blank" class="badge bg-light text-primary border text-decoration-none" title="View shipment photo">
+                                                                <i class="bi bi-camera-fill me-1"></i>Photo
+                                                            </a>
+                                                        }
                                                     </div>
                                                 </td>
-                                                <td style="text-align: right;">
+                                                <td class="col-rp-stage" data-label="Staging &amp; Arrived">
+                                                    <div><span class="badge bg-info-subtle text-dark">📍 @p.StagingLocation</span></div>
+                                                    <div class="text-muted mt-1" style="font-size: 11px;">@p.ArrivalDateTime.ToString("MMM d, h:mm tt")</div>
+                                                </td>
+                                                <td class="col-rp-notes" data-label="Notes">
+                                                    <div class="rec-clamp-2" title="@p.Notes">
+                                                        @(string.IsNullOrWhiteSpace(p.Notes) ? "--" : p.Notes)
+                                                    </div>
+                                                </td>
+                                                <td class="col-rp-action" data-label="Admin Action" style="text-align: right;">
                                                     @if (Model.CurrentPersona.IsYardOrDevAdmin)
                                                     {
                                                         <button type="button" class="btn btn-sm btn-warning text-dark fw-bold"
@@ -324,7 +342,7 @@
                                                     else
                                                     {
                                                         <span class="badge bg-warning-subtle text-dark border border-warning">
-                                                            <i class="bi bi-lock-fill me-1"></i>Materials Admin Sign-Off Required
+                                                            <i class="bi bi-lock-fill me-1"></i>Admin Sign-Off Req.
                                                         </span>
                                                     }
                                                 </td>
@@ -433,10 +451,10 @@
     {
         <div class="hs-table-container rounded-3 p-5 text-center shadow-sm">
             <i class="bi bi-inbox fs-1 text-secondary mb-2 d-block"></i>
-            <h5>No landed shipments found in the Receiving Log</h5>
-            <p class="text-muted small mb-3">Accept expected shipments from the Ordering Log to check them into the yard.</p>
+            <h5>No landed shipments found in the Inspection Log</h5>
+            <p class="text-muted small mb-3">Accept expected shipments from Expected Receiving (Receiving Log) to check them into the yard.</p>
             <a asp-page="/OrderingLog" class="btn btn-primary btn-sm">
-                <i class="bi bi-arrow-left me-1"></i> Go to Expected Ordering Log
+                <i class="bi bi-arrow-left me-1"></i> Go to Expected Receiving
             </a>
         </div>
     }
@@ -444,70 +462,49 @@
     {
         <div class="card border-0 shadow-sm rounded-3 overflow-hidden">
             <div class="table-responsive">
-                <table class="hs-table alstar-table-responsive align-middle mb-0" id="receivingLogTable">
+                <table class="hs-table rec-table alstar-table-responsive align-middle mb-0" id="receivingLogTable">
+                    <colgroup>
+                        <col class="col-rec-id" />
+                        <col class="col-rec-po" />
+                        <col class="col-rec-vendor" />
+                        <col class="col-rec-pkg" />
+                        <col class="col-rec-staging" />
+                        <col class="col-rec-status" />
+                        <col class="col-rec-actions" />
+                    </colgroup>
                     <thead>
                         <tr>
-                            <th style="width: 140px;" class="sortable-header">
+                            <th class="sortable-header col-rec-id">
                                 <a href="@Url.Page("/ReceivingLog", new { SortBy = "jpkey", SortDir = Model.GetSortDirFor("jpkey"), GroupBy = Model.GroupBy, SearchTerm = Model.SearchTerm, StagingFilter = Model.StagingFilter, LoadTypeFilter = Model.LoadTypeFilter, EntryStatusFilter = Model.EntryStatusFilter, StatusFilter = Model.StatusFilter, YardFilter = Model.YardFilter })">
-                                    <span>JP Key</span><span class="text-primary">@Model.GetSortIndicator("jpkey")</span>
+                                    <span>Inspection ID &amp; Yard</span><span class="text-primary">@Model.GetSortIndicator("jpkey")</span>
                                 </a>
                             </th>
-                            <th style="width: 105px;" class="sortable-header">
-                                <a href="@Url.Page("/ReceivingLog", new { SortBy = "job", SortDir = Model.GetSortDirFor("job"), GroupBy = Model.GroupBy, SearchTerm = Model.SearchTerm, StagingFilter = Model.StagingFilter, LoadTypeFilter = Model.LoadTypeFilter, EntryStatusFilter = Model.EntryStatusFilter, StatusFilter = Model.StatusFilter, YardFilter = Model.YardFilter })">
-                                    <span>Job #</span><span class="text-primary">@Model.GetSortIndicator("job")</span>
-                                </a>
-                            </th>
-                            <th style="width: 105px;" class="sortable-header">
+                            <th class="sortable-header col-rec-po">
                                 <a href="@Url.Page("/ReceivingLog", new { SortBy = "po", SortDir = Model.GetSortDirFor("po"), GroupBy = Model.GroupBy, SearchTerm = Model.SearchTerm, StagingFilter = Model.StagingFilter, LoadTypeFilter = Model.LoadTypeFilter, EntryStatusFilter = Model.EntryStatusFilter, StatusFilter = Model.StatusFilter, YardFilter = Model.YardFilter })">
-                                    <span>PO #</span><span class="text-primary">@Model.GetSortIndicator("po")</span>
+                                    <span>Job, PO &amp; Slip</span><span class="text-primary">@Model.GetSortIndicator("po")</span>
                                 </a>
                             </th>
-                            <th class="sortable-header">
+                            <th class="sortable-header col-rec-vendor">
                                 <a href="@Url.Page("/ReceivingLog", new { SortBy = "vendor", SortDir = Model.GetSortDirFor("vendor"), GroupBy = Model.GroupBy, SearchTerm = Model.SearchTerm, StagingFilter = Model.StagingFilter, LoadTypeFilter = Model.LoadTypeFilter, EntryStatusFilter = Model.EntryStatusFilter, StatusFilter = Model.StatusFilter, YardFilter = Model.YardFilter })">
-                                    <span>Vendor</span><span class="text-primary">@Model.GetSortIndicator("vendor")</span>
+                                    <span>Vendor &amp; Load</span><span class="text-primary">@Model.GetSortIndicator("vendor")</span>
                                 </a>
                             </th>
-                            <th class="sortable-header">
-                                <a href="@Url.Page("/ReceivingLog", new { SortBy = "slip", SortDir = Model.GetSortDirFor("slip"), GroupBy = Model.GroupBy, SearchTerm = Model.SearchTerm, StagingFilter = Model.StagingFilter, LoadTypeFilter = Model.LoadTypeFilter, EntryStatusFilter = Model.EntryStatusFilter, StatusFilter = Model.StatusFilter, YardFilter = Model.YardFilter })">
-                                    <span>Packing Slip #</span><span class="text-primary">@Model.GetSortIndicator("slip")</span>
-                                </a>
-                            </th>
-                            <th class="sortable-header">
-                                <a href="@Url.Page("/ReceivingLog", new { SortBy = "bol", SortDir = Model.GetSortDirFor("bol"), GroupBy = Model.GroupBy, SearchTerm = Model.SearchTerm, StagingFilter = Model.StagingFilter, LoadTypeFilter = Model.LoadTypeFilter, EntryStatusFilter = Model.EntryStatusFilter, StatusFilter = Model.StatusFilter, YardFilter = Model.YardFilter })">
-                                    <span>BOL #</span><span class="text-primary">@Model.GetSortIndicator("bol")</span>
-                                </a>
-                            </th>
-                            <th class="sortable-header">
+                            <th class="sortable-header col-rec-pkg">
                                 <a href="@Url.Page("/ReceivingLog", new { SortBy = "packages", SortDir = Model.GetSortDirFor("packages"), GroupBy = Model.GroupBy, SearchTerm = Model.SearchTerm, StagingFilter = Model.StagingFilter, LoadTypeFilter = Model.LoadTypeFilter, EntryStatusFilter = Model.EntryStatusFilter, StatusFilter = Model.StatusFilter, YardFilter = Model.YardFilter })">
                                     <span>Packages</span><span class="text-primary">@Model.GetSortIndicator("packages")</span>
                                 </a>
                             </th>
-                            <th class="sortable-header">
-                                <a href="@Url.Page("/ReceivingLog", new { SortBy = "loadtype", SortDir = Model.GetSortDirFor("loadtype"), GroupBy = Model.GroupBy, SearchTerm = Model.SearchTerm, StagingFilter = Model.StagingFilter, LoadTypeFilter = Model.LoadTypeFilter, EntryStatusFilter = Model.EntryStatusFilter, StatusFilter = Model.StatusFilter, YardFilter = Model.YardFilter })">
-                                    <span>Load Type</span><span class="text-primary">@Model.GetSortIndicator("loadtype")</span>
-                                </a>
-                            </th>
-                            <th style="width: 175px;" class="sortable-header">
+                            <th class="sortable-header col-rec-staging">
                                 <a href="@Url.Page("/ReceivingLog", new { SortBy = "staging", SortDir = Model.GetSortDirFor("staging"), GroupBy = Model.GroupBy, SearchTerm = Model.SearchTerm, StagingFilter = Model.StagingFilter, LoadTypeFilter = Model.LoadTypeFilter, EntryStatusFilter = Model.EntryStatusFilter, StatusFilter = Model.StatusFilter, YardFilter = Model.YardFilter })">
-                                    <span>Staging Location</span><span class="text-primary">@Model.GetSortIndicator("staging")</span>
+                                    <span>Staging &amp; Arrival</span><span class="text-primary">@Model.GetSortIndicator("staging")</span>
                                 </a>
                             </th>
-                            <th style="width: 145px;" class="sortable-header">
-                                <a href="@Url.Page("/ReceivingLog", new { SortBy = "arrival", SortDir = Model.GetSortDirFor("arrival"), GroupBy = Model.GroupBy, SearchTerm = Model.SearchTerm, StagingFilter = Model.StagingFilter, LoadTypeFilter = Model.LoadTypeFilter, EntryStatusFilter = Model.EntryStatusFilter, StatusFilter = Model.StatusFilter, YardFilter = Model.YardFilter })">
-                                    <span>Landed Time</span><span class="text-primary">@Model.GetSortIndicator("arrival")</span>
-                                </a>
-                            </th>
-                            <th style="width: 65px;" class="sortable-header">
-                                <a href="@Url.Page("/ReceivingLog", new { SortBy = "photo", SortDir = Model.GetSortDirFor("photo"), GroupBy = Model.GroupBy, SearchTerm = Model.SearchTerm, StagingFilter = Model.StagingFilter, LoadTypeFilter = Model.LoadTypeFilter, EntryStatusFilter = Model.EntryStatusFilter, StatusFilter = Model.StatusFilter, YardFilter = Model.YardFilter })">
-                                    <span>Photo</span><span class="text-primary">@Model.GetSortIndicator("photo")</span>
-                                </a>
-                            </th>
-                            <th style="width: 140px;" class="sortable-header">
+                            <th class="sortable-header col-rec-status">
                                 <a href="@Url.Page("/ReceivingLog", new { SortBy = "status", SortDir = Model.GetSortDirFor("status"), GroupBy = Model.GroupBy, SearchTerm = Model.SearchTerm, StagingFilter = Model.StagingFilter, LoadTypeFilter = Model.LoadTypeFilter, EntryStatusFilter = Model.EntryStatusFilter, StatusFilter = Model.StatusFilter, YardFilter = Model.YardFilter })">
                                     <span>Status</span><span class="text-primary">@Model.GetSortIndicator("status")</span>
                                 </a>
                             </th>
-                            <th style="width: 120px; text-align: right;">Action</th>
+                            <th class="col-rec-actions text-end">Actions</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -536,14 +533,24 @@
                                 data-qcmtr="@(item.QcMtrCheck ?? "--")"
                                 data-qcmtrcomm="@(item.QcMtrComments ?? "")"
                                 data-doclink="@(MaterialsAlstar.Services.UrlSafetyHelper.SanitizeExternalUrl(item.DocumentLink) ?? "")"
+                                data-auditpdf="@(MaterialsAlstar.Services.UrlSafetyHelper.IsSafeAuditPdfPath(item.AuditPdfPath) ? item.AuditPdfPath : "")"
+                                data-auditpdfname="@(item.AuditPdfFileName ?? "Audit Packet.pdf")"
                                 data-notes="@(item.Notes ?? "")"
                                 data-photo="@(item.PhotoPath ?? "")"
                                 onclick="openReceivingDrawerFromRow(this)"
                                 style="cursor: pointer;">
-                                <!-- JP Key -->
-                                <td>
-                                    <span class="badge bg-dark font-monospace fw-bold fs-6">@item.JpKey</span>
-                                    <div class="mt-1">
+                                <!-- 1. Inspection ID / Order ID / Yard -->
+                                <td class="col-rec-id" data-label="Inspection ID &amp; Yard">
+                                    <span class="badge bg-dark font-monospace fw-bold">@(!string.IsNullOrWhiteSpace(item.InspectionId) ? item.InspectionId : item.JpKey)</span>
+                                    @if (!string.IsNullOrWhiteSpace(item.OrderId))
+                                    {
+                                        <div class="font-monospace text-muted mt-1" style="font-size: 10.5px;" title="Upstream Order ID">Order: @item.OrderId</div>
+                                    }
+                                    else
+                                    {
+                                        <div class="font-monospace text-muted mt-1" style="font-size: 10.5px;">@item.JpKey</div>
+                                    }
+                                    <div class="mt-1 d-flex flex-wrap gap-1 align-items-center">
                                         @if (item.SourceBolId.HasValue && !string.IsNullOrWhiteSpace(item.OriginYard))
                                         {
                                             <span class="badge bg-info-subtle text-info-emphasis border border-info-subtle" style="font-size: 10px;">
@@ -554,83 +561,78 @@
                                         {
                                             <span class="badge bg-light text-secondary border" style="font-size: 10px;">@item.YardName</span>
                                         }
+                                        @if (MaterialsAlstar.Services.UrlSafetyHelper.IsSafeAuditPdfPath(item.AuditPdfPath))
+                                        {
+                                            <a href="@item.AuditPdfPath" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation();" class="badge bg-danger-subtle text-danger-emphasis border border-danger-subtle text-decoration-none" title="Open Audit PDF: @(item.AuditPdfFileName ?? "Audit PDF")">
+                                                <i class="bi bi-file-earmark-pdf-fill me-1"></i>Audit PDF
+                                            </a>
+                                        }
                                     </div>
                                     @if (!string.IsNullOrEmpty(item.ClientName))
                                     {
                                         <div class="text-muted" style="font-size: 11px;">@item.ClientName</div>
                                     }
+                                    <div class="rec-compact-meta mt-1">
+                                        <span>@item.PackageSummary</span>
+                                    </div>
                                 </td>
 
-                                <!-- Job # -->
-                                <td>
-                                    @if (string.IsNullOrEmpty(item.JobNumber))
+                                <!-- 2. Job, PO & Packing Slip -->
+                                <td class="col-rec-po" data-label="Job, PO &amp; Slip">
+                                    <div>
+                                        @if (string.IsNullOrEmpty(item.JobNumber))
+                                        {
+                                            <span class="badge bg-secondary-subtle text-secondary" style="font-size: 10px;">Client Supp.</span>
+                                        }
+                                        else
+                                        {
+                                            <span class="hs-badge-job">@item.JobNumber</span>
+                                        }
+                                    </div>
+                                    <div class="fw-bold font-monospace text-dark mt-1">PO: @item.PoNumber</div>
+                                    <div class="mt-1">
+                                        <span class="badge bg-light text-dark border font-monospace" style="font-size: 10px;">Slip: @item.PackingSlipNumber</span>
+                                    </div>
+                                    @if (!string.IsNullOrWhiteSpace(item.BolNumber) && item.BolNumber != "--")
                                     {
-                                        <span class="badge bg-secondary-subtle text-secondary" style="font-size: 10px;">Client Supp.</span>
-                                    }
-                                    else
-                                    {
-                                        <span class="hs-badge-job">@item.JobNumber</span>
+                                        <div class="text-muted font-monospace mt-1" style="font-size: 10.5px;">BOL: @item.BolNumber</div>
                                     }
                                 </td>
 
-                                <!-- PO # -->
-                                <td>
-                                    <span class="fw-bold font-monospace text-dark">@item.PoNumber</span>
+                                <!-- 3. Vendor & Load Type -->
+                                <td class="col-rec-vendor" data-label="Vendor &amp; Load">
+                                    <div class="fw-semibold text-dark rec-clamp-2" title="@item.VendorName">@item.VendorName</div>
+                                    <div class="mt-1">
+                                        <span class="badge bg-light text-dark border small">@item.LoadType</span>
+                                    </div>
                                 </td>
 
-                                <!-- Vendor -->
-                                <td>
-                                    <div class="fw-semibold text-dark">@item.VendorName</div>
-                                </td>
-
-                                <!-- Packing Slip # -->
-                                <td>
-                                    <span class="badge bg-light text-dark border font-monospace">@item.PackingSlipNumber</span>
-                                </td>
-
-                                <!-- BOL # -->
-                                <td>
-                                    <span class="text-muted font-monospace small">@item.BolNumber</span>
-                                </td>
-
-                                <!-- Package Breakdown -->
-                                <td>
-                                    <span class="small fw-semibold text-dark">@item.PackageSummary</span>
-                                </td>
-
-                                <!-- Load Type -->
-                                <td>
-                                    <span class="badge bg-light text-dark border small">@item.LoadType</span>
-                                </td>
-
-                                <!-- Staging Location -->
-                                <td>
-                                    <span class="badge bg-primary-subtle text-primary border border-primary-subtle font-monospace">
-                                        📍 @item.StagingLocation
-                                    </span>
-                                </td>
-
-                                <!-- Arrival Time -->
-                                <td>
-                                    <div class="small fw-medium text-dark">@item.ArrivalDateTime.ToString("MMM d, h:mm tt")</div>
-                                </td>
-
-                                <!-- Photo Thumbnail -->
-                                <td>
+                                <!-- 4. Packages & Photo -->
+                                <td class="col-rec-pkg" data-label="Packages">
+                                    <div class="small fw-semibold text-dark">@item.PackageSummary</div>
                                     @if (!string.IsNullOrEmpty(item.PhotoPath))
                                     {
-                                        <a href="@item.PhotoPath" target="_blank" onclick="event.stopPropagation();" title="View full photo">
-                                            <img src="@item.PhotoPath" class="rounded border shadow-sm" style="width: 32px; height: 32px; object-fit: cover;" alt="Photo" />
-                                        </a>
-                                    }
-                                    else
-                                    {
-                                        <span class="text-muted" style="font-size: 11px;">--</span>
+                                        <div class="mt-1">
+                                            <a href="@item.PhotoPath" target="_blank" onclick="event.stopPropagation();" class="d-inline-flex align-items-center gap-1 small text-decoration-none" title="View full photo">
+                                                <img src="@item.PhotoPath" class="rounded border shadow-sm" style="width: 24px; height: 24px; object-fit: cover;" alt="Photo" />
+                                                <span class="text-muted" style="font-size: 10.5px;">Photo</span>
+                                            </a>
+                                        </div>
                                     }
                                 </td>
 
-                                <!-- Status -->
-                                <td>
+                                <!-- 5. Staging Location & Arrival -->
+                                <td class="col-rec-staging" data-label="Staging &amp; Arrival">
+                                    <div>
+                                        <span class="badge bg-primary-subtle text-primary border border-primary-subtle font-monospace">
+                                            📍 @item.StagingLocation
+                                        </span>
+                                    </div>
+                                    <div class="small fw-medium text-muted mt-1" style="font-size: 11px;">@item.ArrivalDateTime.ToString("MMM d, h:mm tt")</div>
+                                </td>
+
+                                <!-- 6. Status -->
+                                <td class="col-rec-status" data-label="Status">
                                     @if (item.Status == "In Inspection" || item.Status == "Inspecting")
                                     {
                                         <span class="badge bg-info-subtle text-dark border border-info-subtle small">
@@ -638,7 +640,7 @@
                                         </span>
                                         @if (!string.IsNullOrEmpty(item.ReceiverName))
                                         {
-                                            <div class="text-muted" style="font-size: 10px;">@item.ReceiverName</div>
+                                            <div class="text-muted mt-1" style="font-size: 10.5px;">@item.ReceiverName</div>
                                         }
                                     }
                                     else if (item.Status == "Pending Admin Approval")
@@ -648,7 +650,7 @@
                                         </span>
                                         @if (!string.IsNullOrEmpty(item.ReceiverName))
                                         {
-                                            <div class="text-muted" style="font-size: 10px;">By @item.ReceiverName</div>
+                                            <div class="text-muted mt-1" style="font-size: 10.5px;">By @item.ReceiverName</div>
                                         }
                                     }
                                     else if (item.Status == "Approved - Pending QA")
@@ -671,111 +673,114 @@
                                     }
                                 </td>
 
-                                <!-- Action -->
-                                <td style="text-align: right; white-space: nowrap;">
-                                    @if (item.Status == "Pending Admin Approval")
-                                    {
-                                        if (Model.CurrentPersona.IsYardOrDevAdmin)
+                                <!-- 7. Actions -->
+                                <td class="col-rec-actions text-end" data-label="Actions">
+                                    <div class="rec-actions-cluster">
+                                        @if (item.Status == "Pending Admin Approval")
                                         {
-                                            <button type="button" class="btn btn-sm btn-warning text-dark py-0 px-2 fw-bold"
+                                            if (Model.CurrentPersona.IsYardOrDevAdmin)
+                                            {
+                                                <button type="button" class="btn btn-sm btn-warning text-dark fw-bold"
+                                                        data-entry-id="@item.Id"
+                                                        data-jpkey="@item.JpKey"
+                                                        data-po="@item.PoNumber"
+                                                        data-vendor="@item.VendorName"
+                                                        data-job="@(item.JobNumber ?? "251078")"
+                                                        onclick="event.stopPropagation(); openAdminReviewModal(this.dataset.entryId, this.dataset.jpkey, this.dataset.po, this.dataset.vendor, this.dataset.job)"
+                                                        title="Admin audit &amp; approval for received materials">
+                                                    <i class="bi bi-shield-check me-1"></i>Review
+                                                </button>
+                                            }
+                                            else
+                                            {
+                                                <span class="badge bg-warning-subtle text-dark border border-warning">
+                                                    <i class="bi bi-lock-fill me-1"></i>Admin Req.
+                                                </span>
+                                            }
+                                        }
+                                        else if (item.Status == "In Inspection" || item.Status == "Inspecting")
+                                        {
+                                            <button type="button" class="btn btn-sm btn-info text-dark fw-semibold"
+                                                    data-entry-id="@item.Id"
+                                                    data-jpkey="@item.JpKey"
+                                                    data-po="@item.PoNumber"
+                                                    data-vendor="@item.VendorName"
+                                                    data-receiver="@(item.ReceiverName ?? "SR Inspector")"
+                                                    onclick="event.stopPropagation(); openInspectionModal(this.dataset.entryId, this.dataset.jpkey, this.dataset.po, this.dataset.vendor, this.dataset.receiver)"
+                                                    title="Resume physical inspection">
+                                                <i class="bi bi-play-circle me-1"></i>Resume
+                                            </button>
+                                        }
+                                        else if (item.Status == "Approved - Pending QA")
+                                        {
+                                            if (Model.CurrentPersona.IsYardOrDevAdmin)
+                                            {
+                                                <form method="post" asp-page-handler="ApproveQaMtr" class="d-inline" onclick="event.stopPropagation();">
+                                                    <input type="hidden" name="id" value="@item.Id" />
+                                                    <input type="hidden" name="GroupBy" value="@Model.GroupBy" />
+                                                    <input type="hidden" name="SearchTerm" value="@Model.SearchTerm" />
+                                                    <input type="hidden" name="StagingFilter" value="@Model.StagingFilter" />
+                                                    <input type="hidden" name="LoadTypeFilter" value="@Model.LoadTypeFilter" />
+                                                    <input type="hidden" name="EntryStatusFilter" value="@Model.EntryStatusFilter" />
+                                                    <input type="hidden" name="StatusFilter" value="@Model.StatusFilter" />
+                                                    <input type="hidden" name="YardFilter" value="@Model.YardFilter" />
+                                                    <input type="hidden" name="SortBy" value="@Model.SortBy" />
+                                                    <input type="hidden" name="SortDir" value="@Model.SortDir" />
+                                                    <button type="submit" class="btn btn-sm btn-success fw-semibold"
+                                                            title="Approve QA MTR &amp; Release stock to Received">
+                                                        <i class="bi bi-patch-check-fill me-1"></i>QA Release
+                                                    </button>
+                                                </form>
+                                            }
+                                            else
+                                            {
+                                                <span class="badge bg-warning-subtle text-dark border border-warning">
+                                                    <i class="bi bi-lock-fill me-1"></i>Admin Req.
+                                                </span>
+                                            }
+                                            <button type="button" class="btn btn-sm btn-outline-success fw-semibold"
                                                     data-entry-id="@item.Id"
                                                     data-jpkey="@item.JpKey"
                                                     data-po="@item.PoNumber"
                                                     data-vendor="@item.VendorName"
                                                     data-job="@(item.JobNumber ?? "251078")"
                                                     onclick="event.stopPropagation(); openAdminReviewModal(this.dataset.entryId, this.dataset.jpkey, this.dataset.po, this.dataset.vendor, this.dataset.job)"
-                                                    title="Admin audit &amp; approval for received materials">
-                                                <i class="bi bi-shield-check me-1"></i> Review
+                                                    title="View inspection records">
+                                                <i class="bi bi-check-circle me-1"></i>View
+                                            </button>
+                                        }
+                                        else if (item.Status == "Complete")
+                                        {
+                                            <button type="button" class="btn btn-sm btn-outline-success fw-semibold"
+                                                    data-entry-id="@item.Id"
+                                                    data-jpkey="@item.JpKey"
+                                                    data-po="@item.PoNumber"
+                                                    data-vendor="@item.VendorName"
+                                                    data-job="@(item.JobNumber ?? "251078")"
+                                                    onclick="event.stopPropagation(); openAdminReviewModal(this.dataset.entryId, this.dataset.jpkey, this.dataset.po, this.dataset.vendor, this.dataset.job)"
+                                                    title="View inspection records">
+                                                <i class="bi bi-check-circle me-1"></i>View
                                             </button>
                                         }
                                         else
                                         {
-                                            <span class="badge bg-warning-subtle text-dark border border-warning">
-                                                <i class="bi bi-lock-fill me-1"></i>Materials Admin Sign-Off Required
-                                            </span>
+                                            <button type="button" class="btn btn-sm btn-outline-primary fw-semibold"
+                                                    data-entry-id="@item.Id"
+                                                    data-jpkey="@item.JpKey"
+                                                    data-po="@item.PoNumber"
+                                                    data-vendor="@item.VendorName"
+                                                    data-receiver="SR Receiver"
+                                                    onclick="event.stopPropagation(); openInspectionModal(this.dataset.entryId, this.dataset.jpkey, this.dataset.po, this.dataset.vendor, this.dataset.receiver)"
+                                                    title="Start physical inspection">
+                                                <i class="bi bi-clipboard-check me-1"></i>Inspect
+                                            </button>
                                         }
-                                    }
-                                    else if (item.Status == "In Inspection" || item.Status == "Inspecting")
-                                    {
-                                        <button type="button" class="btn btn-sm btn-info text-dark py-0 px-2 fw-semibold"
-                                                data-entry-id="@item.Id"
-                                                data-jpkey="@item.JpKey"
-                                                data-po="@item.PoNumber"
-                                                data-vendor="@item.VendorName"
-                                                data-receiver="@(item.ReceiverName ?? "SR Inspector")"
-                                                onclick="event.stopPropagation(); openInspectionModal(this.dataset.entryId, this.dataset.jpkey, this.dataset.po, this.dataset.vendor, this.dataset.receiver)"
-                                                title="Resume physical inspection">
-                                            <i class="bi bi-play-circle me-1"></i> Resume
+                                        <button type="button" class="btn btn-sm btn-light border fw-semibold"
+                                                onclick="event.stopPropagation(); openReceivingDrawerFromRow(this.closest('tr'))"
+                                                title="Open inspection details drawer">
+                                            <i class="bi bi-eye me-1"></i>Details
                                         </button>
-                                    }
-                                    else if (item.Status == "Approved - Pending QA")
-                                    {
-                                        if (Model.CurrentPersona.IsYardOrDevAdmin)
-                                        {
-                                            <form method="post" asp-page-handler="ApproveQaMtr" class="d-inline" onclick="event.stopPropagation();">
-                                                <input type="hidden" name="id" value="@item.Id" />
-                                                <input type="hidden" name="GroupBy" value="@Model.GroupBy" />
-                                                <input type="hidden" name="SearchTerm" value="@Model.SearchTerm" />
-                                                <input type="hidden" name="StagingFilter" value="@Model.StagingFilter" />
-                                                <input type="hidden" name="LoadTypeFilter" value="@Model.LoadTypeFilter" />
-                                                <input type="hidden" name="EntryStatusFilter" value="@Model.EntryStatusFilter" />
-                                                <input type="hidden" name="StatusFilter" value="@Model.StatusFilter" />
-                                                <input type="hidden" name="YardFilter" value="@Model.YardFilter" />
-                                                <input type="hidden" name="SortBy" value="@Model.SortBy" />
-                                                <input type="hidden" name="SortDir" value="@Model.SortDir" />
-                                                <button type="submit" class="btn btn-sm btn-success py-0 px-2 fw-semibold"
-                                                        title="Approve QA MTR &amp; Release stock to Received">
-                                                    <i class="bi bi-patch-check-fill me-1"></i> QA MTR Release
-                                                </button>
-                                            </form>
-                                        }
-                                        else
-                                        {
-                                            <span class="badge bg-warning-subtle text-dark border border-warning">
-                                                <i class="bi bi-lock-fill me-1"></i>Materials Admin Sign-Off Required
-                                            </span>
-                                        }
-                                        <button type="button" class="btn btn-sm btn-outline-success py-0 px-2 fw-semibold ms-1"
-                                                data-entry-id="@item.Id"
-                                                data-jpkey="@item.JpKey"
-                                                data-po="@item.PoNumber"
-                                                data-vendor="@item.VendorName"
-                                                data-job="@(item.JobNumber ?? "251078")"
-                                                onclick="event.stopPropagation(); openAdminReviewModal(this.dataset.entryId, this.dataset.jpkey, this.dataset.po, this.dataset.vendor, this.dataset.job)"
-                                                title="View inspection records">
-                                            <i class="bi bi-check-circle me-1"></i> View
-                                        </button>
-                                    }
-                                    else if (item.Status == "Complete")
-                                    {
-                                        <button type="button" class="btn btn-sm btn-outline-success py-0 px-2 fw-semibold"
-                                                data-entry-id="@item.Id"
-                                                data-jpkey="@item.JpKey"
-                                                data-po="@item.PoNumber"
-                                                data-vendor="@item.VendorName"
-                                                data-job="@(item.JobNumber ?? "251078")"
-                                                onclick="event.stopPropagation(); openAdminReviewModal(this.dataset.entryId, this.dataset.jpkey, this.dataset.po, this.dataset.vendor, this.dataset.job)"
-                                                title="View inspection records">
-                                            <i class="bi bi-check-circle me-1"></i> View
-                                        </button>
-                                    }
-                                    else
-                                    {
-                                        <button type="button" class="btn btn-sm btn-outline-primary py-0 px-2 fw-semibold"
-                                                data-entry-id="@item.Id"
-                                                data-jpkey="@item.JpKey"
-                                                data-po="@item.PoNumber"
-                                                data-vendor="@item.VendorName"
-                                                data-receiver="SR Receiver"
-                                                onclick="event.stopPropagation(); openInspectionModal(this.dataset.entryId, this.dataset.jpkey, this.dataset.po, this.dataset.vendor, this.dataset.receiver)"
-                                                title="Start physical inspection">
-                                            <i class="bi bi-clipboard-check me-1"></i> Inspect
-                                        </button>
-                                    }
-                                    <button type="button" class="btn btn-sm btn-light border py-0 px-2 ms-1"
-                                            onclick="event.stopPropagation(); openReceivingDrawerFromRow(this.closest('tr'))">
-                                        <i class="bi bi-eye"></i>
-                                    </button>
+                                    </div>
                                 </td>
                             </tr>
                         }
@@ -887,6 +892,12 @@
                 <label class="text-muted d-block">Document / MRR Link</label>
                 <a id="recDrawerDocLink" href="#" target="_blank" rel="noopener noreferrer" class="text-primary text-break small">
                     <i class="bi bi-box-arrow-up-right me-1"></i> Open Receiving Documents
+                </a>
+            </div>
+            <div class="col-12 d-none" id="recDrawerAuditPdfSection">
+                <label class="text-muted d-block">Attached Audit / MTR PDF</label>
+                <a id="recDrawerAuditPdfLink" href="#" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-outline-danger mt-1">
+                    <i class="bi bi-file-earmark-pdf-fill me-1"></i><span id="recDrawerAuditPdfName">Open Audit PDF</span>
                 </a>
             </div>
         </div>
@@ -1443,6 +1454,19 @@
         } else {
             document.getElementById('recDrawerDocLink').href = '#';
             docLinkSection.classList.add('d-none');
+        }
+
+        var auditPdfSection = document.getElementById('recDrawerAuditPdfSection');
+        var rawAuditPdf = (d.auditpdf || '').trim();
+        if (auditPdfSection) {
+            if (rawAuditPdf && /^\/uploads\/audit-pdfs\/.+\.pdf$/i.test(rawAuditPdf)) {
+                document.getElementById('recDrawerAuditPdfLink').href = rawAuditPdf;
+                document.getElementById('recDrawerAuditPdfName').innerText = d.auditpdfname || 'Open Audit PDF';
+                auditPdfSection.classList.remove('d-none');
+            } else {
+                document.getElementById('recDrawerAuditPdfLink').href = '#';
+                auditPdfSection.classList.add('d-none');
+            }
         }
 
         var photoSection = document.getElementById('recDrawerPhotoSection');
@@ -2023,30 +2047,26 @@
     }
 
     function exportReceivingLogToCsv() {
-        var tables = document.querySelectorAll('.hs-table');
+        var rows = document.querySelectorAll('#receivingLogTable tbody tr.rec-log-row');
         var csv = [];
         csv.push('"JP Key","Job #","PO #","Vendor","Packing Slip","BOL","Packages","Load Type","Staging Location","Landed Time","Status"');
 
-        tables.forEach(function(table) {
-            var rows = table.querySelectorAll('tbody tr');
-            rows.forEach(function(row) {
-                var cols = row.querySelectorAll('td');
-                if (cols.length >= 12) {
-                    var r = [];
-                    r.push(safeCsvCell(cols[0].innerText));
-                    r.push(safeCsvCell(cols[1].innerText));
-                    r.push(safeCsvCell(cols[2].innerText));
-                    r.push(safeCsvCell(cols[3].innerText));
-                    r.push(safeCsvCell(cols[4].innerText));
-                    r.push(safeCsvCell(cols[5].innerText));
-                    r.push(safeCsvCell(cols[6].innerText));
-                    r.push(safeCsvCell(cols[7].innerText));
-                    r.push(safeCsvCell(cols[8].innerText));
-                    r.push(safeCsvCell(cols[9].innerText));
-                    r.push(safeCsvCell(cols[11].innerText));
-                    csv.push(r.join(','));
-                }
-            });
+        rows.forEach(function(row) {
+            var d = row.dataset;
+            var r = [
+                safeCsvCell(d.jpkey || ''),
+                safeCsvCell(d.job || ''),
+                safeCsvCell(d.po || ''),
+                safeCsvCell(d.vendor || ''),
+                safeCsvCell(d.slip || ''),
+                safeCsvCell(d.bol || ''),
+                safeCsvCell(d.packages || ''),
+                safeCsvCell(d.loadtype || ''),
+                safeCsvCell(d.staging || ''),
+                safeCsvCell(d.arrival || ''),
+                safeCsvCell(d.status || '')
+            ];
+            csv.push(r.join(','));
         });
 
         var csvFile = new Blob([csv.join('\n')], { type: 'text/csv' });

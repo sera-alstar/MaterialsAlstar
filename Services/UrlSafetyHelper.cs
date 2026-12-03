@@ -99,6 +99,35 @@ public static class UrlSafetyHelper
         return !string.IsNullOrWhiteSpace(ext) && AllowedImageExtensions.Contains(ext);
     }
 
+    public static bool IsAllowedPdfExtension(string? fileName)
+    {
+        if (string.IsNullOrWhiteSpace(fileName)) return false;
+        return string.Equals(Path.GetExtension(fileName), ".pdf", StringComparison.OrdinalIgnoreCase);
+    }
+
+    public static bool HasPdfMagicHeader(ReadOnlySpan<byte> headerBytes)
+    {
+        return headerBytes.Length >= 5
+            && headerBytes[0] == 0x25
+            && headerBytes[1] == 0x50
+            && headerBytes[2] == 0x44
+            && headerBytes[3] == 0x46
+            && headerBytes[4] == 0x2D;
+    }
+
+    public static bool IsSafeAuditPdfPath(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path)) return false;
+        var trimmed = path.Trim();
+        if (!trimmed.StartsWith("/uploads/audit-pdfs/", StringComparison.OrdinalIgnoreCase)) return false;
+        if (!trimmed.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase)) return false;
+        if (trimmed.Contains("..") || trimmed.Contains("//") || trimmed.Contains("/\\") || trimmed.Contains('\\') || trimmed.Contains('\r') || trimmed.Contains('\n'))
+        {
+            return false;
+        }
+        return true;
+    }
+
     /// <summary>
     /// Deterministic FNV-1a 32-bit hash modulo bucketCount (unlike string.GetHashCode(), never randomized per process
     /// and never throws OverflowException on Math.Abs(int.MinValue)).

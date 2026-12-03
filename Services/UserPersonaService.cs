@@ -1,6 +1,10 @@
+using System.Text.Encodings.Web;
+using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 
 namespace MaterialsAlstar.Services;
 
@@ -12,11 +16,16 @@ public class UserPersona
     public string RoleTitle { get; init; } = "Dev Admin — Global Overview";
     public string AvatarBg { get; init; } = "#ff7a59";
     public string? AssignedYard { get; init; }
-    public string RoleCategory { get; init; } = "DevAdmin"; // "DevAdmin", "Admin", "Unloader", "Receiver", "Kitter"
+    public string RoleCategory { get; init; } = "DevAdmin"; // "DevAdmin", "SCM", "PM", "Drafting", "Admin", "Unloader", "Receiver", "Kitter"
 
-    public bool IsDevAdmin => string.IsNullOrWhiteSpace(AssignedYard);
+    public bool IsDevAdmin => string.Equals(RoleCategory, "DevAdmin", StringComparison.OrdinalIgnoreCase);
+    public bool IsUpstreamRole => string.Equals(RoleCategory, "SCM", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(RoleCategory, "PM", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(RoleCategory, "Drafting", StringComparison.OrdinalIgnoreCase);
+    public bool IsQaRole => string.Equals(RoleCategory, "QA", StringComparison.OrdinalIgnoreCase);
+    public bool IsGlobalViewer => IsDevAdmin || IsUpstreamRole || IsQaRole;
     public bool IsYardOrDevAdmin => IsDevAdmin || string.Equals(RoleCategory, "Admin", StringComparison.OrdinalIgnoreCase);
-    public bool IsFloorWorker => !IsYardOrDevAdmin;
+    public bool IsFloorWorker => !IsYardOrDevAdmin && !IsUpstreamRole && !IsQaRole;
 }
 
 public interface IUserPersonaService
@@ -27,6 +36,7 @@ public interface IUserPersonaService
     bool IsPersonaSwitcherEnabled { get; }
     bool CanAccessYard(string? yardName);
     bool CanAccessError(string? yardName, string? originYard);
+    bool CanManageScmOrders { get; }
 
     /// <summary>
     /// True for Unloader, Receiver, Kitter, Yard Admin, and Dev Admin within their assigned yard
@@ -45,6 +55,21 @@ public interface IUserPersonaService
     /// True ONLY for Yard Admin (of that yard) or Dev Admin to edit an active Pick List prior to Kitter staging sign-off.
     /// </summary>
     bool CanEditActivePickList(string? yardName);
+
+    /// <summary>
+    /// True for QA Lead or Dev Admin to audit and approve pressurized shipments for VISTA export.
+    /// </summary>
+    bool CanApproveQaAudit(string? yardName);
+
+    /// <summary>
+    /// True for Materials Admin (of that yard) or Dev Admin to approve non-pressurized shipments for VISTA export.
+    /// </summary>
+    bool CanApproveMaterialsAdminAudit(string? yardName);
+
+    /// <summary>
+    /// True for Yard Admin or Dev Admin to override pressure classification in Inventory Log.
+    /// </summary>
+    bool CanOverridePressure(string? yardName);
 
     // Global Client -> Job Cascading Scope
     string? ActiveClient { get; }
@@ -86,6 +111,50 @@ public class UserPersonaService : IUserPersonaService
             AvatarBg = "#ff7a59",
             AssignedYard = null,
             RoleCategory = "DevAdmin"
+        },
+
+        // Upstream Ordering Dashboard Roles (SCM, PM/PC, Drafting)
+        new UserPersona
+        {
+            Id = "scm-lead",
+            DisplayName = "Jordan Mercer",
+            Initials = "JM",
+            RoleTitle = "SCM Lead — Procurement & Scheduling",
+            AvatarBg = "#0ea5e9",
+            AssignedYard = null,
+            RoleCategory = "SCM"
+        },
+        new UserPersona
+        {
+            Id = "pm-lead",
+            DisplayName = "Ryan Kallis",
+            Initials = "RK",
+            RoleTitle = "Project Manager / PC — Project Controls",
+            AvatarBg = "#6366f1",
+            AssignedYard = null,
+            RoleCategory = "PM"
+        },
+        new UserPersona
+        {
+            Id = "drafting-lead",
+            DisplayName = "Alex Chen",
+            Initials = "AC",
+            RoleTitle = "Drafting Lead — BOM & Requisitions",
+            AvatarBg = "#14b8a6",
+            AssignedYard = null,
+            RoleCategory = "Drafting"
+        },
+
+        // QA & Quality Audit Roles (Audit Log, MTR verification & Error Log)
+        new UserPersona
+        {
+            Id = "qa-lead",
+            DisplayName = "Devon Miller",
+            Initials = "DM",
+            RoleTitle = "QA Lead — MTR & Quality Audit",
+            AvatarBg = "#8b5cf6",
+            AssignedYard = null,
+            RoleCategory = "QA"
         },
 
         // Legacy & Yard Admin IDs (preserved for full backward compatibility + department-exit approvers)
@@ -467,10 +536,21 @@ public class UserPersonaService : IUserPersonaService
         }
     }
 
+    public bool CanManageScmOrders
+    {
+        get
+        {
+            var persona = CurrentPersona;
+            return persona.IsDevAdmin
+                || string.Equals(persona.RoleCategory, "SCM", StringComparison.OrdinalIgnoreCase)
+                || persona.IsYardOrDevAdmin;
+        }
+    }
+
     public bool CanAccessYard(string? yardName)
     {
         var persona = CurrentPersona;
-        if (persona.IsDevAdmin)
+        if (persona.IsGlobalViewer)
         {
             return true;
         }
@@ -479,7 +559,15 @@ public class UserPersonaService : IUserPersonaService
         return string.Equals(persona.AssignedYard, effectiveYard, StringComparison.OrdinalIgnoreCase);
     }
 
-    public bool CanPerformFloorOps(string? yardName) => CanAccessYard(yardName);
+    public bool CanPerformFloorOps(string? yardName)
+    {
+        var persona = CurrentPersona;
+        if (persona.IsUpstreamRole || persona.IsQaRole)
+        {
+            return false;
+        }
+        return CanAccessYard(yardName);
+    }
 
     public bool CanApproveDepartmentExit(string? yardName)
     {
@@ -493,10 +581,36 @@ public class UserPersonaService : IUserPersonaService
 
     public bool CanEditActivePickList(string? yardName) => CanApproveDepartmentExit(yardName);
 
+    public bool CanApproveQaAudit(string? yardName)
+    {
+        var persona = CurrentPersona;
+        return persona.IsDevAdmin || persona.IsQaRole;
+    }
+
+    public bool CanApproveMaterialsAdminAudit(string? yardName)
+    {
+        var persona = CurrentPersona;
+        if (!persona.IsYardOrDevAdmin)
+        {
+            return false;
+        }
+        return CanAccessYard(yardName);
+    }
+
+    public bool CanOverridePressure(string? yardName)
+    {
+        var persona = CurrentPersona;
+        if (!persona.IsYardOrDevAdmin)
+        {
+            return false;
+        }
+        return CanAccessYard(yardName);
+    }
+
     public bool CanAccessError(string? yardName, string? originYard)
     {
         var persona = CurrentPersona;
-        if (persona.IsDevAdmin)
+        if (persona.IsGlobalViewer)
         {
             return true;
         }
@@ -557,5 +671,37 @@ public class UserPersonaService : IUserPersonaService
                    string.Equals(p.AssignedYard, clean, StringComparison.OrdinalIgnoreCase) &&
                    p.IsYardOrDevAdmin)
                ?? Personas[0];
+    }
+}
+
+public sealed class PersonaForbidAuthenticationHandler : AuthenticationHandler<AuthenticationSchemeOptions>
+{
+    public const string SchemeName = "AlstarPersona";
+
+    public PersonaForbidAuthenticationHandler(
+        IOptionsMonitor<AuthenticationSchemeOptions> options,
+        ILoggerFactory logger,
+        UrlEncoder encoder)
+        : base(options, logger, encoder)
+    {
+    }
+
+    protected override Task<AuthenticateResult> HandleAuthenticateAsync()
+        => Task.FromResult(AuthenticateResult.NoResult());
+
+    protected override async Task HandleForbiddenAsync(AuthenticationProperties properties)
+    {
+        Context.Response.StatusCode = StatusCodes.Status403Forbidden;
+        if (!Context.Response.HasStarted)
+        {
+            Context.Response.ContentType = "text/plain; charset=utf-8";
+            await Context.Response.WriteAsync("403 Forbidden — Dev Admin privileges required for this action.");
+        }
+    }
+
+    protected override Task HandleChallengeAsync(AuthenticationProperties properties)
+    {
+        Context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+        return Task.CompletedTask;
     }
 }

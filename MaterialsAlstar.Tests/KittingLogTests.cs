@@ -685,4 +685,27 @@ public class KittingLogTests
         await kitterPage.OnPostSubmitStagedAsync(entry.Id);
         Assert.Equal("Staged - Pending Admin Review", (await db.KittingLogs.FindAsync(entry.Id))!.Status);
     }
+
+    [Fact]
+    public void KittingLogMarkup_HasNoGridBootstrapColumnCollision_AndIncludesThreeTierResponsiveBreakpoints()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir != null && !File.Exists(Path.Combine(dir.FullName, "MaterialsAlstar.csproj")))
+        {
+            dir = dir.Parent;
+        }
+        Assert.NotNull(dir);
+
+        var cshtml = File.ReadAllText(Path.Combine(dir!.FullName, "Pages", "KittingLog.cshtml"));
+        var css = File.ReadAllText(Path.Combine(dir.FullName, "wwwroot", "css", "kitting-log.css"));
+
+        Assert.DoesNotContain("alstar-metric-strip row", cshtml, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("kit-kpi-grid", cshtml);
+        Assert.Contains("alstar-table-responsive", cshtml);
+        Assert.Contains("data-label=", cshtml);
+
+        Assert.Contains("1279.98px", css);
+        Assert.Contains("991.98px", css);
+        Assert.Contains("767.98px", css);
+    }
 }

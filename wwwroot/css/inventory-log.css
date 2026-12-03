@@ -401,3 +401,170 @@
     color: var(--text-primary);
     border: 1px solid var(--border-subtle);
 }
+
+/* ==========================================================================
+   3-Tier Responsive Inventory Log Tables (Rollup, Ledger, Outbound)
+   ========================================================================== */
+.inv-clamp-2 {
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    line-height: 1.3;
+}
+
+.inv-compact-meta {
+    display: none;
+    font-size: 11px;
+    color: var(--text-muted);
+    line-height: 1.3;
+}
+
+table.inv-rollup-table,
+table.inv-ledger-table,
+table.inv-outbound-table {
+    width: 100%;
+    table-layout: fixed;
+}
+
+table.inv-rollup-table thead th,
+table.inv-rollup-table tbody td,
+table.inv-ledger-table thead th,
+table.inv-ledger-table tbody td,
+table.inv-outbound-table thead th,
+table.inv-outbound-table tbody td {
+    max-width: none !important;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+    vertical-align: middle;
+}
+
+/* Tab 1: Rollup (8 cols = 100%) */
+.col-inv-sel     { width: 4%; }
+.col-inv-bom     { width: 13%; }
+.col-inv-desc    { width: 23%; }
+.col-inv-avail   { width: 11%; }
+.col-inv-net     { width: 14%; }
+.col-inv-heats   { width: 11%; }
+.col-inv-bins    { width: 10%; }
+.col-inv-actions { width: 14%; }
+
+/* Tab 2: Ledger (7 cols = 100%) */
+.col-led-date    { width: 13%; }
+.col-led-po      { width: 13%; }
+.col-led-desc    { width: 25%; }
+.col-led-qty     { width: 8%; }
+.col-led-heat    { width: 12%; }
+.col-led-bin     { width: 14%; }
+.col-led-actions { width: 15%; }
+
+/* Tab 3: Outbound (6 cols = 100%) */
+.col-ob-status { width: 15%; }
+.col-ob-route  { width: 20%; }
+.col-ob-desc   { width: 27%; }
+.col-ob-qty    { width: 10%; }
+.col-ob-heat   { width: 13%; }
+.col-ob-bin    { width: 15%; }
+
+.inv-actions-cluster {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 4px;
+}
+
+.inv-actions-cluster .btn-sm {
+    padding: 3px 7px;
+    font-size: 11px;
+    font-weight: 600;
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    white-space: nowrap;
+}
+
+.inv-modal-meta-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px 12px;
+    padding: 10px 12px;
+    background: var(--bg-elevated);
+    border: 1px solid var(--border-subtle);
+    border-radius: 10px;
+}
+
+.inv-modal-meta-label {
+    font-size: 10px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--text-muted);
+}
+
+.inv-modal-meta-val {
+    font-size: 12.5px;
+    font-weight: 700;
+    color: var(--text-primary);
+    overflow-wrap: anywhere;
+}
+
+/* Tier B: Half-Desktop / Split-Screen & Tablet (768px - 1279.98px) */
+@media (min-width: 768px) and (max-width: 1279.98px) {
+    th.col-inv-net,
+    td.col-inv-net,
+    col.col-inv-net,
+    th.col-inv-bins,
+    td.col-inv-bins,
+    col.col-inv-bins,
+    th.col-led-po,
+    td.col-led-po,
+    col.col-led-po,
+    th.col-led-bin,
+    td.col-led-bin,
+    col.col-led-bin,
+    th.col-ob-bin,
+    td.col-ob-bin,
+    col.col-ob-bin {
+        display: none;
+    }
+
+    .col-inv-sel     { width: 5%; }
+    .col-inv-bom     { width: 16%; }
+    .col-inv-desc    { width: 29%; }
+    .col-inv-avail   { width: 14%; }
+    .col-inv-heats   { width: 14%; }
+    .col-inv-actions { width: 22%; }
+
+    .col-led-date    { width: 17%; }
+    .col-led-desc    { width: 32%; }
+    .col-led-qty     { width: 10%; }
+    .col-led-heat    { width: 16%; }
+    .col-led-actions { width: 25%; }
+
+    .col-ob-status { width: 18%; }
+    .col-ob-route  { width: 24%; }
+    .col-ob-desc   { width: 31%; }
+    .col-ob-qty    { width: 12%; }
+    .col-ob-heat   { width: 15%; }
+
+    .inv-compact-meta {
+        display: block;
+    }
+}
+
+/* Tier C: Mobile Field Cards (< 767.98px) */
+@media (max-width: 767.98px) {
+    .inv-compact-meta {
+        display: none;
+    }
+
+    .inv-actions-cluster {
+        width: 100%;
+        justify-content: flex-end;
+    }
+
+    .inv-modal-meta-grid {
+        grid-template-columns: 1fr;
+    }
+}

@@ -1,7 +1,7 @@
 @page
 @model MaterialsAlstar.Pages.OrderingLogModel
 @{
-    ViewData["Title"] = "Expected Shipments & Ordering Log";
+    ViewData["Title"] = "Expected Receiving";
 
     string GetRelativeClass(string relBadge)
     {
@@ -31,7 +31,7 @@
         </div>
         <div class="d-flex align-items-center gap-2">
             <a asp-page="/ReceivingLog" class="btn btn-sm btn-success text-white fw-bold">
-                <i class="bi bi-box-arrow-up-right me-1"></i> Open Receiving Log
+                <i class="bi bi-box-arrow-up-right me-1"></i> Open Inspection Log
             </a>
             <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
         </div>
@@ -61,7 +61,7 @@
     <div class="d-flex flex-wrap align-items-center justify-content-between gap-2">
         <div class="d-flex align-items-center gap-2 flex-wrap">
             <h1 class="hs-page-title mb-0">
-                Expected Shipments
+                Expected Receiving
                 <span class="hs-count-badge" id="recordCountBadge">@Model.Orders.Count</span>
             </h1>
             @if (Model.IsDevAdmin)
@@ -319,10 +319,19 @@
 <div class="px-3 pb-4">
     <div class="hs-table-container rounded-3 overflow-hidden shadow-sm">
         <div class="table-responsive">
-            <table class="hs-table align-middle alstar-table-responsive" id="orderingLogTable">
+            <table class="hs-table ord-log-table align-middle alstar-table-responsive" id="orderingLogTable">
+                <colgroup>
+                    <col class="col-ord-id" />
+                    <col class="col-ord-po" />
+                    <col class="col-ord-vendor" />
+                    <col class="col-ord-eta" />
+                    <col class="col-ord-yard" />
+                    <col class="col-ord-status" />
+                    <col class="col-ord-actions" />
+                </colgroup>
                 <thead>
                     <tr>
-                        <th style="width: 130px;" class="sortable-header">
+                        <th class="sortable-header col-ord-id">
                             <a asp-page="/OrderingLog"
                                asp-route-ViewMode="@Model.ViewMode"
                                asp-route-ReferenceDateStr="@Model.ReferenceDate.ToString("yyyy-MM-dd")"
@@ -331,13 +340,13 @@
                                asp-route-VendorFilter="@Model.VendorFilter"
                                asp-route-LoadTypeFilter="@Model.LoadTypeFilter"
                                asp-route-YardStatusFilter="@Model.YardStatusFilter"
-                               asp-route-SortBy="jpkey"
-                               asp-route-SortDir="@Model.NextSortDir("jpkey")">
-                                <span>JP Key / Job</span>
-                                <span class="small">@Model.SortIndicator("jpkey")</span>
+                               asp-route-SortBy="orderid"
+                               asp-route-SortDir="@Model.NextSortDir("orderid")">
+                                <span>Order ID &amp; Job</span>
+                                <span class="small">@Model.SortIndicator("orderid")</span>
                             </a>
                         </th>
-                        <th style="width: 95px;" class="sortable-header">
+                        <th class="sortable-header col-ord-po">
                             <a asp-page="/OrderingLog"
                                asp-route-ViewMode="@Model.ViewMode"
                                asp-route-ReferenceDateStr="@Model.ReferenceDate.ToString("yyyy-MM-dd")"
@@ -348,11 +357,11 @@
                                asp-route-YardStatusFilter="@Model.YardStatusFilter"
                                asp-route-SortBy="po"
                                asp-route-SortDir="@Model.NextSortDir("po")">
-                                <span>PO #</span>
+                                <span>PO &amp; Slip</span>
                                 <span class="small">@Model.SortIndicator("po")</span>
                             </a>
                         </th>
-                        <th class="sortable-header">
+                        <th class="sortable-header col-ord-vendor">
                             <a asp-page="/OrderingLog"
                                asp-route-ViewMode="@Model.ViewMode"
                                asp-route-ReferenceDateStr="@Model.ReferenceDate.ToString("yyyy-MM-dd")"
@@ -363,41 +372,11 @@
                                asp-route-YardStatusFilter="@Model.YardStatusFilter"
                                asp-route-SortBy="vendor"
                                asp-route-SortDir="@Model.NextSortDir("vendor")">
-                                <span>Vendor</span>
+                                <span>Vendor &amp; Load</span>
                                 <span class="small">@Model.SortIndicator("vendor")</span>
                             </a>
                         </th>
-                        <th class="sortable-header">
-                            <a asp-page="/OrderingLog"
-                               asp-route-ViewMode="@Model.ViewMode"
-                               asp-route-ReferenceDateStr="@Model.ReferenceDate.ToString("yyyy-MM-dd")"
-                               asp-route-YardFilter="@Model.YardFilter"
-                               asp-route-SearchTerm="@Model.SearchTerm"
-                               asp-route-VendorFilter="@Model.VendorFilter"
-                               asp-route-LoadTypeFilter="@Model.LoadTypeFilter"
-                               asp-route-YardStatusFilter="@Model.YardStatusFilter"
-                               asp-route-SortBy="slip"
-                               asp-route-SortDir="@Model.NextSortDir("slip")">
-                                <span>Packing Slip #</span>
-                                <span class="small">@Model.SortIndicator("slip")</span>
-                            </a>
-                        </th>
-                        <th class="sortable-header">
-                            <a asp-page="/OrderingLog"
-                               asp-route-ViewMode="@Model.ViewMode"
-                               asp-route-ReferenceDateStr="@Model.ReferenceDate.ToString("yyyy-MM-dd")"
-                               asp-route-YardFilter="@Model.YardFilter"
-                               asp-route-SearchTerm="@Model.SearchTerm"
-                               asp-route-VendorFilter="@Model.VendorFilter"
-                               asp-route-LoadTypeFilter="@Model.LoadTypeFilter"
-                               asp-route-YardStatusFilter="@Model.YardStatusFilter"
-                               asp-route-SortBy="loadtype"
-                               asp-route-SortDir="@Model.NextSortDir("loadtype")">
-                                <span>Load Type</span>
-                                <span class="small">@Model.SortIndicator("loadtype")</span>
-                            </a>
-                        </th>
-                        <th style="width: 140px;" class="sortable-header">
+                        <th class="sortable-header col-ord-eta">
                             <a asp-page="/OrderingLog"
                                asp-route-ViewMode="@Model.ViewMode"
                                asp-route-ReferenceDateStr="@Model.ReferenceDate.ToString("yyyy-MM-dd")"
@@ -412,7 +391,7 @@
                                 <span class="small">@Model.SortIndicator("expected")</span>
                             </a>
                         </th>
-                        <th style="width: 155px;" class="sortable-header">
+                        <th class="sortable-header col-ord-yard">
                             <a asp-page="/OrderingLog"
                                asp-route-ViewMode="@Model.ViewMode"
                                asp-route-ReferenceDateStr="@Model.ReferenceDate.ToString("yyyy-MM-dd")"
@@ -427,7 +406,7 @@
                                 <span class="small">@Model.SortIndicator("yardstatus")</span>
                             </a>
                         </th>
-                        <th class="sortable-header">
+                        <th class="sortable-header col-ord-status">
                             <a asp-page="/OrderingLog"
                                asp-route-ViewMode="@Model.ViewMode"
                                asp-route-ReferenceDateStr="@Model.ReferenceDate.ToString("yyyy-MM-dd")"
@@ -442,14 +421,14 @@
                                 <span class="small">@Model.SortIndicator("recstatus")</span>
                             </a>
                         </th>
-                        <th style="width: 160px; text-align: right;">Yard Action</th>
+                        <th class="col-ord-actions text-end">Yard Action</th>
                     </tr>
                 </thead>
                 <tbody>
                     @if (Model.Orders.Count == 0)
                     {
                         <tr>
-                            <td colspan="9" data-label="" class="text-center py-5 text-muted">
+                            <td colspan="7" data-label="" class="text-center py-5 text-muted">
                                 <div class="py-4">
                                     <i class="bi bi-inbox fs-1 text-secondary mb-2 d-block"></i>
                                     <h6>No shipments found matching this window or filter</h6>
@@ -470,6 +449,9 @@
                             var loadTypeClass = Model.GetLoadTypeBadgeClass(order.LoadType);
                             var canAccept = !order.HasLandedInYard || string.Equals(order.ReceivingStatus, "Partially Received", StringComparison.OrdinalIgnoreCase);
                             var safeDriveLink = Model.GetSafeDriveLink(order.DriveLink);
+                            var yardStatusLabel = order.HasLandedInYard
+                                ? "Landed in Yard"
+                                : (order.IsInterYardTransfer ? "Inter-Yard Transit" : (order.EffectiveExpectedDate.HasValue && order.EffectiveExpectedDate.Value.Date < Model.YesterdayBusinessDay.Date ? "Overdue In Transit" : "In Transit"));
 
                             <tr class="order-log-row"
                                 data-id="@order.Id"
@@ -485,11 +467,11 @@
                                 data-canaccept="@canAccept.ToString()"
                                 data-drivelink="@(safeDriveLink ?? "")"
                                 data-loadtype="@order.LoadType"
-                                data-expected="@(order.ExpectedDate?.ToString("yyyy-MM-dd") ?? "")"
-                                data-expected-ts="@(order.ExpectedDate.HasValue ? order.ExpectedDate.Value.Ticks : 0)"
+                                data-expected="@(order.EffectiveExpectedDate?.ToString("yyyy-MM-dd") ?? "")"
+                                data-expected-ts="@(order.EffectiveExpectedDate.HasValue ? order.EffectiveExpectedDate.Value.Ticks : 0)"
                                 data-haslanded="@order.HasLandedInYard.ToString()"
                                 data-actualarrival="@(order.ActualArrivalDate?.ToString("g") ?? "")"
-                                data-yardstatus="@(order.HasLandedInYard ? "Landed in Yard" : (order.IsInterYardTransfer ? "Inter-Yard Transit" : (order.ExpectedDate.HasValue && order.ExpectedDate.Value.Date < Model.YesterdayBusinessDay.Date ? "Overdue In Transit" : "In Transit")))"
+                                data-yardstatus="@yardStatusLabel"
                                 data-recstatus="@order.ReceivingStatus"
                                 data-client="@(order.ClientName ?? "")"
                                 data-pm="@(order.ProjectManager ?? "")"
@@ -497,10 +479,16 @@
                                 data-destyard="@order.DestinationYard"
                                 data-originyard="@(order.OriginYard ?? "")"
                                 onclick="openOrderDrawerFromRow(this)">
-                                <!-- JP Key & Job # with client & yard badges -->
-                                <td>
-                                    <span class="badge bg-dark-subtle text-dark border font-monospace fw-bold" style="font-size: 11px;">@order.JpKey</span>
-                                    <div class="text-muted small mt-1">@order.JobNumber</div>
+                                <!-- 1. Order ID & Job -->
+                                <td class="col-ord-id" data-label="Order ID &amp; Job">
+                                    <div class="d-flex flex-wrap align-items-center gap-1">
+                                        <span class="badge bg-dark-subtle text-dark border font-monospace fw-bold" style="font-size: 11px;">@order.DisplayTrackingId</span>
+                                        @if (!order.IsInterYardTransfer && !string.IsNullOrWhiteSpace(order.PurchaserType))
+                                        {
+                                            <span class="badge @(order.PurchaserType == "CS" ? "bg-info-subtle text-info-emphasis" : "bg-secondary-subtle text-secondary-emphasis") border" style="font-size: 9px;">@order.PurchaserType</span>
+                                        }
+                                    </div>
+                                    <div class="text-muted small mt-1">@order.JobNumber <span class="font-monospace" style="font-size: 10px;">(@order.JpKey)</span></div>
                                     @if (!string.IsNullOrEmpty(order.ClientName))
                                     {
                                         <div class="text-muted" style="font-size: 10px;">@order.ClientName</div>
@@ -523,68 +511,70 @@
                                     }
                                 </td>
 
-                                <!-- PO # -->
-                                <td>
-                                    <span class="fw-bold text-dark font-monospace">@order.PoNumber</span>
-                                </td>
-
-                                <!-- Vendor -->
-                                <td>
-                                    <div class="fw-semibold text-dark">@order.VendorName</div>
-                                    @if (order.IsLongLead)
-                                    {
-                                        <span class="badge bg-warning-subtle text-dark border border-warning-subtle" style="font-size: 10px;">
-                                            <i class="bi bi-hourglass-split"></i> Long Lead
-                                        </span>
-                                    }
-                                </td>
-
-                                <!-- Packing Slip # (Handles multiples) -->
-                                <td>
-                                    @if (string.IsNullOrWhiteSpace(order.PackingSlipNumber))
-                                    {
-                                        <span class="text-muted fst-italic small">Pending Vendor Slip</span>
-                                    }
-                                    else
-                                    {
-                                        var slips = order.PackingSlipNumber.Split(new[] { ',', ';' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-                                        if (slips.Length == 1)
+                                <!-- 2. PO & Packing Slip -->
+                                <td class="col-ord-po" data-label="PO &amp; Slip">
+                                    <div class="fw-bold text-dark font-monospace">@order.PoNumber</div>
+                                    <div class="mt-1">
+                                        @if (string.IsNullOrWhiteSpace(order.PackingSlipNumber))
                                         {
-                                            <span class="badge bg-light text-dark border font-monospace">@slips[0]</span>
+                                            <span class="text-muted fst-italic" style="font-size: 11px;">Pending Slip</span>
                                         }
                                         else
                                         {
-                                            <div class="d-flex flex-wrap gap-1 align-items-center">
-                                                <span class="badge bg-light text-dark border font-monospace">@slips[0]</span>
-                                                <span class="badge bg-secondary text-white rounded-pill" style="font-size: 10px;" title="@order.PackingSlipNumber">
-                                                    +@(slips.Length - 1) slips
-                                                </span>
-                                            </div>
+                                            var slips = order.PackingSlipNumber.Split(new[] { ',', ';' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+                                            if (slips.Length == 1)
+                                            {
+                                                <span class="badge bg-light text-dark border font-monospace" style="font-size: 10.5px;">@slips[0]</span>
+                                            }
+                                            else
+                                            {
+                                                <div class="d-flex flex-wrap gap-1 align-items-center">
+                                                    <span class="badge bg-light text-dark border font-monospace" style="font-size: 10.5px;">@slips[0]</span>
+                                                    <span class="badge bg-secondary text-white rounded-pill" style="font-size: 10px;" title="@order.PackingSlipNumber">
+                                                        +@(slips.Length - 1) slips
+                                                    </span>
+                                                </div>
+                                            }
                                         }
-                                    }
+                                    </div>
                                 </td>
 
-                                <!-- Load Type (Valves, Pipe, SNG, Supports, etc.) -->
-                                <td>
-                                    <span class="hs-badge-loadtype @loadTypeClass">
-                                        @order.LoadType
-                                    </span>
+                                <!-- 3. Vendor & Load Type -->
+                                <td class="col-ord-vendor" data-label="Vendor &amp; Load">
+                                    <div class="fw-semibold text-dark ord-clamp-2" title="@order.VendorName">@order.VendorName</div>
+                                    <div class="mt-1 d-flex flex-wrap align-items-center gap-1">
+                                        <span class="hs-badge-loadtype @loadTypeClass">@order.LoadType</span>
+                                        @if (order.IsLongLead)
+                                        {
+                                            <span class="badge bg-warning-subtle text-dark border border-warning-subtle" style="font-size: 10px;">
+                                                <i class="bi bi-hourglass-split"></i> Long Lead
+                                            </span>
+                                        }
+                                    </div>
                                 </td>
 
-                                <!-- Expected Date with Mon-Fri relative tag -->
-                                <td>
+                                <!-- 4. Expected Date -->
+                                <td class="col-ord-eta" data-label="Expected Date">
                                     <div class="d-flex flex-column gap-1">
                                         <span class="fw-medium text-dark small">
-                                            @(order.ExpectedDate?.ToString("ddd, MMM d, yyyy") ?? "--")
+                                            @(order.EffectiveExpectedDate?.ToString("ddd, MMM d, yyyy") ?? "--")
                                         </span>
+                                        @if (order.NextExpectedReceivingDate.HasValue)
+                                        {
+                                            <span class="text-info-emphasis" style="font-size: 10px;">Next Delivery ETA</span>
+                                        }
+                                        else if (order.ExpectedFulfillmentDate.HasValue)
+                                        {
+                                            <span class="text-muted" style="font-size: 10px;">Full Order Fulfillment</span>
+                                        }
                                         <span class="hs-badge-rel @relBadgeClass" style="width: fit-content;">
                                             @relBadge
                                         </span>
                                     </div>
                                 </td>
 
-                                <!-- Has Landed in Yard? -->
-                                <td>
+                                <!-- 5. Yard Status -->
+                                <td class="col-ord-yard" data-label="Yard Status">
                                     @if (order.HasLandedInYard)
                                     {
                                         <span class="badge-yard-landed" title="Landed in yard: @(order.ActualArrivalDate?.ToString("g") ?? "Time recorded")">
@@ -592,7 +582,7 @@
                                         </span>
                                         @if (order.ActualArrivalDate.HasValue)
                                         {
-                                            <div class="text-muted" style="font-size: 11px;">@order.ActualArrivalDate.Value.ToString("MMM d, h:mm tt")</div>
+                                            <div class="text-muted mt-1" style="font-size: 10.5px;">@order.ActualArrivalDate.Value.ToString("MMM d, h:mm tt")</div>
                                         }
                                     }
                                     else if (order.IsInterYardTransfer)
@@ -601,7 +591,7 @@
                                             <i class="bi bi-arrow-left-right"></i> Inter-Yard Transit
                                         </span>
                                     }
-                                    else if (order.ExpectedDate.HasValue && order.ExpectedDate.Value.Date < Model.YesterdayBusinessDay.Date)
+                                    else if (order.EffectiveExpectedDate.HasValue && order.EffectiveExpectedDate.Value.Date < Model.YesterdayBusinessDay.Date)
                                     {
                                         <span class="badge-yard-overdue">
                                             <i class="bi bi-exclamation-triangle-fill"></i> Overdue &bull; In Transit
@@ -615,8 +605,8 @@
                                     }
                                 </td>
 
-                                <!-- Receiving Status / Notes (OS&D, Backorder, etc.) -->
-                                <td>
+                                <!-- 6. Receiving Status -->
+                                <td class="col-ord-status" data-label="Receiving Status">
                                     @if (order.ReceivingStatus == "Pending Inspection")
                                     {
                                         <span class="badge bg-warning-subtle text-dark border border-warning-subtle">
@@ -636,31 +626,28 @@
                                         </span>
                                     }
 
+                                    <div class="ord-compact-meta mt-1">
+                                        <span>Yard: @yardStatusLabel</span>
+                                    </div>
+
                                     @if (!string.IsNullOrEmpty(safeDriveLink))
                                     {
                                         <div class="mt-1">
                                             <a href="@safeDriveLink" target="_blank" rel="noopener noreferrer"
                                                class="badge bg-light text-primary border text-decoration-none"
                                                onclick="event.stopPropagation();">
-                                                <i class="bi bi-file-earmark-spreadsheet me-1"></i>Docs / Sheet
+                                                <i class="bi bi-file-earmark-spreadsheet me-1"></i>Docs
                                             </a>
-                                        </div>
-                                    }
-
-                                    @if (!string.IsNullOrEmpty(order.Notes))
-                                    {
-                                        <div class="text-truncate text-muted small mt-1" style="max-width: 180px;" title="@order.Notes">
-                                            <i class="bi bi-sticky text-muted me-1"></i>@order.Notes
                                         </div>
                                     }
                                 </td>
 
-                                <!-- Actions: Accept Shipment into Yard -->
-                                <td style="text-align: right;">
-                                    <div class="d-flex align-items-center justify-content-end gap-1">
+                                <!-- 7. Yard Actions -->
+                                <td class="col-ord-actions text-end" data-label="Actions">
+                                    <div class="ord-actions-cluster">
                                         @if (canAccept)
                                         {
-                                            <button class="btn btn-sm btn-primary py-1 px-2 fw-semibold" type="button"
+                                            <button class="btn btn-sm btn-primary fw-semibold" type="button"
                                                     onclick="event.stopPropagation(); openAcceptModalFromRow(this.closest('tr'))"
                                                     title="Accept shipment and check into yard">
                                                 <i class="bi bi-box-arrow-in-down me-1"></i> Accept
@@ -672,10 +659,10 @@
                                                 <i class="bi bi-check2-circle me-1"></i> Checked In
                                             </span>
                                         }
-                                        <button class="btn btn-sm btn-light border py-1 px-2" type="button" 
+                                        <button class="btn btn-sm btn-light border fw-semibold" type="button"
                                                 onclick="event.stopPropagation(); openOrderDrawerFromRow(this.closest('tr'))"
-                                                title="View Details">
-                                            <i class="bi bi-eye"></i>
+                                                title="View Shipment Details">
+                                            <i class="bi bi-eye me-1"></i>Details
                                         </button>
                                     </div>
                                 </td>

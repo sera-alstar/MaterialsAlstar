@@ -244,6 +244,7 @@ public class ErrorLogService : IErrorLogService
                 linkedMat.OriginYard ??= effectiveOriginYard;
                 linkedMat.TransactionType = "Rec";
                 linkedMat.Status = "Released from Quarantine";
+                linkedMat.IsQaApproved = true;
                 linkedMat.PreviousBinLocation = linkedMat.BinLocation;
                 linkedMat.BinLocation = !string.IsNullOrWhiteSpace(releaseBin)
                     ? releaseBin.Trim()
@@ -349,9 +350,22 @@ public class ErrorLogService : IErrorLogService
             }
             else
             {
+                var invIds = await _context.Materials
+                    .Select(m => m.InventoryId)
+                    .Where(id => !string.IsNullOrEmpty(id))
+                    .ToListAsync();
+                bool isIy = error.SourceBolId.HasValue || !string.IsNullOrWhiteSpace(error.OriginYard);
+                string qJob = !string.IsNullOrWhiteSpace(error.JobNumber) ? error.JobNumber.Trim() : "251078";
+                string qPurch = UniqueIdService.ToPurchaserCode(error.PurchaserType, isIy);
+                string qInvId = UniqueIdService.GenerateInventoryId(invIds, qJob, qPurch, effectiveYard, isIy);
+
                 var mat = new MaterialItem
                 {
-                    JobNumber = !string.IsNullOrWhiteSpace(error.JobNumber) ? error.JobNumber.Trim() : "251078",
+                    InventoryId = qInvId,
+                    OrderId = error.OrderId,
+                    InspectionId = error.InspectionId,
+                    PurchaserType = qPurch,
+                    JobNumber = qJob,
                     PoNumber = error.PoNumber?.Trim() ?? string.Empty,
                     ReceiverId = error.InspectorName ?? "Receiver",
                     VendorName = error.VendorName?.Trim() ?? string.Empty,
@@ -596,9 +610,22 @@ public class ErrorLogService : IErrorLogService
                         ? $"Error on Line {lineNum} ({l.ItemDescription}): {l.Notes}"
                         : $"Error flagged on Line {lineNum} ({l.ItemDescription}) during receiving inspection.");
 
+                var existingErrIds = await _context.InspectionErrors
+                    .Select(e => e.ErrorId)
+                    .Where(id => !string.IsNullOrEmpty(id))
+                    .ToListAsync();
+                bool isIy = entry.SourceBolId.HasValue || !string.IsNullOrWhiteSpace(entry.OriginYard);
+                string errYard = string.IsNullOrWhiteSpace(entry.YardName) ? "Shep North" : entry.YardName.Trim();
+                string errPurch = UniqueIdService.ToPurchaserCode(entry.PurchaserType, isIy);
+                string newErrId = UniqueIdService.GenerateErrorId(existingErrIds, entry.JobNumber ?? "251078", errPurch, errYard, isIy);
+
                 var newErr = new InspectionError
                 {
                     ReceivingLogEntryId = entry.Id,
+                    ErrorId = newErrId,
+                    InspectionId = entry.InspectionId,
+                    OrderId = entry.OrderId,
+                    PurchaserType = errPurch,
                     JpKey = entry.JpKey,
                     JobNumber = entry.JobNumber ?? "251078",
                     PoNumber = entry.PoNumber,

@@ -1,38 +1,226 @@
-/* kitting-log.css - Industrial Precision v2 & Dual-Theme Scoped Styling for Kitting & Staging Log */
+/* ==========================================================================
+   kitting-log.css — Industrial Precision v2 & Dual-Theme Responsive Layout
+   3-Tier Breakpoints:
+     - Tier A: Whole Desktop (>= 1280px)
+     - Tier B: Half-Desktop / Split-Screen & Tablet (768px – 1279.98px)
+     - Tier C: Mobile Field Cards (< 767.98px) + Shop-Floor Modal (< 991.98px)
+   ========================================================================== */
 
-.kit-metric-card {
-    cursor: pointer;
-    text-decoration: none;
-    color: inherit;
-    transition: transform 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+.kit-page-wrap {
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    padding: clamp(12px, 1.5vw, 20px) clamp(12px, 1.8vw, 24px);
+    box-sizing: border-box;
 }
 
-.kit-metric-card:hover {
+/* Header */
+.kit-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 12px;
+    flex-wrap: wrap;
+    padding-bottom: 14px;
+    margin-bottom: 14px;
+    border-bottom: 1px solid var(--border-subtle);
+}
+
+.kit-header-main {
+    min-width: 0;
+    flex: 1 1 340px;
+}
+
+.kit-header-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+}
+
+/* Dedicated 4-Card KPI Grid (no Bootstrap .row / .col-* collision) */
+.kit-kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 10px;
+    margin-bottom: 14px;
+}
+
+.kit-kpi-card {
+    background: var(--bg-surface);
+    border: 1px solid var(--border-subtle);
+    border-radius: 10px;
+    padding: 12px 14px;
+    text-decoration: none;
+    color: var(--text-primary);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    min-width: 0;
+    box-shadow: var(--hs-card-shadow);
+    transition: transform 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
+}
+
+.kit-kpi-card:hover {
     transform: translateY(-1px);
     border-color: var(--border-strong);
+    color: var(--text-primary);
 }
 
-.kit-metric-card.kit-metric-active {
+.kit-kpi-card.kit-metric-active {
     border-color: var(--accent-amber, #d97706);
-    box-shadow: 0 0 0 1px var(--accent-amber, #d97706);
+    box-shadow: 0 0 0 1px var(--accent-amber, #d97706), var(--hs-card-shadow);
 }
 
-.alstar-metric-card.kit-open { border-left: 3px solid #2563eb; }
-.alstar-metric-card.kit-progress { border-left: 3px solid var(--accent-amber, #d97706); }
-.alstar-metric-card.kit-review { border-left: 3px solid var(--accent-cyan, #0284c7); }
-.alstar-metric-card.kit-complete { border-left: 3px solid var(--accent-emerald, #059669); }
+.kit-kpi-card.kit-open     { border-left: 3px solid #2563eb; }
+.kit-kpi-card.kit-progress { border-left: 3px solid var(--accent-amber, #d97706); }
+.kit-kpi-card.kit-review   { border-left: 3px solid var(--accent-cyan, #0284c7); }
+.kit-kpi-card.kit-complete { border-left: 3px solid var(--accent-emerald, #059669); }
 
-/* Status Badges — Field Daylight & Control Room Dark */
+.kit-kpi-meta {
+    min-width: 0;
+    flex: 1 1 auto;
+}
+
+.kit-kpi-label {
+    font-size: 10.5px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--text-muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.kit-kpi-value-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 2px;
+}
+
+.kit-kpi-value {
+    font-family: "JetBrains Mono", monospace;
+    font-size: 22px;
+    font-weight: 800;
+    line-height: 1.15;
+}
+
+.kit-kpi-sub {
+    font-size: 11px;
+    color: var(--text-muted);
+    margin-top: 2px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.kit-kpi-icon {
+    width: 36px;
+    height: 36px;
+    border-radius: 9px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 17px;
+    flex-shrink: 0;
+}
+
+.kit-kpi-icon.icon-open     { background: rgba(37, 99, 235, 0.13); color: #2563eb; }
+.kit-kpi-icon.icon-progress { background: rgba(245, 158, 11, 0.14); color: var(--accent-amber, #d97706); }
+.kit-kpi-icon.icon-review   { background: rgba(2, 132, 199, 0.14); color: var(--accent-cyan, #0284c7); }
+.kit-kpi-icon.icon-complete { background: rgba(5, 150, 105, 0.14); color: var(--accent-emerald, #059669); }
+
+[data-theme="control-room"] .kit-kpi-icon.icon-open { color: #60a5fa; }
+
+/* Filter & Search Toolbar */
+.kit-toolbar {
+    background: var(--bg-surface);
+    border: 1px solid var(--border-subtle);
+    border-radius: 10px;
+    padding: 10px 12px;
+    margin-bottom: 14px;
+    box-shadow: var(--hs-card-shadow);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+
+.kit-filter-tabs {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+}
+
+.kit-filter-tab {
+    padding: 6px 11px;
+    border-radius: 8px;
+    border: 1px solid var(--border-subtle);
+    background: var(--bg-elevated);
+    color: var(--text-secondary);
+    font-size: 12px;
+    font-weight: 600;
+    text-decoration: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    white-space: nowrap;
+    transition: all 0.14s ease;
+}
+
+.kit-filter-tab:hover {
+    border-color: var(--border-strong);
+    color: var(--text-primary);
+}
+
+.kit-filter-tab.active {
+    background: var(--accent-amber, #d97706);
+    color: #0f172a;
+    border-color: var(--accent-amber, #d97706);
+    font-weight: 700;
+}
+
+.kit-filter-tab.active .badge {
+    background-color: rgba(15, 23, 42, 0.18) !important;
+    color: #0f172a !important;
+}
+
+.kit-filter-form {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: nowrap;
+}
+
+.kit-yard-select {
+    min-width: 132px;
+    max-width: 170px;
+}
+
+.kit-search-group {
+    min-width: 215px;
+}
+
+/* Status Badges — Field Daylight & Control Room Dark (Wraps Cleanly) */
 .kit-badge {
     display: inline-flex;
     align-items: center;
     gap: 5px;
     padding: 3px 9px;
     border-radius: 999px;
-    font-size: 11.5px;
+    font-size: 11px;
     font-weight: 700;
     letter-spacing: 0.01em;
-    white-space: nowrap;
+    line-height: 1.25;
+    white-space: normal;
+    text-align: left;
+    max-width: 100%;
 }
 
 .kit-badge-open {
@@ -95,49 +283,144 @@
     border-color: rgba(16, 185, 129, 0.38);
 }
 
-/* Status Filter Tabs */
-.kit-filter-tabs {
+/* Progress Bar & Chips */
+.kit-progress-track {
+    width: 100%;
+    height: 4px;
+    border-radius: 999px;
+    background: var(--border-subtle);
+    overflow: hidden;
+    margin-top: 4px;
+}
+
+.kit-progress-fill {
+    height: 100%;
+    border-radius: 999px;
+    background: var(--accent-emerald, #059669);
+    transition: width 0.2s ease;
+}
+
+.kit-container-stack {
     display: flex;
     flex-wrap: wrap;
-    gap: 6px;
+    gap: 4px;
 }
 
-.kit-filter-tab {
-    padding: 6px 12px;
-    border-radius: 8px;
-    border: 1px solid var(--border-subtle);
-    background: var(--bg-surface);
+.kit-container-chip {
+    display: inline-flex;
+    align-items: center;
+    padding: 1px 6px;
+    border-radius: 5px;
+    font-size: 10.5px;
+    font-weight: 700;
+    background: var(--bg-elevated);
     color: var(--text-secondary);
-    font-size: 12.5px;
-    font-weight: 600;
-    text-decoration: none;
-    transition: all 0.15s ease;
+    border: 1px solid var(--border-subtle);
+    white-space: nowrap;
 }
 
-.kit-filter-tab:hover {
-    border-color: var(--border-strong);
-    color: var(--text-primary);
+.kit-subtext {
+    font-size: 11px;
+    color: var(--text-muted);
+    margin-top: 2px;
+    line-height: 1.3;
 }
 
-.kit-filter-tab.active {
-    background: var(--accent-amber, #d97706);
-    color: #ffffff;
-    border-color: var(--accent-amber, #d97706);
+.kit-clamp-2 {
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    line-height: 1.3;
 }
 
-/* Main Table */
-.kit-table th a {
+.kit-compact-meta {
+    display: none;
+}
+
+/* ==========================================================================
+   Tier A: Whole Desktop Main Table (>= 1280px)
+   ========================================================================== */
+.kit-table-card {
+    background: var(--bg-surface);
+    border: 1px solid var(--border-subtle);
+    border-radius: 12px;
+    box-shadow: var(--hs-card-shadow);
+    overflow: hidden;
+    width: 100%;
+    max-width: 100%;
+}
+
+.kit-table-wrap {
+    width: 100%;
+    max-width: 100%;
+    overflow-x: auto;
+}
+
+table.kit-table {
+    width: 100%;
+    table-layout: fixed;
+    border-collapse: collapse;
+    margin: 0;
+}
+
+table.kit-table thead th {
+    background: var(--bg-thead);
+    color: var(--text-muted);
+    font-size: 10.5px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    padding: 9px 10px;
+    border-bottom: 1px solid var(--border-subtle);
+    vertical-align: middle;
+    white-space: normal;
+    line-height: 1.25;
+}
+
+table.kit-table th a {
     color: inherit;
     text-decoration: none;
     display: inline-flex;
     align-items: center;
     gap: 4px;
+    width: 100%;
 }
 
-.kit-table tbody tr {
+table.kit-table tbody td {
+    padding: 9px 10px;
+    border-bottom: 1px solid var(--border-subtle);
+    color: var(--text-primary);
+    font-size: 12.5px;
+    vertical-align: middle;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+    max-width: none !important;
+}
+
+table.kit-table tbody tr {
     cursor: pointer;
     transition: background-color 0.12s ease;
 }
+
+table.kit-table tbody tr:hover {
+    background-color: var(--bg-row-hover);
+}
+
+table.kit-table tbody tr:last-child td {
+    border-bottom: none;
+}
+
+/* Explicit 9-column widths summing to 100% (Rev folded cleanly inside BOL cell) */
+.col-bol        { width: 16%; }
+.col-job        { width: 9%;  }
+.col-yard       { width: 9%;  }
+.col-dest       { width: 17%; }
+.col-priority   { width: 8%;  }
+.col-progress   { width: 11%; }
+.col-containers { width: 10%; }
+.col-status     { width: 11%; }
+.col-actions    { width: 9%;  text-align: right; }
 
 .kit-row-conflict {
     border-left: 4px solid #dc2626;
@@ -149,7 +432,7 @@
     gap: 4px;
     padding: 2px 7px;
     border-radius: 6px;
-    font-size: 10.5px;
+    font-size: 10px;
     font-weight: 800;
     letter-spacing: 0.03em;
     background: #dc2626;
@@ -160,17 +443,23 @@
 .kit-rev-pill {
     display: inline-flex;
     align-items: center;
-    padding: 2px 7px;
-    border-radius: 6px;
-    font-size: 11px;
+    padding: 1px 6px;
+    border-radius: 5px;
+    font-size: 10.5px;
     font-weight: 700;
     background: var(--bg-elevated);
     border: 1px solid var(--border-strong);
     color: var(--text-primary);
-    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 }
 
-/* Workbench Modal */
+/* Workbench Modal & Shop-Floor Picking Table */
+.kit-modal-content {
+    background: var(--bg-surface);
+    color: var(--text-primary);
+    border: 1px solid var(--border-strong);
+}
+
 .kit-workbench-header {
     background: #0f172a;
     color: #f8fafc;
@@ -179,8 +468,8 @@
 
 .kit-meta-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
-    gap: 10px;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 10px 12px;
     padding: 12px 14px;
     background: var(--bg-elevated);
     border: 1px solid var(--border-subtle);
@@ -199,6 +488,7 @@
     font-size: 13px;
     font-weight: 700;
     color: var(--text-primary);
+    overflow-wrap: anywhere;
 }
 
 .kit-live-rev-banner {
@@ -220,6 +510,49 @@
     color: #fde68a;
     border-color: #f59e0b;
 }
+
+.kit-wb-table-wrap {
+    border: 1px solid var(--border-subtle);
+    border-radius: 10px;
+    overflow: hidden;
+    background: var(--bg-surface);
+}
+
+table.kit-wb-table {
+    width: 100%;
+    table-layout: fixed;
+    border-collapse: collapse;
+    margin: 0;
+}
+
+table.kit-wb-table thead th {
+    background: var(--bg-thead);
+    color: var(--text-muted);
+    font-size: 10.5px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    padding: 8px 8px;
+    border-bottom: 1px solid var(--border-subtle);
+}
+
+table.kit-wb-table tbody td {
+    padding: 8px 8px;
+    border-bottom: 1px solid var(--border-subtle);
+    vertical-align: top;
+    font-size: 12.2px;
+    color: var(--text-primary);
+    overflow-wrap: anywhere;
+    max-width: none !important;
+}
+
+.wb-col-bom   { width: 22%; }
+.wb-col-ord   { width: 11%; }
+.wb-col-bin   { width: 10%; }
+.wb-col-heat  { width: 15%; }
+.wb-col-qty   { width: 10%; }
+.wb-col-cont  { width: 15%; }
+.wb-col-stage { width: 17%; }
 
 /* Admin Edit Line Diff & Conflict Highlighting */
 .kit-line-added {
@@ -247,7 +580,7 @@
     margin: 2px 3px 0 0;
     font-size: 10.5px;
     font-weight: 600;
-    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
     border-radius: 5px;
     border: 1px solid var(--border-strong);
     background: var(--bg-surface);
@@ -302,7 +635,7 @@
     background: var(--accent-amber, #d97706);
 }
 
-/* Sticky Hover Inspector */
+/* Sticky Hover Inspector (Desktop Only via d-none d-lg-flex) */
 .kit-hover-inspector {
     position: sticky;
     bottom: 10px;
@@ -319,4 +652,251 @@
     justify-content: space-between;
     gap: 12px;
     font-size: 12.5px;
+}
+
+/* ==========================================================================
+   Tier B: Half-Desktop / Split-Screen & Tablet (768px – 1279.98px)
+   ========================================================================== */
+@media (max-width: 1279.98px) {
+    .kit-kpi-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 8px;
+    }
+
+    .kit-toolbar {
+        flex-direction: column;
+        align-items: stretch;
+    }
+
+    .kit-filter-tabs {
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        scrollbar-width: none;
+        -webkit-overflow-scrolling: touch;
+        padding-bottom: 2px;
+    }
+
+    .kit-filter-tabs::-webkit-scrollbar {
+        display: none;
+    }
+
+    .kit-filter-form {
+        width: 100%;
+    }
+
+    .kit-search-group {
+        flex: 1 1 auto;
+        min-width: 160px;
+    }
+}
+
+@media (min-width: 768px) and (max-width: 1279.98px) {
+    /* Compact Job, Yard & Containers inline into BOL and Picked Progress for 6 balanced columns */
+    th.col-job,
+    td.col-job,
+    col.col-job,
+    th.col-yard,
+    td.col-yard,
+    col.col-yard,
+    th.col-containers,
+    td.col-containers,
+    col.col-containers {
+        display: none;
+    }
+
+    .kit-compact-meta {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 4px;
+        margin-top: 3px;
+    }
+
+    table.kit-table thead th {
+        font-size: 10px;
+        padding: 7px 7px;
+    }
+
+    table.kit-table tbody td {
+        font-size: 11.8px;
+        padding: 7px 7px;
+    }
+
+    /* 6 visible columns summing to 100% */
+    .col-bol      { width: 23%; }
+    .col-dest     { width: 21%; }
+    .col-priority { width: 10%; }
+    .col-progress { width: 17%; }
+    .col-status   { width: 16%; }
+    .col-actions  { width: 13%; }
+}
+
+/* ==========================================================================
+   Workbench Shop-Floor Picking Cards (< 991.98px Tablet & Phone Modal)
+   ========================================================================== */
+@media (max-width: 991.98px) {
+    .kit-meta-grid {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+
+    .kit-wb-table-wrap {
+        border: none;
+        background: transparent;
+    }
+
+    table.kit-wb-table,
+    table.kit-wb-table tbody,
+    table.kit-wb-table tr,
+    table.kit-wb-table td {
+        display: block;
+        width: 100%;
+    }
+
+    table.kit-wb-table colgroup,
+    table.kit-wb-table thead {
+        display: none;
+    }
+
+    table.kit-wb-table tbody {
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+    }
+
+    table.kit-wb-table tbody tr {
+        background: var(--bg-surface);
+        border: 1px solid var(--border-strong);
+        border-radius: 10px;
+        padding: 10px 12px;
+    }
+
+    table.kit-wb-table tbody td {
+        padding: 6px 0 !important;
+        border-bottom: 1px dashed var(--border-subtle);
+    }
+
+    table.kit-wb-table tbody td:last-child {
+        border-bottom: none;
+        padding-bottom: 0 !important;
+    }
+
+    table.kit-wb-table tbody td::before {
+        content: attr(data-label);
+        display: block;
+        font-size: 10px;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+        color: var(--text-muted);
+        margin-bottom: 4px;
+    }
+}
+
+/* ==========================================================================
+   Tier C: Mobile Field Cards (< 767.98px)
+   ========================================================================== */
+@media (max-width: 767.98px) {
+    .kit-kpi-value {
+        font-size: 19px;
+    }
+
+    .kit-filter-form {
+        flex-wrap: wrap;
+    }
+
+    .kit-yard-select {
+        flex: 1 1 130px;
+        max-width: none;
+    }
+
+    .kit-search-group {
+        flex: 2 1 190px;
+    }
+
+    .kit-meta-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .kit-compact-meta {
+        display: none !important;
+    }
+
+    table.kit-table {
+        table-layout: auto;
+        display: block;
+        width: 100%;
+    }
+
+    table.kit-table colgroup,
+    table.kit-table thead {
+        display: none;
+    }
+
+    table.kit-table tbody {
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+        padding: 10px;
+        background: var(--bg-app);
+    }
+
+    table.kit-table tbody tr {
+        display: block;
+        width: 100%;
+        background: var(--bg-surface);
+        border: 1px solid var(--border-subtle);
+        border-radius: 12px;
+        padding: 10px 12px;
+        box-shadow: var(--hs-card-shadow);
+    }
+
+    table.kit-table tbody tr.kit-row-open     { border-left: 4px solid #2563eb; }
+    table.kit-table tbody tr.kit-row-progress { border-left: 4px solid var(--accent-amber, #d97706); }
+    table.kit-table tbody tr.kit-row-review   { border-left: 4px solid var(--accent-cyan, #0284c7); }
+    table.kit-table tbody tr.kit-row-complete { border-left: 4px solid var(--accent-emerald, #059669); }
+    table.kit-table tbody tr.kit-row-conflict { border-left: 4px solid #dc2626; }
+
+    table.kit-table tbody td {
+        display: flex !important;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 10px;
+        width: 100% !important;
+        max-width: none !important;
+        padding: 6px 0 !important;
+        border-bottom: 1px dashed var(--border-subtle);
+        text-align: right;
+    }
+
+    table.kit-table tbody td::before {
+        content: attr(data-label);
+        font-size: 10.5px;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+        color: var(--text-muted);
+        text-align: left;
+        flex-shrink: 0;
+        padding-top: 2px;
+    }
+
+    table.kit-table tbody td.col-actions {
+        border-bottom: none;
+        padding-top: 10px !important;
+        justify-content: stretch;
+    }
+
+    table.kit-table tbody td.col-actions::before {
+        display: none;
+    }
+
+    table.kit-table tbody td.col-actions .btn {
+        width: 100%;
+        min-height: 38px;
+        justify-content: center;
+    }
+
+    .kit-container-stack {
+        justify-content: flex-end;
+    }
 }

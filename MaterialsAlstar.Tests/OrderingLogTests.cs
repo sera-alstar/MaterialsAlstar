@@ -1392,14 +1392,14 @@ public class OrderingLogTests
         Assert.DoesNotContain(interYardOrders, o => o.BolNumber == "AO26.BOL199");
         Assert.DoesNotContain(interYardOrders, o => o.BolNumber == "AO26.BOL198");
 
-        var bol101Order = interYardOrders.Single(o => o.BolNumber == "AO26.BOL101");
+        var bol101Order = interYardOrders.Single(o => o.BolNumber == "BOL-261037-SN-SS-0001");
         Assert.False(bol101Order.HasLandedInYard);
         Assert.Equal("Not Received", bol101Order.ReceivingStatus);
         Assert.Equal("CONOCO", bol101Order.ClientName);
         Assert.Equal("Shep North", bol101Order.OriginYard);
         Assert.Equal("Shep South", bol101Order.DestinationYard);
 
-        var bol105Order = interYardOrders.Single(o => o.BolNumber == "AO26.BOL105");
+        var bol105Order = interYardOrders.Single(o => o.BolNumber == "BOL-251071-F-SN-0001");
         Assert.True(bol105Order.HasLandedInYard);
         Assert.Equal("Landed in Yard", bol105Order.YardStatus);
         Assert.Equal("Received", bol105Order.ReceivingStatus);

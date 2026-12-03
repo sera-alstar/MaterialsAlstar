@@ -971,7 +971,7 @@ public class ShippingService
         return UserPersonaService.NormalizeYardName(yardName) ?? yardName.Trim();
     }
 
-    private static MaterialItem BuildLedgerRowFromLineItem(
+    private MaterialItem BuildLedgerRowFromLineItem(
         BillOfLading bol,
         BolLineItem item,
         string originYard,
@@ -979,11 +979,28 @@ public class ShippingService
         string status,
         string binLocation,
         string previousBinLocation,
-        string notes)
+        string notes,
+        IList<string>? existingInventoryIds = null)
     {
+        bool isIy = bol.IsInterYardTransfer;
+        string job = string.IsNullOrWhiteSpace(bol.JobNumber) ? "251078C" : bol.JobNumber.Trim();
+        string purch = isIy ? "IY" : "AS";
+        var invPool = existingInventoryIds ?? _context.Materials.Select(m => m.InventoryId).Where(id => !string.IsNullOrEmpty(id)).ToList();
+        string invId = UniqueIdService.GenerateInventoryId(invPool, job, purch, originYard, isIy);
+        existingInventoryIds?.Add(invId);
+        var srcMat = item.SourceMaterialItemId.HasValue ? _context.Materials.Find(item.SourceMaterialItemId.Value) : null;
+
         return new MaterialItem
         {
-            JobNumber = string.IsNullOrWhiteSpace(bol.JobNumber) ? "251078C" : bol.JobNumber.Trim(),
+            InventoryId = invId,
+            OrderId = !string.IsNullOrWhiteSpace(item.OrderId) ? item.OrderId : (srcMat?.OrderId ?? string.Empty),
+            InspectionId = srcMat?.InspectionId ?? string.Empty,
+            ExpectedOrderId = srcMat?.ExpectedOrderId,
+            ReceivingLogEntryId = srcMat?.ReceivingLogEntryId,
+            InspectionLineItemId = srcMat?.InspectionLineItemId,
+            SourceMaterialItemId = item.SourceMaterialItemId,
+            PurchaserType = purch,
+            JobNumber = job,
             PoNumber = $"BOL-{bol.BolNumber}",
             Description = item.Description,
             BomId = item.BomId,

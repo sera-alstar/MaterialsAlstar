@@ -88,36 +88,31 @@ public class BillOfLading
     public DateTime? AdminApprovedAt { get; set; } = null;
     public string? CustodyTransferredTo { get; set; } = null;
     public string? CustodyPaperTrailJson { get; set; } = null;
+    public string CustomFieldsJson { get; set; } = string.Empty;
+
+    public static string GenerateNextBolNumber(
+        IEnumerable<string> existingBolNumbers,
+        string? jobNumber,
+        string? originYard,
+        string? destinationDepartment = null,
+        string? destinationYard = null)
+    {
+        return MaterialsAlstar.Services.UniqueIdService.GenerateBolId(
+            existingBolNumbers,
+            jobNumber,
+            originYard,
+            destinationDepartment,
+            destinationYard);
+    }
 
     public static string GenerateNextBolNumber(IEnumerable<string> existingBolNumbers, DateTime now)
     {
-        string yy = (now.Year % 100).ToString("00");
-        string prefix = $"AO{yy}.BOL";
-        int maxSeq = 0;
-
-        foreach (var bol in existingBolNumbers)
-        {
-            if (string.IsNullOrWhiteSpace(bol)) continue;
-            var trimmed = bol.Trim();
-            if (trimmed.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
-            {
-                string numPart = trimmed.Substring(prefix.Length);
-                if (int.TryParse(numPart, out int seq) && seq > maxSeq)
-                {
-                    maxSeq = seq;
-                }
-            }
-            else
-            {
-                var match = Regex.Match(trimmed, @"^AO\d{2}\.BOL(\d+)$", RegexOptions.IgnoreCase);
-                if (match.Success && int.TryParse(match.Groups[1].Value, out int seq) && seq > maxSeq)
-                {
-                    maxSeq = seq;
-                }
-            }
-        }
-
-        return $"{prefix}{(maxSeq + 1):000}";
+        return MaterialsAlstar.Services.UniqueIdService.GenerateBolId(
+            existingBolNumbers,
+            "UNKN",
+            "Shep North",
+            "Driver / External Client",
+            null);
     }
 
     private static string GetPersistenceFilePath()

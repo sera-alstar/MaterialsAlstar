@@ -145,3 +145,92 @@
     min-width: 100% !important;
   }
 }
+
+/* ==========================================================================
+   3-Tier Responsive Expected Receiving Table (Zero Horizontal Scrolling)
+   ========================================================================== */
+.ord-clamp-2 {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  line-height: 1.3;
+}
+
+.ord-compact-meta {
+  display: none;
+  font-size: 11px;
+  color: var(--text-muted);
+  line-height: 1.3;
+}
+
+table.ord-log-table {
+  width: 100%;
+  table-layout: fixed;
+}
+
+table.ord-log-table thead th,
+table.ord-log-table tbody td {
+  max-width: none !important;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  vertical-align: middle;
+}
+
+.col-ord-id      { width: 17%; }
+.col-ord-po      { width: 14%; }
+.col-ord-vendor  { width: 18%; }
+.col-ord-eta     { width: 15%; }
+.col-ord-yard    { width: 12%; }
+.col-ord-status  { width: 12%; }
+.col-ord-actions { width: 12%; }
+
+.ord-actions-cluster {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+}
+
+.ord-actions-cluster .btn-sm {
+  padding: 3px 8px;
+  font-size: 11px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  white-space: nowrap;
+}
+
+/* Tier B: Half-Desktop / Split-Screen & Tablet (768px - 1279.98px) */
+@media (min-width: 768px) and (max-width: 1279.98px) {
+  th.col-ord-yard,
+  td.col-ord-yard,
+  col.col-ord-yard {
+    display: none;
+  }
+
+  .col-ord-id      { width: 19%; }
+  .col-ord-po      { width: 15%; }
+  .col-ord-vendor  { width: 20%; }
+  .col-ord-eta     { width: 16%; }
+  .col-ord-status  { width: 15%; }
+  .col-ord-actions { width: 15%; }
+
+  .ord-compact-meta {
+    display: block;
+  }
+}
+
+/* Tier C: Mobile Field Cards (< 767.98px) */
+@media (max-width: 767.98px) {
+  .ord-compact-meta {
+    display: none;
+  }
+
+  .ord-actions-cluster {
+    width: 100%;
+    justify-content: flex-end;
+  }
+}

@@ -1,0 +1,50 @@
+﻿AI Project Work Breakdown
+
+
+Ordering Dashboard - Out of Scope (SCM/PM&PC)
+
+
+Receiving Dashboard(MML)
+* Expected Deliveries Log
+   * Input
+      * Pulls from the ordering dashboard
+   * Output
+      * List of expected shipments around a 3 day window
+      * Modal for unloaders to inspect and stage the load
+      * Submissions go to Receiving Log
+   * Roadblocks
+      * Client Supplied Nuances
+* Receiving Log
+   * Input
+      * Pulls from Expected Deliveries Log
+   * Output
+      * List of received shipments ready to be received
+      * Modal for receivers to inspect material
+      * Submissions go to Review Dashboard
+      * Error submissions will go to Error Log
+   * Roadblocks
+      * Clear staging locations to be developed by PF
+* Shipping Log
+   * Input
+      * Pulls from Inventory Dashboard
+   * Output
+      * List of outgoing shipments ready to be signed by the driver
+      * Easy print of BOL copies for the driver, receiver and shipper
+      * Digital signature from driver for shipper copy
+   * Roadblocks
+      * Requires a submission system from the new inventory dashboard to move material and create a list of material w/ specs that will create BOLs
+      * This system will also adjust available quantities in the shop to better reflect available material for Drafting
+* Error Log
+   * Input
+      * Pulls from Receiving Log Modal
+      * Pulls from the Review Dashboard
+   * Output
+      * List of active errors, the reason for the error, and what stage we are at in finding a solution
+   * Roadblocks
+      * Data pulled from the Review Dashboard
+
+
+Review Dashboard - Out of Scope (Ties into QA)
+
+
+Inventory Dashboard - Out of Scope (Inventory System/WHAM)

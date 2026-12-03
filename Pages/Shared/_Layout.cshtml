@@ -1,10 +1,12 @@
 @inject MaterialsAlstar.Services.IUserPersonaService PersonaService
+@inject MaterialsAlstar.Services.IDatabaseModeService DbModeService
 @inject Microsoft.AspNetCore.Antiforgery.IAntiforgery Antiforgery
 @{
     var activePersona = PersonaService.CurrentPersona;
+    var isLiveDb = DbModeService.IsLiveMode;
     var currentReturnUrl = Context.Request.Path + Context.Request.QueryString;
     var antiForgeryToken = Antiforgery.GetAndStoreTokens(Context).RequestToken;
-    var activePage = ViewContext.RouteData.Values["page"]?.ToString() ?? "/Index";
+    var activePage = ViewContext.RouteData.Values["page"]?.ToString() ?? "/ReportingDashboard";
     var yardClass = activePersona.IsDevAdmin ? "yard-all"
         : activePersona.AssignedYard switch
         {
@@ -44,7 +46,7 @@
         <!-- Desktop Collapsible Left Navigation Rail -->
         <aside class="alstar-sidebar d-none d-lg-flex flex-column" id="alstarSidebar" aria-label="Primary Module Navigation">
             <div class="alstar-sidebar-brand">
-                <a asp-page="/Index" class="alstar-brand-link text-decoration-none">
+                <a asp-page="/ReportingDashboard" class="alstar-brand-link text-decoration-none">
                     <span class="alstar-brand-mark"><i class="bi bi-box-seam-fill"></i></span>
                     <span class="alstar-brand-copy">
                         <span class="alstar-brand-title">Materials<span class="text-amber">Alstar</span></span>
@@ -58,19 +60,27 @@
 
             <nav class="alstar-sidebar-nav flex-grow-1">
                 <div class="alstar-nav-section-label">OPERATIONS LOOP</div>
-                <a asp-page="/Index" class="alstar-nav-link @(activePage == "/Index" ? "active" : "")" title="Pipeline Command Center">
-                    <i class="bi bi-diagram-3-fill"></i>
-                    <span class="alstar-nav-text">Pipeline Home</span>
+                <a asp-page="/ReportingDashboard" class="alstar-nav-link @(activePage == "/ReportingDashboard" ? "active" : "")" title="High-Level Operations Reporting &amp; KPI Charts">
+                    <i class="bi bi-bar-chart-line-fill"></i>
+                    <span class="alstar-nav-text">Reporting Dashboard</span>
                 </a>
-                <a asp-page="/OrderingLog" class="alstar-nav-link @(activePage == "/OrderingLog" ? "active" : "")" title="Ordering Log (Expected)">
+                <a asp-page="/OrderingDashboard" class="alstar-nav-link @(activePage == "/OrderingDashboard" ? "active" : "")" title="Ordering Dashboard — Requests, Quotes, POs & BOM">
+                    <i class="bi bi-cart-plus-fill"></i>
+                    <span class="alstar-nav-text">Ordering Dashboard</span>
+                </a>
+                <a asp-page="/OrderingLog" class="alstar-nav-link @(activePage == "/OrderingLog" ? "active" : "")" title="Receiving Log — Expected Receiving">
                     <i class="bi bi-clock-history"></i>
-                    <span class="alstar-nav-text">Ordering Log</span>
-                </a>
-                <a asp-page="/ReceivingLog" class="alstar-nav-link @(activePage == "/ReceivingLog" ? "active" : "")" title="Receiving Log (Yard)">
-                    <i class="bi bi-geo-alt-fill"></i>
                     <span class="alstar-nav-text">Receiving Log</span>
                 </a>
-                <a asp-page="/ErrorLog" class="alstar-nav-link @(activePage == "/ErrorLog" ? "active" : "")" title="Error & OS&D Log">
+                <a asp-page="/ReceivingLog" class="alstar-nav-link @(activePage == "/ReceivingLog" ? "active" : "")" title="Inspection Log — Ready to be Received">
+                    <i class="bi bi-geo-alt-fill"></i>
+                    <span class="alstar-nav-text">Inspection Log</span>
+                </a>
+                <a asp-page="/AuditLog" class="alstar-nav-link @(activePage == "/AuditLog" ? "active" : "")" title="Audit Log — QA &amp; VISTA Handshake">
+                    <i class="bi bi-shield-check"></i>
+                    <span class="alstar-nav-text">Audit Log</span>
+                </a>
+                <a asp-page="/ErrorLog" class="alstar-nav-link @(activePage == "/ErrorLog" ? "active" : "")" title="Error &amp; OS&amp;D Log">
                     <i class="bi bi-exclamation-triangle-fill"></i>
                     <span class="alstar-nav-text">Error Log</span>
                 </a>
@@ -82,9 +92,9 @@
                     <i class="bi bi-box-seam-fill"></i>
                     <span class="alstar-nav-text">Kitting Log</span>
                 </a>
-                <a asp-page="/Shipping" class="alstar-nav-link @(activePage == "/Shipping" ? "active" : "")" title="Shipping & BOL Dispatch">
+                <a asp-page="/Shipping" class="alstar-nav-link @(activePage == "/Shipping" ? "active" : "")" title="Shipping Log">
                     <i class="bi bi-truck"></i>
-                    <span class="alstar-nav-text">Shipping (BOL)</span>
+                    <span class="alstar-nav-text">Shipping Log</span>
                 </a>
 
                 <div class="alstar-nav-section-label mt-3">QUICK TOOLS</div>
@@ -97,12 +107,35 @@
                     <i class="bi bi-qr-code-scan"></i>
                     <span class="alstar-nav-text">Scan QR / BOL</span>
                 </button>
+
+                @if (activePersona.IsDevAdmin)
+                {
+                    var gSyncSvc = Context.RequestServices.GetService(typeof(MaterialsAlstar.Services.GoogleSheetsSyncService)) as MaterialsAlstar.Services.GoogleSheetsSyncService;
+                    int driftPaused = gSyncSvc?.PausedDriftCount ?? 0;
+                    <div class="alstar-nav-section-label mt-3">DEVELOPER</div>
+                    <a asp-page="/Index" class="alstar-nav-link @(activePage == "/Index" ? "active" : "")" title="Education &amp; Information Guide: Pipeline Stages, Unique IDs, Keys &amp; Stakeholders">
+                        <i class="bi bi-diagram-3-fill"></i>
+                        <span class="alstar-nav-text">Pipeline Breakdown</span>
+                    </a>
+                    <a asp-page="/DeveloperDatabase" class="alstar-nav-link @(activePage == "/DeveloperDatabase" ? "active" : "")" title="Dev Only: Edit Database Mode, Custom Fields, CSV/XML Importer & Google Sheets Sync">
+                        <i class="bi bi-database-fill-gear"></i>
+                        <span class="alstar-nav-text">Database Studio</span>
+                        @if (driftPaused > 0)
+                        {
+                            <span class="badge bg-danger ms-auto" style="font-size: 0.6rem;" title="@driftPaused Google Sheet integration(s) paused for schema drift">! @driftPaused</span>
+                        }
+                        else
+                        {
+                            <span class="badge @(isLiveDb ? "bg-success" : "bg-warning text-dark") ms-auto" style="font-size: 0.6rem;">@(isLiveDb ? "LIVE" : "TEST")</span>
+                        }
+                    </a>
+                }
             </nav>
 
             <div class="alstar-sidebar-footer">
                 <div class="alstar-yard-indicator @yardClass">
                     <span class="alstar-yard-dot"></span>
-                    <span class="alstar-nav-text">@(activePersona.IsDevAdmin ? "All 4 Yards" : activePersona.AssignedYard)</span>
+                    <span class="alstar-nav-text">@(activePersona.IsGlobalViewer ? "All 4 Yards" : activePersona.AssignedYard)</span>
                 </div>
             </div>
         </aside>
@@ -114,7 +147,7 @@
                 <div class="alstar-topbar-inner">
                     <!-- Left: Mobile Brand + Global Client -> Job Cascading Scope -->
                     <div class="d-flex align-items-center gap-2 min-w-0">
-                        <a asp-page="/Index" class="d-flex d-lg-none align-items-center gap-1 text-decoration-none me-1">
+                        <a asp-page="/ReportingDashboard" class="d-flex d-lg-none align-items-center gap-1 text-decoration-none me-1">
                             <span class="alstar-brand-mark alstar-brand-mark-sm"><i class="bi bi-box-seam-fill"></i></span>
                         </a>
                         <form method="post" action="/scope/switch" id="globalScopeForm" class="alstar-scope-cluster d-flex align-items-center gap-1">
@@ -138,8 +171,8 @@
                             </select>
                         </form>
                         <span class="alstar-yard-pill @yardClass d-none d-md-inline-flex" title="Active Yard Scope">
-                            <i class="bi @(activePersona.IsDevAdmin ? "bi-globe2" : "bi-geo-alt-fill")"></i>
-                            <span>@(activePersona.IsDevAdmin ? "All Yards" : activePersona.AssignedYard)</span>
+                            <i class="bi @(activePersona.IsGlobalViewer ? "bi-globe2" : "bi-geo-alt-fill")"></i>
+                            <span>@(activePersona.IsDevAdmin ? "All Yards" : activePersona.IsQaRole ? "Global QA (MTR & VISTA)" : activePersona.IsUpstreamRole ? "Global (SCM/PM/Draft)" : activePersona.AssignedYard)</span>
                         </span>
                     </div>
 
@@ -147,10 +180,18 @@
                     <div class="d-flex align-items-center gap-2">
                         <button type="button" class="alstar-cmd-trigger" onclick="window.AlstarCmd && window.AlstarCmd.open()" title="Open Global Command Palette (Ctrl+K)">
                             <i class="bi bi-search"></i>
-                            <span class="d-none d-xl-inline">Search JP Key, BOM, Heat #, BOL...</span>
+                            <span class="d-none d-xl-inline">Search Order ID, INS/INV/ERR, BOM, BOL...</span>
                             <span class="d-none d-sm-inline d-xl-none">Search...</span>
                             <kbd class="alstar-kbd d-none d-md-inline">Ctrl+K</kbd>
                         </button>
+
+                        @if (activePersona.IsDevAdmin)
+                        {
+                            <a asp-page="/DeveloperDatabase" class="badge @(isLiveDb ? "bg-success-subtle text-success-emphasis border border-success-subtle" : "bg-warning-subtle text-warning-emphasis border border-warning-subtle") text-decoration-none d-none d-md-inline-flex align-items-center gap-1 py-1 px-2" title="Switch Live / Test Database or Import CSV/XML">
+                                <i class="bi @(isLiveDb ? "bi-database-check" : "bi-flask")"></i>
+                                <span>@(isLiveDb ? "LIVE DB" : "TEST DB")</span>
+                            </a>
+                        }
 
                         <span class="alstar-sync-pill d-none d-md-inline-flex" id="alstarSyncPill" title="Yard Network & Sync Status">
                             <span class="alstar-sync-dot"></span>
@@ -171,7 +212,7 @@
                                 <span class="alstar-avatar" style="background-color: @activePersona.AvatarBg;" title="@activePersona.DisplayName">@activePersona.Initials</span>
                                 <span class="d-none d-sm-flex flex-column text-start lh-1">
                                     <span class="alstar-persona-name">@activePersona.DisplayName</span>
-                                    <span class="alstar-persona-role">@(activePersona.IsDevAdmin ? "Dev Admin" : $"{activePersona.AssignedYard} • {activePersona.RoleCategory}")</span>
+                                    <span class="alstar-persona-role">@(activePersona.IsDevAdmin ? "Dev Admin" : activePersona.IsUpstreamRole ? $"Global • {activePersona.RoleCategory}" : $"{activePersona.AssignedYard} • {activePersona.RoleCategory}")</span>
                                 </span>
                             </button>
                             <div class="dropdown-menu dropdown-menu-end alstar-dropdown-menu shadow-lg border-0 py-2" aria-labelledby="userPersonaDropdown" style="min-width: 310px; max-height: 75vh; overflow-y: auto;">
@@ -185,10 +226,18 @@
                                     </div>
                                     <div class="mt-2 d-flex flex-wrap gap-1 align-items-center">
                                         <span class="alstar-yard-pill @yardClass">
-                                            <i class="bi @(activePersona.IsDevAdmin ? "bi-globe2" : "bi-geo-alt-fill")"></i>
-                                            @(activePersona.IsDevAdmin ? "All 4 Yards (Global Admin)" : $"{activePersona.AssignedYard} • {activePersona.RoleCategory}")
+                                            <i class="bi @(activePersona.IsGlobalViewer ? "bi-globe2" : "bi-geo-alt-fill")"></i>
+                                            @(activePersona.IsDevAdmin ? "All 4 Yards (Global Admin)" : activePersona.IsUpstreamRole ? $"Global (SCM/PM/Draft) • {activePersona.RoleCategory}" : $"{activePersona.AssignedYard} • {activePersona.RoleCategory}")
                                         </span>
-                                        @if (activePersona.IsYardOrDevAdmin)
+                                        @if (activePersona.IsUpstreamRole)
+                                        {
+                                            <span class="badge bg-info-subtle text-info-emphasis border border-info-subtle" style="font-size: 0.65rem;">Upstream Ordering</span>
+                                        }
+                                        else if (activePersona.IsQaRole)
+                                        {
+                                            <span class="badge" style="font-size: 0.65rem; background-color: rgba(139, 92, 246, 0.15); color: #8b5cf6; border: 1px solid rgba(139, 92, 246, 0.3);">QA / MTR Audit</span>
+                                        }
+                                        else if (activePersona.IsYardOrDevAdmin)
                                         {
                                             <span class="badge bg-success-subtle text-success-emphasis border border-success-subtle" style="font-size: 0.65rem;">Custody Exit Approver</span>
                                         }
@@ -198,15 +247,21 @@
                                         }
                                     </div>
                                 </div>
-                                <a class="dropdown-item small py-2 d-flex align-items-center gap-2" asp-page="/Index">
-                                    <i class="bi bi-diagram-3 text-muted"></i> Pipeline Command Center
+                                <a class="dropdown-item small py-2 d-flex align-items-center gap-2" asp-page="/ReportingDashboard">
+                                    <i class="bi bi-bar-chart-line text-muted"></i> Reporting Dashboard
                                 </a>
+                                @if (activePersona.IsDevAdmin)
+                                {
+                                    <a class="dropdown-item small py-2 d-flex align-items-center gap-2" asp-page="/Index">
+                                        <i class="bi bi-diagram-3 text-muted"></i> Pipeline Breakdown
+                                    </a>
+                                }
                                 @if (PersonaService.IsPersonaSwitcherEnabled)
                                 {
                                     <div class="dropdown-divider my-1"></div>
                                     <div class="px-3 pt-1 pb-1 d-flex align-items-center justify-content-between">
                                         <span class="text-uppercase fw-bold text-muted" style="font-size: 0.65rem; letter-spacing: 0.05em;">Switch User (Testing Only)</span>
-                                        <span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle" style="font-size: 0.62rem;">17 ROLES • DEV</span>
+                                        <span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle" style="font-size: 0.62rem;">@PersonaService.AvailablePersonas.Count ROLES • DEV</span>
                                     </div>
                                     var devAdmin = PersonaService.AvailablePersonas.FirstOrDefault(p => p.IsDevAdmin);
                                     if (devAdmin != null)
@@ -228,6 +283,67 @@
                                                 <span class="badge bg-warning text-dark" style="font-size: 0.6rem;">DEV ADMIN</span>
                                             </button>
                                         </form>
+                                    }
+                                    var upstreamPersonas = PersonaService.AvailablePersonas.Where(p => p.IsUpstreamRole).ToList();
+                                    if (upstreamPersonas.Any())
+                                    {
+                                        <div class="px-3 pt-2 pb-1 text-uppercase fw-bold text-info" style="font-size: 0.63rem; letter-spacing: 0.06em;">UPSTREAM (SCM / PM / DRAFTING)</div>
+                                        @foreach (var p in upstreamPersonas)
+                                        {
+                                            var isCurrent = string.Equals(p.Id, activePersona.Id, StringComparison.OrdinalIgnoreCase);
+                                            <form method="post" action="/persona/switch" class="px-2 py-0">
+                                                @Html.AntiForgeryToken()
+                                                <input type="hidden" name="personaId" value="@p.Id" />
+                                                <input type="hidden" name="returnUrl" value="@currentReturnUrl" />
+                                                <button type="submit" class="dropdown-item rounded-2 py-1 px-2 d-flex align-items-center justify-content-between @(isCurrent ? "active fw-semibold" : "")">
+                                                    <span class="d-flex align-items-center gap-2">
+                                                        <span class="rounded-circle d-inline-flex align-items-center justify-content-center text-white fw-bold"
+                                                              style="width: 22px; height: 22px; font-size: 0.62rem; background-color: @p.AvatarBg;">@p.Initials</span>
+                                                        <span class="d-flex flex-column lh-sm text-start">
+                                                            <span style="font-size: 0.77rem;">@p.DisplayName</span>
+                                                        </span>
+                                                    </span>
+                                                    <span class="d-flex align-items-center gap-1">
+                                                        <span class="badge bg-info-subtle text-info-emphasis" style="font-size: 0.6rem;">@p.RoleCategory.ToUpperInvariant()</span>
+                                                        @if (isCurrent)
+                                                        {
+                                                            <i class="bi bi-check-circle-fill text-amber small"></i>
+                                                        }
+                                                    </span>
+                                                </button>
+                                            </form>
+                                        }
+                                    }
+                                    var qaPersonas = PersonaService.AvailablePersonas.Where(p => p.IsQaRole).ToList();
+                                    if (qaPersonas.Any())
+                                    {
+                                        <div class="px-3 pt-2 pb-1 text-uppercase fw-bold" style="font-size: 0.63rem; letter-spacing: 0.06em; color: #8b5cf6;">QUALITY ASSURANCE (QA / MTR)</div>
+                                        @foreach (var p in qaPersonas)
+                                        {
+                                            var isCurrent = string.Equals(p.Id, activePersona.Id, StringComparison.OrdinalIgnoreCase);
+                                            <form method="post" action="/persona/switch" class="px-2 py-0">
+                                                @Html.AntiForgeryToken()
+                                                <input type="hidden" name="personaId" value="@p.Id" />
+                                                <input type="hidden" name="returnUrl" value="@currentReturnUrl" />
+                                                <button type="submit" class="dropdown-item rounded-2 py-1 px-2 d-flex align-items-center justify-content-between @(isCurrent ? "active fw-semibold" : "")">
+                                                    <span class="d-flex align-items-center gap-2">
+                                                        <span class="rounded-circle d-inline-flex align-items-center justify-content-center text-white fw-bold"
+                                                              style="width: 22px; height: 22px; font-size: 0.62rem; background-color: @p.AvatarBg;">@p.Initials</span>
+                                                        <span class="d-flex flex-column lh-sm text-start">
+                                                            <span style="font-size: 0.77rem;">@p.DisplayName</span>
+                                                            <span class="text-muted" style="font-size: 0.65rem;">@p.RoleTitle</span>
+                                                        </span>
+                                                    </span>
+                                                    <span class="d-flex align-items-center gap-1">
+                                                        <span class="badge" style="font-size: 0.6rem; background-color: rgba(139, 92, 246, 0.15); color: #8b5cf6;">QA AUDIT</span>
+                                                        @if (isCurrent)
+                                                        {
+                                                            <i class="bi bi-check-circle-fill text-amber small"></i>
+                                                        }
+                                                    </span>
+                                                </button>
+                                            </form>
+                                        }
                                     }
                                     @foreach (var yardName in PersonaService.Yards)
                                     {
@@ -275,14 +391,20 @@
 
     <!-- Mobile / Tablet Thumb-Zone Bottom Navigation (<992px) -->
     <nav class="alstar-mobile-nav d-lg-none" aria-label="Mobile Navigation">
-        <a asp-page="/Index" class="alstar-mob-item @(activePage == "/Index" ? "active" : "")">
-            <i class="bi bi-diagram-3-fill"></i><span>Home</span>
+        <a asp-page="/ReportingDashboard" class="alstar-mob-item @(activePage == "/ReportingDashboard" ? "active" : "")">
+            <i class="bi bi-bar-chart-line-fill"></i><span>Reports</span>
+        </a>
+        <a asp-page="/OrderingDashboard" class="alstar-mob-item @(activePage == "/OrderingDashboard" ? "active" : "")">
+            <i class="bi bi-cart-plus-fill"></i><span>Orders</span>
         </a>
         <a asp-page="/OrderingLog" class="alstar-mob-item @(activePage == "/OrderingLog" ? "active" : "")">
-            <i class="bi bi-clock-history"></i><span>Expected</span>
+            <i class="bi bi-clock-history"></i><span>Receiving</span>
         </a>
         <a asp-page="/ReceivingLog" class="alstar-mob-item @(activePage == "/ReceivingLog" ? "active" : "")">
-            <i class="bi bi-geo-alt-fill"></i><span>Receiving</span>
+            <i class="bi bi-geo-alt-fill"></i><span>Inspection</span>
+        </a>
+        <a asp-page="/AuditLog" class="alstar-mob-item @(activePage == "/AuditLog" ? "active" : "")">
+            <i class="bi bi-shield-check"></i><span>Audit</span>
         </a>
         <a asp-page="/ErrorLog" class="alstar-mob-item @(activePage == "/ErrorLog" ? "active" : "")">
             <i class="bi bi-exclamation-triangle-fill"></i><span>Errors</span>
@@ -294,8 +416,17 @@
             <i class="bi bi-box-seam-fill"></i><span>Kitting</span>
         </a>
         <a asp-page="/Shipping" class="alstar-mob-item @(activePage == "/Shipping" ? "active" : "")">
-            <i class="bi bi-truck"></i><span>BOL</span>
+            <i class="bi bi-truck"></i><span>Shipping</span>
         </a>
+        @if (activePersona.IsDevAdmin)
+        {
+            <a asp-page="/Index" class="alstar-mob-item @(activePage == "/Index" ? "active" : "")" title="Pipeline Breakdown">
+                <i class="bi bi-diagram-3-fill"></i><span>Pipeline</span>
+            </a>
+            <a asp-page="/DeveloperDatabase" class="alstar-mob-item @(activePage == "/DeveloperDatabase" ? "active" : "")">
+                <i class="bi bi-database-fill-gear"></i><span>DB</span>
+            </a>
+        }
     </nav>
 
     <!-- Mobile Quick-Action / QR Scan FAB -->

@@ -3,6 +3,9 @@ namespace MaterialsAlstar.Models;
 public class ReceivingLogEntry
 {
     public int Id { get; set; }
+    public string InspectionId { get; set; } = string.Empty; // Canonical ID e.g. INS-251078-AS-SN-0001
+    public string OrderId { get; set; } = string.Empty; // Upstream ORD-... link (many-to-1)
+    public string PurchaserType { get; set; } = "AS"; // AS, CS, IY
     public string JpKey { get; set; } = string.Empty; // e.g. 251078C0123
     public string? JobNumber { get; set; } // Optional: client-supplied shipments may not have job identified yet
     public string PoNumber { get; set; } = string.Empty; // Required
@@ -53,4 +56,20 @@ public class ReceivingLogEntry
     public string YardName { get; set; } = "Shep North";
     public string? OriginYard { get; set; }
     public int? SourceBolId { get; set; }
+
+    // QA Audit Log & VISTA Handshake
+    public bool HasPressurizedMaterial { get; set; }
+    public string AuditStatus { get; set; } = "Pending Audit"; // "Pending Audit", "Approved for VISTA", "QA Hold"
+    public string? AuditReviewedBy { get; set; }
+    public DateTime? AuditReviewedAt { get; set; }
+    public string? VistaExportBatch { get; set; }
+    public DateTime? VistaExportedAt { get; set; }
+    public string? VistaExportedBy { get; set; }
+
+    // Audit PDF Attachment (uploaded in Audit Log, linked directly to this Inspection Log entry)
+    public string? AuditPdfPath { get; set; }
+    public string? AuditPdfFileName { get; set; }
+    public DateTime? AuditPdfUploadedAt { get; set; }
+    public string? AuditPdfUploadedBy { get; set; }
+    public string CustomFieldsJson { get; set; } = string.Empty;
 }

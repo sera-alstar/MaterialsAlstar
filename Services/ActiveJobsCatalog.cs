@@ -202,23 +202,28 @@ public static class ActiveJobsCatalog
         return new[]
         {
             new InterYardTransferTemplate(
-                jConoco.JobNumber, jConoco.ClientName, "Shep North", "Shep South", $"AO{yy}.BOL101",
+                jConoco.JobNumber, jConoco.ClientName, "Shep North", "Shep South",
+                $"BOL-{UniqueIdService.NormalizeJobSegment(jConoco.JobNumber)}-SN-SS-0001",
                 jConoco.BomId, jConoco.ItemDescription, jConoco.Category, 10m, jConoco.Unit,
                 $"{jConoco.HeatPrefix}-X1", jConoco.BinLocation, "101", IsCompleted: false),
             new InterYardTransferTemplate(
-                jEnbridge.JobNumber, jEnbridge.ClientName, "Fulton", "Leduc", $"AO{yy}.BOL102",
+                jEnbridge.JobNumber, jEnbridge.ClientName, "Fulton", "Leduc",
+                $"BOL-{UniqueIdService.NormalizeJobSegment(jEnbridge.JobNumber)}-F-L-0001",
                 jEnbridge.BomId, jEnbridge.ItemDescription, jEnbridge.Category, 6m, jEnbridge.Unit,
                 $"{jEnbridge.HeatPrefix}-X1", jEnbridge.BinLocation, "102", IsCompleted: false),
             new InterYardTransferTemplate(
-                jCenovus.JobNumber, jCenovus.ClientName, "Shep South", "Fulton", $"AO{yy}.BOL103",
+                jCenovus.JobNumber, jCenovus.ClientName, "Shep South", "Fulton",
+                $"BOL-{UniqueIdService.NormalizeJobSegment(jCenovus.JobNumber)}-SS-F-0001",
                 jCenovus.BomId, jCenovus.ItemDescription, jCenovus.Category, 8m, jCenovus.Unit,
                 $"{jCenovus.HeatPrefix}-X1", jCenovus.BinLocation, "103", IsCompleted: false),
             new InterYardTransferTemplate(
-                jAltaGas.JobNumber, jAltaGas.ClientName, "Leduc", "Shep North", $"AO{yy}.BOL104",
+                jAltaGas.JobNumber, jAltaGas.ClientName, "Leduc", "Shep North",
+                $"BOL-{UniqueIdService.NormalizeJobSegment(jAltaGas.JobNumber)}-L-SN-0001",
                 jAltaGas.BomId, jAltaGas.ItemDescription, jAltaGas.Category, 5m, jAltaGas.Unit,
                 $"{jAltaGas.HeatPrefix}-X1", jAltaGas.BinLocation, "104", IsCompleted: false),
             new InterYardTransferTemplate(
-                jSuncor.JobNumber, jSuncor.ClientName, "Fulton", "Shep North", $"AO{yy}.BOL105",
+                jSuncor.JobNumber, jSuncor.ClientName, "Fulton", "Shep North",
+                $"BOL-{UniqueIdService.NormalizeJobSegment(jSuncor.JobNumber)}-F-SN-0001",
                 jSuncor.BomId, jSuncor.ItemDescription, jSuncor.Category, 10m, jSuncor.Unit,
                 $"{jSuncor.HeatPrefix}-DONE", jSuncor.BinLocation, "105", IsCompleted: true)
         };

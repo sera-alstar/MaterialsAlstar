@@ -28,7 +28,8 @@ public class ErrorLogModel : PageModel
     public bool IsYardOrDevAdmin => _personaService.CurrentPersona.IsYardOrDevAdmin;
     public IReadOnlyList<string> YardOptions => _personaService.Yards;
     public bool CanAccessYard(string? yardName) => _personaService.CanAccessYard(yardName);
-    public bool CanApproveDepartmentExit(string? yardName) => _personaService.CanApproveDepartmentExit(yardName);
+    public bool CanApproveDepartmentExit(string? yardName) => _personaService.CanApproveDepartmentExit(yardName) || _personaService.CurrentPersona.IsQaRole;
+    public bool CanManageError(InspectionError error) => _personaService.CanApproveDepartmentExit(error.YardName) || _personaService.CurrentPersona.IsQaRole;
     public string? ActiveClient => _personaService.ActiveClient;
     public string? ActiveJob => _personaService.ActiveJob;
 
@@ -213,6 +214,9 @@ public class ErrorLogModel : PageModel
         {
             var term = SearchTerm.Trim().ToLowerInvariant();
             query = query.Where(e =>
+                (e.ErrorId ?? "").ToLowerInvariant().Contains(term) ||
+                (e.InspectionId ?? "").ToLowerInvariant().Contains(term) ||
+                (e.OrderId ?? "").ToLowerInvariant().Contains(term) ||
                 e.JpKey.ToLowerInvariant().Contains(term) ||
                 e.VendorName.ToLowerInvariant().Contains(term) ||
                 e.PackingSlipNumber.ToLowerInvariant().Contains(term) ||
@@ -286,7 +290,7 @@ public class ErrorLogModel : PageModel
     {
         var error = await _context.InspectionErrors.FindAsync(errorId);
         if (error == null) return NotFound();
-        if (!_personaService.CanApproveDepartmentExit(error.YardName)) return Forbid();
+        if (!CanManageError(error)) return Forbid();
 
         if (string.IsNullOrWhiteSpace(toStage))
         {
@@ -317,7 +321,7 @@ public class ErrorLogModel : PageModel
     {
         var error = await _context.InspectionErrors.FindAsync(errorId);
         if (error == null) return NotFound();
-        if (!_personaService.CanApproveDepartmentExit(error.YardName)) return Forbid();
+        if (!CanManageError(error)) return Forbid();
 
         var effectiveResolvedBy = string.IsNullOrWhiteSpace(resolvedBy) ? _personaService.CurrentPersona.DisplayName : resolvedBy.Trim();
         var (success, errorMessage) = await _errorLogService.ResolveErrorAsync(
@@ -348,7 +352,7 @@ public class ErrorLogModel : PageModel
     {
         var error = await _context.InspectionErrors.FindAsync(errorId);
         if (error == null) return NotFound();
-        if (!_personaService.CanApproveDepartmentExit(error.YardName)) return Forbid();
+        if (!CanManageError(error)) return Forbid();
 
         error.IsResolved = false;
         error.Status = "Open";
@@ -380,7 +384,7 @@ public class ErrorLogModel : PageModel
     {
         var error = await _context.InspectionErrors.FindAsync(errorId);
         if (error == null) return NotFound();
-        if (!_personaService.CanApproveDepartmentExit(error.YardName)) return Forbid();
+        if (!CanManageError(error)) return Forbid();
 
         error.IsSubmittedToScm = isSubmitted;
         error.ScmSubmittedAt = isSubmitted ? (submittedAt ?? DateTime.Now) : null;
@@ -458,18 +462,31 @@ public class ErrorLogModel : PageModel
 
         // Floor roles (Unloader / Receiver / Kitter) can recognize/log discrepancies internally,
         // but CANNOT push custody outside Materials or mark QC/SCM complete on creation.
-        bool canApproveExit = _personaService.CanApproveDepartmentExit(effectiveYard);
+        bool canApproveExit = _personaService.CanApproveDepartmentExit(effectiveYard) || _personaService.CurrentPersona.IsQaRole;
         var assignedBic = canApproveExit && !string.IsNullOrWhiteSpace(ballInCourt)
             ? ballInCourt.Trim()
             : "Materials / QA Admin";
         bool effectiveQcChecked = canApproveExit && (isQcChecked || (entry?.QcMtrCheck == "Complete"));
         bool effectiveScmSubmitted = canApproveExit && isSubmittedToScm;
 
+        var existingErrIds = await _context.InspectionErrors
+            .Select(e => e.ErrorId)
+            .Where(id => !string.IsNullOrEmpty(id))
+            .ToListAsync();
+        bool isIy = entry?.SourceBolId.HasValue == true || !string.IsNullOrWhiteSpace(effectiveOriginYard);
+        string resolvedJob = string.IsNullOrWhiteSpace(jobNumber) ? (entry?.JobNumber ?? "251078") : jobNumber.Trim();
+        string errPurch = UniqueIdService.ToPurchaserCode(entry?.PurchaserType, isIy);
+        string newErrId = UniqueIdService.GenerateErrorId(existingErrIds, resolvedJob, errPurch, effectiveYard, isIy);
+
         var newErr = new InspectionError
         {
             ReceivingLogEntryId = entry?.Id ?? 0,
+            ErrorId = newErrId,
+            InspectionId = entry?.InspectionId ?? string.Empty,
+            OrderId = entry?.OrderId ?? string.Empty,
+            PurchaserType = errPurch,
             JpKey = jpKey.Trim(),
-            JobNumber = string.IsNullOrWhiteSpace(jobNumber) ? (entry?.JobNumber ?? "251078") : jobNumber.Trim(),
+            JobNumber = resolvedJob,
             PoNumber = poNumber.Trim(),
             VendorName = vendorName.Trim(),
             PackingSlipNumber = string.IsNullOrWhiteSpace(packingSlipNumber) ? (entry?.PackingSlipNumber ?? "TBD") : packingSlipNumber.Trim(),

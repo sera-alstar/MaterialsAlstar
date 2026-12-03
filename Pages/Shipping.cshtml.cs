@@ -191,7 +191,14 @@ public class ShippingModel : PageModel
         }
 
         // Sequence NextBolNumber across ALL yards so BOL numbers never collide
-        NextBolNumber = BillOfLading.GenerateNextBolNumber(allBols.Select(b => b.BolNumber), DateTime.Now);
+        var previewJob = !string.IsNullOrWhiteSpace(_personaService.ActiveJob) ? _personaService.ActiveJob : "251078C";
+        var previewYard = IsDevAdmin ? "Shep North" : CurrentPersona.AssignedYard;
+        NextBolNumber = BillOfLading.GenerateNextBolNumber(
+            allBols.Select(b => b.BolNumber),
+            previewJob,
+            previewYard,
+            "Driver / External Client",
+            null);
 
         // Yard Persona & Global Client -> Job Scoping
         var scopedBols = allBols.Where(b =>
@@ -460,8 +467,6 @@ public class ShippingModel : PageModel
             .ToListAsync();
 
         var now = DateTime.Now;
-        var autoBolNumber = BillOfLading.GenerateNextBolNumber(existingBolNumbers, now);
-
         string normalizedType = string.Equals(type?.Trim(), "Assembly", StringComparison.OrdinalIgnoreCase)
             ? "Assembly"
             : "Shiploose";
@@ -475,6 +480,16 @@ public class ShippingModel : PageModel
             SafeSetTempData("WarningMessage", "Origin Yard and Target Yard cannot be the same for an Inter-Yard transfer.");
             return RedirectWithFilters();
         }
+
+        string destDept = string.IsNullOrWhiteSpace(normalizedDestYard)
+            ? "Driver / External Client"
+            : "Driver / Inter-Yard";
+        var autoBolNumber = BillOfLading.GenerateNextBolNumber(
+            existingBolNumbers,
+            jobNumber,
+            effectiveOriginYard,
+            destDept,
+            normalizedDestYard);
 
         string resolvedShipTo = string.IsNullOrWhiteSpace(shipTo) ? "Cenovus" : shipTo.Trim();
         if (!string.IsNullOrWhiteSpace(normalizedDestYard) &&

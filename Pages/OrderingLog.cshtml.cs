@@ -1,4 +1,4 @@
-﻿using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 using Microsoft.EntityFrameworkCore;
 using MaterialsAlstar.Data;
@@ -12,12 +12,18 @@ public class OrderingLogModel : PageModel
     private readonly AppDbContext _context;
     private readonly IWebHostEnvironment _env;
     private readonly IUserPersonaService _personaService;
+    private readonly IDatabaseModeService? _dbModeService;
 
-    public OrderingLogModel(AppDbContext context, IWebHostEnvironment env, IUserPersonaService? personaService = null)
+    public OrderingLogModel(
+        AppDbContext context,
+        IWebHostEnvironment env,
+        IUserPersonaService? personaService = null,
+        IDatabaseModeService? dbModeService = null)
     {
         _context = context;
         _env = env;
         _personaService = personaService ?? new UserPersonaService();
+        _dbModeService = dbModeService;
     }
 
     // Persona & Yard Scoping
@@ -101,10 +107,14 @@ public class OrderingLogModel : PageModel
 
     public async Task OnGetAsync()
     {
-        // 1. Determine reference date (defaults to Oct 5, 2026 or Today)
+        // 1. Determine reference date (Live mode defaults to Today; Test mode aligns with Oct 5, 2026 mock baseline)
         if (!string.IsNullOrEmpty(ReferenceDateStr) && DateTime.TryParse(ReferenceDateStr, out var parsedRef))
         {
             ReferenceDate = parsedRef.Date;
+        }
+        else if (_dbModeService?.IsLiveMode == true)
+        {
+            ReferenceDate = DateTime.Today;
         }
         else
         {
@@ -113,10 +123,14 @@ public class OrderingLogModel : PageModel
 
         ComputeBusinessDays();
 
-        // 2. Fetch all open material orders (exclude structural steel) and apply strict yard + client/job scoping
-        var openOrderCandidates = await _context.ExpectedOrders
+        // 2. Fetch all open ordered yard shipments (exclude structural steel, unscheduled requests/quotes, cancelled, and direct-to-site)
+        var openOrderCandidates = (await _context.ExpectedOrders
             .Where(o => !o.IsStructural && o.ReceivingStatus != "Received")
-            .ToListAsync();
+            .ToListAsync())
+            .Where(o => (string.IsNullOrWhiteSpace(o.OrderStage) || string.Equals(o.OrderStage, "Ordered", StringComparison.OrdinalIgnoreCase))
+                        && !string.Equals(o.OrderingYard, "S", StringComparison.OrdinalIgnoreCase)
+                        && !string.Equals(o.DestinationYard, "Site", StringComparison.OrdinalIgnoreCase))
+            .ToList();
 
         var allOpenOrders = openOrderCandidates
             .Where(o => _personaService.CanAccessYard(o.DestinationYard) &&
@@ -142,19 +156,19 @@ public class OrderingLogModel : PageModel
         // Calculate KPI counts (include unlanded inter-yard transfers in active arrival window)
         TotalWindowOrders = allOpenOrders.Count(o =>
             (o.IsInterYardTransfer && !o.HasLandedInYard) ||
-            (o.ExpectedDate.HasValue &&
-             o.ExpectedDate.Value.Date >= YesterdayBusinessDay.Date &&
-             o.ExpectedDate.Value.Date <= TomorrowBusinessDay.Date));
+            (o.EffectiveExpectedDate.HasValue &&
+             o.EffectiveExpectedDate.Value.Date >= YesterdayBusinessDay.Date &&
+             o.EffectiveExpectedDate.Value.Date <= TomorrowBusinessDay.Date));
 
         PastDueCount = allOpenOrders.Count(o =>
-            o.ExpectedDate.HasValue &&
-            o.ExpectedDate.Value.Date < YesterdayBusinessDay.Date &&
+            o.EffectiveExpectedDate.HasValue &&
+            o.EffectiveExpectedDate.Value.Date < YesterdayBusinessDay.Date &&
             !o.HasLandedInYard);
 
         NextWeekCount = allOpenOrders.Count(o =>
-            o.ExpectedDate.HasValue &&
-            o.ExpectedDate.Value.Date >= NextWeekMonday.Date &&
-            o.ExpectedDate.Value.Date <= NextWeekFriday.Date);
+            o.EffectiveExpectedDate.HasValue &&
+            o.EffectiveExpectedDate.Value.Date >= NextWeekMonday.Date &&
+            o.EffectiveExpectedDate.Value.Date <= NextWeekFriday.Date);
 
         // Populate dropdown options
         VendorOptions = allOpenOrders
@@ -249,6 +263,7 @@ public class OrderingLogModel : PageModel
             var termClean = term.Replace("-", "").Replace(" ", "");
 
             filtered = allOpenOrders.Where(o =>
+                (o.OrderId ?? string.Empty).ToLowerInvariant().Contains(term) ||
                 (o.JpKey ?? string.Empty).ToLowerInvariant().Contains(termClean) ||
                 $"{o.JobNumber}{o.PoNumber}".ToLowerInvariant().Contains(termClean) ||
                 (o.JobNumber ?? string.Empty).ToLowerInvariant().Contains(term) ||
@@ -273,8 +288,8 @@ public class OrderingLogModel : PageModel
             {
                 case "pastdue":
                     filtered = filtered.Where(o =>
-                        o.ExpectedDate.HasValue &&
-                        o.ExpectedDate.Value.Date < YesterdayBusinessDay.Date &&
+                        o.EffectiveExpectedDate.HasValue &&
+                        o.EffectiveExpectedDate.Value.Date < YesterdayBusinessDay.Date &&
                         !o.HasLandedInYard);
                     break;
 
@@ -282,16 +297,16 @@ public class OrderingLogModel : PageModel
                     if (IsThursdayOrFriday)
                     {
                         filtered = filtered.Where(o =>
-                            o.ExpectedDate.HasValue &&
-                            o.ExpectedDate.Value.Date >= NextWeekMonday.Date &&
-                            o.ExpectedDate.Value.Date <= NextWeekFriday.Date);
+                            o.EffectiveExpectedDate.HasValue &&
+                            o.EffectiveExpectedDate.Value.Date >= NextWeekMonday.Date &&
+                            o.EffectiveExpectedDate.Value.Date <= NextWeekFriday.Date);
                     }
                     else
                     {
                         filtered = filtered.Where(o =>
-                            o.ExpectedDate.HasValue &&
-                            o.ExpectedDate.Value.Date > TomorrowBusinessDay.Date &&
-                            o.ExpectedDate.Value.Date <= NextWeekFriday.Date);
+                            o.EffectiveExpectedDate.HasValue &&
+                            o.EffectiveExpectedDate.Value.Date > TomorrowBusinessDay.Date &&
+                            o.EffectiveExpectedDate.Value.Date <= NextWeekFriday.Date);
                     }
                     break;
 
@@ -302,9 +317,9 @@ public class OrderingLogModel : PageModel
                 default:
                     filtered = filtered.Where(o =>
                         (o.IsInterYardTransfer && !o.HasLandedInYard) ||
-                        (o.ExpectedDate.HasValue &&
-                         o.ExpectedDate.Value.Date >= YesterdayBusinessDay.Date &&
-                         o.ExpectedDate.Value.Date <= TomorrowBusinessDay.Date));
+                        (o.EffectiveExpectedDate.HasValue &&
+                         o.EffectiveExpectedDate.Value.Date >= YesterdayBusinessDay.Date &&
+                         o.EffectiveExpectedDate.Value.Date <= TomorrowBusinessDay.Date));
                     break;
             }
         }
@@ -341,22 +356,24 @@ public class OrderingLogModel : PageModel
             var sortKey = SortBy.Trim().ToLowerInvariant();
             Orders = (sortKey, isDesc) switch
             {
-                ("jpkey", false) => filtered.OrderBy(o => o.JpKey, StringComparer.OrdinalIgnoreCase).ThenBy(o => o.PoNumber, StringComparer.OrdinalIgnoreCase).ToList(),
-                ("jpkey", true) => filtered.OrderByDescending(o => o.JpKey, StringComparer.OrdinalIgnoreCase).ThenByDescending(o => o.PoNumber, StringComparer.OrdinalIgnoreCase).ToList(),
+                ("orderid", false) => filtered.OrderBy(o => o.DisplayTrackingId, StringComparer.OrdinalIgnoreCase).ThenBy(o => o.PoNumber, StringComparer.OrdinalIgnoreCase).ToList(),
+                ("orderid", true) => filtered.OrderByDescending(o => o.DisplayTrackingId, StringComparer.OrdinalIgnoreCase).ThenByDescending(o => o.PoNumber, StringComparer.OrdinalIgnoreCase).ToList(),
+                ("jpkey", false) => filtered.OrderBy(o => o.DisplayTrackingId, StringComparer.OrdinalIgnoreCase).ThenBy(o => o.PoNumber, StringComparer.OrdinalIgnoreCase).ToList(),
+                ("jpkey", true) => filtered.OrderByDescending(o => o.DisplayTrackingId, StringComparer.OrdinalIgnoreCase).ThenByDescending(o => o.PoNumber, StringComparer.OrdinalIgnoreCase).ToList(),
                 ("po", false) => filtered.OrderBy(o => o.PoNumber, StringComparer.OrdinalIgnoreCase).ThenBy(o => o.JobNumber, StringComparer.OrdinalIgnoreCase).ToList(),
                 ("po", true) => filtered.OrderByDescending(o => o.PoNumber, StringComparer.OrdinalIgnoreCase).ThenByDescending(o => o.JobNumber, StringComparer.OrdinalIgnoreCase).ToList(),
-                ("vendor", false) => filtered.OrderBy(o => o.VendorName, StringComparer.OrdinalIgnoreCase).ThenBy(o => o.JpKey, StringComparer.OrdinalIgnoreCase).ToList(),
-                ("vendor", true) => filtered.OrderByDescending(o => o.VendorName, StringComparer.OrdinalIgnoreCase).ThenBy(o => o.JpKey, StringComparer.OrdinalIgnoreCase).ToList(),
-                ("slip", false) => filtered.OrderBy(o => o.PackingSlipNumber ?? string.Empty, StringComparer.OrdinalIgnoreCase).ThenBy(o => o.JpKey, StringComparer.OrdinalIgnoreCase).ToList(),
-                ("slip", true) => filtered.OrderByDescending(o => o.PackingSlipNumber ?? string.Empty, StringComparer.OrdinalIgnoreCase).ThenBy(o => o.JpKey, StringComparer.OrdinalIgnoreCase).ToList(),
-                ("loadtype", false) => filtered.OrderBy(o => o.LoadType, StringComparer.OrdinalIgnoreCase).ThenBy(o => o.JpKey, StringComparer.OrdinalIgnoreCase).ToList(),
-                ("loadtype", true) => filtered.OrderByDescending(o => o.LoadType, StringComparer.OrdinalIgnoreCase).ThenBy(o => o.JpKey, StringComparer.OrdinalIgnoreCase).ToList(),
-                ("expected", false) => filtered.OrderBy(o => o.ExpectedDate ?? DateTime.MaxValue).ThenBy(o => o.JpKey, StringComparer.OrdinalIgnoreCase).ToList(),
-                ("expected", true) => filtered.OrderByDescending(o => o.ExpectedDate ?? DateTime.MinValue).ThenBy(o => o.JpKey, StringComparer.OrdinalIgnoreCase).ToList(),
-                ("yardstatus", false) => filtered.OrderBy(GetYardStatusSortLabel, StringComparer.OrdinalIgnoreCase).ThenBy(o => o.ExpectedDate ?? DateTime.MaxValue).ToList(),
-                ("yardstatus", true) => filtered.OrderByDescending(GetYardStatusSortLabel, StringComparer.OrdinalIgnoreCase).ThenBy(o => o.ExpectedDate ?? DateTime.MaxValue).ToList(),
-                ("recstatus", false) => filtered.OrderBy(o => o.ReceivingStatus, StringComparer.OrdinalIgnoreCase).ThenBy(o => o.JpKey, StringComparer.OrdinalIgnoreCase).ToList(),
-                ("recstatus", true) => filtered.OrderByDescending(o => o.ReceivingStatus, StringComparer.OrdinalIgnoreCase).ThenBy(o => o.JpKey, StringComparer.OrdinalIgnoreCase).ToList(),
+                ("vendor", false) => filtered.OrderBy(o => o.VendorName, StringComparer.OrdinalIgnoreCase).ThenBy(o => o.DisplayTrackingId, StringComparer.OrdinalIgnoreCase).ToList(),
+                ("vendor", true) => filtered.OrderByDescending(o => o.VendorName, StringComparer.OrdinalIgnoreCase).ThenBy(o => o.DisplayTrackingId, StringComparer.OrdinalIgnoreCase).ToList(),
+                ("slip", false) => filtered.OrderBy(o => o.PackingSlipNumber ?? string.Empty, StringComparer.OrdinalIgnoreCase).ThenBy(o => o.DisplayTrackingId, StringComparer.OrdinalIgnoreCase).ToList(),
+                ("slip", true) => filtered.OrderByDescending(o => o.PackingSlipNumber ?? string.Empty, StringComparer.OrdinalIgnoreCase).ThenBy(o => o.DisplayTrackingId, StringComparer.OrdinalIgnoreCase).ToList(),
+                ("loadtype", false) => filtered.OrderBy(o => o.LoadType, StringComparer.OrdinalIgnoreCase).ThenBy(o => o.DisplayTrackingId, StringComparer.OrdinalIgnoreCase).ToList(),
+                ("loadtype", true) => filtered.OrderByDescending(o => o.LoadType, StringComparer.OrdinalIgnoreCase).ThenBy(o => o.DisplayTrackingId, StringComparer.OrdinalIgnoreCase).ToList(),
+                ("expected", false) => filtered.OrderBy(o => o.EffectiveExpectedDate ?? DateTime.MaxValue).ThenBy(o => o.DisplayTrackingId, StringComparer.OrdinalIgnoreCase).ToList(),
+                ("expected", true) => filtered.OrderByDescending(o => o.EffectiveExpectedDate ?? DateTime.MinValue).ThenBy(o => o.DisplayTrackingId, StringComparer.OrdinalIgnoreCase).ToList(),
+                ("yardstatus", false) => filtered.OrderBy(GetYardStatusSortLabel, StringComparer.OrdinalIgnoreCase).ThenBy(o => o.EffectiveExpectedDate ?? DateTime.MaxValue).ToList(),
+                ("yardstatus", true) => filtered.OrderByDescending(GetYardStatusSortLabel, StringComparer.OrdinalIgnoreCase).ThenBy(o => o.EffectiveExpectedDate ?? DateTime.MaxValue).ToList(),
+                ("recstatus", false) => filtered.OrderBy(o => o.ReceivingStatus, StringComparer.OrdinalIgnoreCase).ThenBy(o => o.DisplayTrackingId, StringComparer.OrdinalIgnoreCase).ToList(),
+                ("recstatus", true) => filtered.OrderByDescending(o => o.ReceivingStatus, StringComparer.OrdinalIgnoreCase).ThenBy(o => o.DisplayTrackingId, StringComparer.OrdinalIgnoreCase).ToList(),
                 _ => DefaultOrder(filtered)
             };
         }
@@ -370,7 +387,7 @@ public class OrderingLogModel : PageModel
         filtered
             .OrderByDescending(o => o.IsInterYardTransfer && !o.HasLandedInYard)
             .ThenByDescending(o => o.HasLandedInYard)
-            .ThenBy(o => o.ExpectedDate)
+            .ThenBy(o => o.EffectiveExpectedDate)
             .ThenBy(o => o.JobNumber)
             .ThenBy(o => o.PoNumber)
             .ToList();
@@ -380,7 +397,7 @@ public class OrderingLogModel : PageModel
             ? "Landed in Yard"
             : (o.IsInterYardTransfer
                 ? "Inter-Yard Transit"
-                : (o.ExpectedDate.HasValue && o.ExpectedDate.Value.Date < YesterdayBusinessDay.Date
+                : (o.EffectiveExpectedDate.HasValue && o.EffectiveExpectedDate.Value.Date < YesterdayBusinessDay.Date
                     ? "Overdue In Transit"
                     : "In Transit"));
 
@@ -462,9 +479,20 @@ public class OrderingLogModel : PageModel
             order.PhotoPath = photoPath;
         }
 
-        // Create new entry in Receiving Log carrying multi-yard & source BOL context
+        var existingInsIds = await _context.ReceivingLogs
+            .Select(r => r.InspectionId)
+            .Where(id => !string.IsNullOrEmpty(id))
+            .ToListAsync();
+        string purchaserCode = UniqueIdService.ToPurchaserCode(order.PurchaserType, order.IsInterYardTransfer);
+        string inspectionId = UniqueIdService.GenerateInspectionId(existingInsIds, order.JobNumber, purchaserCode, effectiveYard, order.IsInterYardTransfer);
+
+        // Create new entry in Inspection Log ("Ready to be Received") carrying multi-yard & source BOL context
         var receivingEntry = new ReceivingLogEntry
         {
+            InspectionId = inspectionId,
+            OrderId = order.OrderId,
+            PurchaserType = purchaserCode,
+            RecId = inspectionId,
             JpKey = order.JpKey,
             JobNumber = order.JobNumber,
             PoNumber = order.PoNumber,
@@ -532,6 +560,8 @@ public class OrderingLogModel : PageModel
                 _context.InspectionLines.Add(new InspectionLineItem
                 {
                     ReceivingLogEntryId = receivingEntry.Id,
+                    InspectionId = receivingEntry.InspectionId,
+                    OrderId = receivingEntry.OrderId,
                     JpKey = order.JpKey,
                     PoNumber = order.PoNumber,
                     PoLineNumber = $"{i + 1}.00",
@@ -556,8 +586,65 @@ public class OrderingLogModel : PageModel
                 await _context.SaveChangesAsync();
             }
         }
+        else if (!string.IsNullOrWhiteSpace(order.OrderLineItemsJson))
+        {
+            // Hydrate InspectionLineItems from Ordering Dashboard BOM lines (supporting 1-to-many partial receipts)
+            var orderLines = ExpectedOrder.ParseLineItems(order.OrderLineItemsJson);
+            if (orderLines.Count > 0)
+            {
+                var priorRecIds = await _context.ReceivingLogs
+                    .Where(r => r.Id != receivingEntry.Id &&
+                                (r.ExpectedOrderId == order.Id || (!string.IsNullOrEmpty(order.OrderId) && r.OrderId == order.OrderId)))
+                    .Select(r => r.Id)
+                    .ToListAsync();
 
-        TempData["SuccessMessage"] = $"Shipment for {order.JpKey} ({order.VendorName}) successfully accepted and checked into {effectiveYard} at {effectiveStagingLocation}! Logged into Receiving Log.";
+                var priorLines = priorRecIds.Count > 0
+                    ? await _context.InspectionLines.Where(il => priorRecIds.Contains(il.ReceivingLogEntryId)).ToListAsync()
+                    : new List<InspectionLineItem>();
+
+                int addedLineCount = 0;
+                for (int i = 0; i < orderLines.Count; i++)
+                {
+                    var ol = orderLines[i];
+                    var lineNum = string.IsNullOrWhiteSpace(ol.LineNumber) ? $"{i + 1}.00" : ol.LineNumber.Trim();
+                    decimal prevReceived = priorLines
+                        .Where(il => (!string.IsNullOrWhiteSpace(ol.BomId) && string.Equals(il.BomId, ol.BomId, StringComparison.OrdinalIgnoreCase)) ||
+                                     string.Equals(il.PoLineNumber, lineNum, StringComparison.OrdinalIgnoreCase))
+                        .Sum(il => il.QuantityReceivedThisShipment);
+
+                    decimal remaining = Math.Max(0m, ol.QuantityOrdered - prevReceived);
+                    if (ol.QuantityOrdered > 0 && remaining <= 0m) continue;
+
+                    addedLineCount++;
+                    _context.InspectionLines.Add(new InspectionLineItem
+                    {
+                        ReceivingLogEntryId = receivingEntry.Id,
+                        InspectionId = receivingEntry.InspectionId,
+                        OrderId = receivingEntry.OrderId,
+                        JpKey = order.JpKey,
+                        PoNumber = order.PoNumber,
+                        PoLineNumber = lineNum,
+                        ItemDescription = ol.Description,
+                        BomId = ol.BomId,
+                        QuantityOrdered = ol.QuantityOrdered,
+                        QuantityPreviouslyReceived = prevReceived,
+                        QuantityDue = remaining,
+                        UnitOfMeasure = string.IsNullOrWhiteSpace(ol.Unit) ? "EA" : ol.Unit,
+                        QuantityReceivedThisShipment = remaining,
+                        StorageLocation = effectiveStagingLocation,
+                        Notes = ol.Notes ?? string.Empty,
+                        HasError = false
+                    });
+                }
+
+                if (addedLineCount > 0)
+                {
+                    await _context.SaveChangesAsync();
+                }
+            }
+        }
+
+        TempData["SuccessMessage"] = $"Shipment for {order.DisplayTrackingId} ({order.VendorName}) accepted and checked into {effectiveYard} at {effectiveStagingLocation}! Logged into Inspection Log ({receivingEntry.InspectionId}).";
         TempData["NewReceivingId"] = receivingEntry.Id;
 
         return RedirectToPage(new { ViewMode, ReferenceDateStr, YardFilter, VendorFilter, LoadTypeFilter, YardStatusFilter, SearchTerm, SortBy, SortDir });
@@ -619,8 +706,17 @@ public class OrderingLogModel : PageModel
             photoPath = await SaveUploadedPhotoAsync(shipmentPhoto, jpKey);
         }
 
+        var existingInsIds = await _context.ReceivingLogs
+            .Select(r => r.InspectionId)
+            .Where(id => !string.IsNullOrEmpty(id))
+            .ToListAsync();
+        string inspectionId = UniqueIdService.GenerateInspectionId(existingInsIds, jobNumber, "AS", effectiveYard, false);
+
         var entry = new ReceivingLogEntry
         {
+            InspectionId = inspectionId,
+            PurchaserType = "AS",
+            RecId = inspectionId,
             JpKey = jpKey,
             JobNumber = string.IsNullOrWhiteSpace(jobNumber) ? null : jobNumber.Trim(),
             PoNumber = cleanPo,
@@ -720,7 +816,7 @@ public class OrderingLogModel : PageModel
         {
             return "Inter-Yard Transit";
         }
-        return GetRelativeDateBadge(order.ExpectedDate);
+        return GetRelativeDateBadge(order.EffectiveExpectedDate);
     }
 
     public string? GetSafeDriveLink(string? driveLink) => UrlSafetyHelper.SanitizeExternalUrl(driveLink);

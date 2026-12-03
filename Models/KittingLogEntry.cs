@@ -71,6 +71,7 @@ public class KittingLogEntry
 
     public string? Notes { get; set; }
     public DateTime DateCreated { get; set; } = DateTime.UtcNow;
+    public string CustomFieldsJson { get; set; } = string.Empty;
 
     public List<KittingLineItem> LineItems { get; set; } = new();
 }

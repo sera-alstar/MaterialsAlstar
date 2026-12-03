@@ -37,8 +37,10 @@ public static class DbInitializer
                 }
                 context.BillsOfLading.AddRange(persistedBols);
                 context.SaveChanges();
-                bol001 = context.BillsOfLading.FirstOrDefault(b => b.BolNumber.EndsWith(".BOL001", StringComparison.OrdinalIgnoreCase));
-                interYardOutboundBol = context.BillsOfLading.FirstOrDefault(b => b.BolNumber.EndsWith(".BOL004", StringComparison.OrdinalIgnoreCase))
+                bol001 = context.BillsOfLading.FirstOrDefault(b =>
+                    b.BolNumber == "BOL-251078-SN-S-0001" || b.BolNumber.EndsWith(".BOL001", StringComparison.OrdinalIgnoreCase));
+                interYardOutboundBol = context.BillsOfLading.FirstOrDefault(b =>
+                    b.BolNumber == "BOL-251078-SN-SS-0004" || b.BolNumber.EndsWith(".BOL004", StringComparison.OrdinalIgnoreCase))
                     ?? context.BillsOfLading.FirstOrDefault(b => !string.IsNullOrWhiteSpace(b.DestinationYard));
             }
             else
@@ -47,7 +49,7 @@ public static class DbInitializer
                 {
                     new BillOfLading
                     {
-                        BolNumber = $"AO{yy}.BOL001",
+                        BolNumber = "BOL-251078-SN-S-0001",
                         JobNumber = "251078C",
                         OriginYard = "Shep North",
                         DestinationYard = null,
@@ -69,7 +71,7 @@ public static class DbInitializer
                         {
                             new BolLineItem
                             {
-                                BolNumber = $"AO{yy}.BOL001",
+                                BolNumber = "BOL-251078-SN-S-0001",
                                 BomId = "CNRL-CSS-026",
                                 Description = "4\" HUB CONNECTION ANGLE CHOKE VALVE 1500# TAG# HV-XX05",
                                 Category = "Valve",
@@ -84,7 +86,7 @@ public static class DbInitializer
                     },
                     new BillOfLading
                     {
-                        BolNumber = $"AO{yy}.BOL002",
+                        BolNumber = "BOL-251078-F-S-0002",
                         JobNumber = "251078C",
                         OriginYard = "Fulton",
                         DestinationYard = null,
@@ -109,7 +111,7 @@ public static class DbInitializer
                     },
                     new BillOfLading
                     {
-                        BolNumber = $"AO{yy}.BOL003",
+                        BolNumber = "BOL-251078-L-S-0003",
                         JobNumber = "251078C",
                         OriginYard = "Leduc",
                         DestinationYard = null,
@@ -129,7 +131,7 @@ public static class DbInitializer
                     },
                     new BillOfLading
                     {
-                        BolNumber = $"AO{yy}.BOL004",
+                        BolNumber = "BOL-251078-SN-SS-0004",
                         JobNumber = "251078C",
                         OriginYard = "Shep North",
                         DestinationYard = "Shep South",
@@ -155,7 +157,7 @@ public static class DbInitializer
                         {
                             new BolLineItem
                             {
-                                BolNumber = $"AO{yy}.BOL004",
+                                BolNumber = "BOL-251078-SN-SS-0004",
                                 BomId = "FLG2-1RFWNST350",
                                 Description = "2\" 150# RF Weld Neck Std A350-LF2 CL.1",
                                 Category = "Flange",
@@ -183,7 +185,7 @@ public static class DbInitializer
                 context.BillsOfLading.AddRange(seedBols);
                 context.SaveChanges();
                 bol001 = seedBols[0];
-                interYardOutboundBol = seedBols.FirstOrDefault(b => b.BolNumber.EndsWith(".BOL004", StringComparison.OrdinalIgnoreCase));
+                interYardOutboundBol = seedBols.FirstOrDefault(b => b.BolNumber == "BOL-251078-SN-SS-0004");
                 if (!isInMemory)
                 {
                     BillOfLading.SavePersistedBols(context.BillsOfLading.ToList());
@@ -455,7 +457,11 @@ public static class DbInitializer
             // Seed mock ledger items (Rec, Kitting exits, Staged, Outbound, Transfer In, Quarantine) across all 25 active jobs & 4 yards
             var mockSavedBols = shippingMockBolNumbers.Count > 0
                 ? context.BillsOfLading.Where(b => shippingMockBolNumbers.Contains(b.BolNumber)).ToList()
-                : context.BillsOfLading.Where(b => !b.BolNumber.EndsWith(".BOL001") && !b.BolNumber.EndsWith(".BOL002") && !b.BolNumber.EndsWith(".BOL003") && !b.BolNumber.EndsWith(".BOL004")).ToList();
+                : context.BillsOfLading.Where(b =>
+                    b.BolNumber != "BOL-251078-SN-S-0001" &&
+                    b.BolNumber != "BOL-251078-F-S-0002" &&
+                    b.BolNumber != "BOL-251078-L-S-0003" &&
+                    b.BolNumber != "BOL-251078-SN-SS-0004").ToList();
             foreach (var bol in mockSavedBols)
             {
                 bol.LineItems = context.BolLineItems.Where(li => li.BillOfLadingId == bol.Id).ToList();
@@ -584,7 +590,7 @@ public static class DbInitializer
             // Seed expected deliveries across all 25 active jobs + active inter-yard transfers (excluding BOL004 already seeded above)
             var mockSavedBolsForOrders = shippingMockBolNumbers.Count > 0
                 ? context.BillsOfLading.Where(b => shippingMockBolNumbers.Contains(b.BolNumber)).ToList()
-                : context.BillsOfLading.Where(b => !b.BolNumber.EndsWith(".BOL004")).ToList();
+                : context.BillsOfLading.Where(b => b.BolNumber != "BOL-251078-SN-SS-0004").ToList();
             var activeJobOrders = OrderingMockDataSeeder.BuildActiveJobsMockOrders(mockSavedBolsForOrders, refDate);
             if (activeJobOrders.Count > 0)
             {
@@ -764,15 +770,15 @@ public static class DbInitializer
                 context.InspectionErrors.AddRange(activeJobErrors);
             }
 
-            // Shared Inter-Yard Transit Discrepancy (from prior shuttle BOL000) visible in BOTH Shep North and Shep South Error Logs
+            // Shared Inter-Yard Transit Discrepancy (from prior shuttle) visible in BOTH Shep North and Shep South Error Logs
             context.InspectionErrors.Add(new InspectionError
             {
                 ReceivingLogEntryId = 0,
                 JpKey = "251078C-XFER-01",
                 JobNumber = "251078C",
-                PoNumber = $"AO{yy}.BOL000",
+                PoNumber = "BOL-251078-SN-SS-0000",
                 VendorName = "Alstar Yard Transfer (Shep North)",
-                PackingSlipNumber = $"AO{yy}.BOL000",
+                PackingSlipNumber = "BOL-251078-SN-SS-0000",
                 InspectorName = "Elena Rostova",
                 ArrivalDate = DateTime.Now.AddDays(-1),
                 DateInspected = DateTime.Now.AddHours(-20),
@@ -823,5 +829,305 @@ public static class DbInitializer
 
         // 4. Seed Kitting Log Pick Lists & linked Staged / Kitted // Issued records across all 4 yards
         KittingMockDataSeeder.Seed(context);
+
+        // 5. Ensure all seeded entities carry canonical ORD-/INS-/ERR-/INV- Unique IDs and relational links
+        BackfillCanonicalUniqueIds(context);
+    }
+
+    public static void BackfillCanonicalUniqueIds(AppDbContext context)
+    {
+        bool dirty = false;
+
+        var orders = context.ExpectedOrders.ToList();
+        var existingOrderIds = orders.Select(o => o.OrderId).Where(id => !string.IsNullOrWhiteSpace(id)).ToList();
+        var orderById = new Dictionary<int, ExpectedOrder>();
+        var orderByJpKey = new Dictionary<string, ExpectedOrder>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var o in orders)
+        {
+            orderById[o.Id] = o;
+
+            if (string.IsNullOrWhiteSpace(o.OrderingYard))
+            {
+                o.OrderingYard = UniqueIdService.ToYardCode(o.DestinationYard);
+                dirty = true;
+            }
+
+            if (!o.ExpectedFulfillmentDate.HasValue && o.ExpectedDate.HasValue)
+            {
+                o.ExpectedFulfillmentDate = o.ExpectedDate;
+                dirty = true;
+            }
+
+            if (!o.IsInterYardTransfer)
+            {
+                if (string.IsNullOrWhiteSpace(o.PurchaserType))
+                {
+                    o.PurchaserType = "AS";
+                    dirty = true;
+                }
+
+                if (string.IsNullOrWhiteSpace(o.OrderId))
+                {
+                    o.OrderId = UniqueIdService.GenerateOrderId(existingOrderIds, o.JobNumber, o.PurchaserType, o.DestinationYard);
+                    existingOrderIds.Add(o.OrderId);
+                    dirty = true;
+                }
+
+                if (!string.IsNullOrWhiteSpace(o.JpKey) && !orderByJpKey.ContainsKey(o.JpKey))
+                {
+                    orderByJpKey[o.JpKey] = o;
+                }
+            }
+        }
+
+        var recs = context.ReceivingLogs.ToList();
+        var existingInsIds = recs.Select(r => r.InspectionId).Where(id => !string.IsNullOrWhiteSpace(id)).ToList();
+        var recById = new Dictionary<int, ReceivingLogEntry>();
+        var recByRecId = new Dictionary<string, ReceivingLogEntry>(StringComparer.OrdinalIgnoreCase);
+        var recByJpSlip = new Dictionary<string, ReceivingLogEntry>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var r in recs)
+        {
+            bool isIy = r.SourceBolId.HasValue || !string.IsNullOrWhiteSpace(r.OriginYard);
+            if (!r.ExpectedOrderId.HasValue && !string.IsNullOrWhiteSpace(r.JpKey) && orderByJpKey.TryGetValue(r.JpKey, out var linkedOrderByKey))
+            {
+                r.ExpectedOrderId = linkedOrderByKey.Id;
+                dirty = true;
+            }
+            if (string.IsNullOrWhiteSpace(r.OrderId))
+            {
+                if (r.ExpectedOrderId.HasValue && orderById.TryGetValue(r.ExpectedOrderId.Value, out var eo) && !string.IsNullOrWhiteSpace(eo.OrderId))
+                {
+                    r.OrderId = eo.OrderId;
+                    dirty = true;
+                }
+                else if (!string.IsNullOrWhiteSpace(r.JpKey) && orderByJpKey.TryGetValue(r.JpKey, out var eoByKey) && !string.IsNullOrWhiteSpace(eoByKey.OrderId))
+                {
+                    r.OrderId = eoByKey.OrderId;
+                    dirty = true;
+                }
+            }
+
+            string inferredPurchaser = isIy
+                ? "IY"
+                : (string.Equals(r.FreeIssue, "Y", StringComparison.OrdinalIgnoreCase) ? "CS" : r.PurchaserType);
+            string normalizedPurchaser = UniqueIdService.ToPurchaserCode(inferredPurchaser, isIy);
+            if (!string.Equals(r.PurchaserType, normalizedPurchaser, StringComparison.OrdinalIgnoreCase))
+            {
+                r.PurchaserType = normalizedPurchaser;
+                dirty = true;
+            }
+
+            if (string.IsNullOrWhiteSpace(r.InspectionId))
+            {
+                r.InspectionId = UniqueIdService.GenerateInspectionId(existingInsIds, r.JobNumber, r.PurchaserType, r.YardName, isIy);
+                existingInsIds.Add(r.InspectionId);
+                dirty = true;
+            }
+
+            recById[r.Id] = r;
+            if (!string.IsNullOrWhiteSpace(r.RecId) && !recByRecId.ContainsKey(r.RecId))
+            {
+                recByRecId[r.RecId] = r;
+            }
+            if (!string.IsNullOrWhiteSpace(r.PackingSlipNumber) && !string.IsNullOrWhiteSpace(r.PoNumber))
+            {
+                var slipKey = $"{r.YardName}|{r.PoNumber}|{r.PackingSlipNumber}".Trim();
+                if (!recByJpSlip.ContainsKey(slipKey)) recByJpSlip[slipKey] = r;
+            }
+        }
+
+        var inspLines = context.InspectionLines.ToList();
+        foreach (var il in inspLines)
+        {
+            if (recById.TryGetValue(il.ReceivingLogEntryId, out var parentRec))
+            {
+                if (string.IsNullOrWhiteSpace(il.InspectionId) && !string.IsNullOrWhiteSpace(parentRec.InspectionId))
+                {
+                    il.InspectionId = parentRec.InspectionId;
+                    dirty = true;
+                }
+                if (string.IsNullOrWhiteSpace(il.OrderId) && !string.IsNullOrWhiteSpace(parentRec.OrderId))
+                {
+                    il.OrderId = parentRec.OrderId;
+                    dirty = true;
+                }
+            }
+        }
+
+        var errors = context.InspectionErrors.ToList();
+        var existingErrIds = errors.Select(e => e.ErrorId).Where(id => !string.IsNullOrWhiteSpace(id)).ToList();
+        foreach (var e in errors)
+        {
+            bool isIy = e.SourceBolId.HasValue || !string.IsNullOrWhiteSpace(e.OriginYard);
+            if (e.ReceivingLogEntryId > 0 && recById.TryGetValue(e.ReceivingLogEntryId, out var parentRec))
+            {
+                if (!e.ExpectedOrderId.HasValue && parentRec.ExpectedOrderId.HasValue)
+                {
+                    e.ExpectedOrderId = parentRec.ExpectedOrderId;
+                    dirty = true;
+                }
+                if (string.IsNullOrWhiteSpace(e.InspectionId))
+                {
+                    e.InspectionId = parentRec.InspectionId;
+                    dirty = true;
+                }
+                if (string.IsNullOrWhiteSpace(e.OrderId) && !string.IsNullOrWhiteSpace(parentRec.OrderId))
+                {
+                    e.OrderId = parentRec.OrderId;
+                    dirty = true;
+                }
+                if (!string.IsNullOrWhiteSpace(parentRec.PurchaserType) && !string.Equals(e.PurchaserType, parentRec.PurchaserType, StringComparison.OrdinalIgnoreCase))
+                {
+                    e.PurchaserType = parentRec.PurchaserType;
+                    dirty = true;
+                }
+            }
+            else if (!string.IsNullOrWhiteSpace(e.JpKey) && orderByJpKey.TryGetValue(e.JpKey, out var eo))
+            {
+                if (!e.ExpectedOrderId.HasValue)
+                {
+                    e.ExpectedOrderId = eo.Id;
+                    dirty = true;
+                }
+                if (string.IsNullOrWhiteSpace(e.OrderId))
+                {
+                    e.OrderId = eo.OrderId;
+                    dirty = true;
+                }
+            }
+
+            string normalizedPurch = UniqueIdService.ToPurchaserCode(e.PurchaserType, isIy);
+            if (!string.Equals(e.PurchaserType, normalizedPurch, StringComparison.OrdinalIgnoreCase))
+            {
+                e.PurchaserType = normalizedPurch;
+                dirty = true;
+            }
+
+            if (string.IsNullOrWhiteSpace(e.ErrorId))
+            {
+                e.ErrorId = UniqueIdService.GenerateErrorId(existingErrIds, e.JobNumber, e.PurchaserType, e.YardName, isIy);
+                existingErrIds.Add(e.ErrorId);
+                dirty = true;
+            }
+        }
+
+        var materials = context.Materials.ToList();
+        var existingInvIds = materials.Select(m => m.InventoryId).Where(id => !string.IsNullOrWhiteSpace(id)).ToList();
+        var invIdByMaterialId = new Dictionary<int, (string InvId, string OrderId)>();
+
+        foreach (var m in materials)
+        {
+            bool isIy = !string.IsNullOrWhiteSpace(m.OriginYard) &&
+                        (string.Equals(m.TransactionType, "Transfer In", StringComparison.OrdinalIgnoreCase) ||
+                         string.Equals(m.TransactionType, "Outbound", StringComparison.OrdinalIgnoreCase) ||
+                         m.LinkedBolId.HasValue);
+
+            if (!string.IsNullOrWhiteSpace(m.JobNumber) && !string.IsNullOrWhiteSpace(m.PoNumber))
+            {
+                var jp = m.PoNumber.StartsWith(m.JobNumber, StringComparison.OrdinalIgnoreCase)
+                    ? m.PoNumber
+                    : $"{m.JobNumber}{m.PoNumber}";
+                if (orderByJpKey.TryGetValue(jp, out var eo))
+                {
+                    if (string.IsNullOrWhiteSpace(m.OrderId))
+                    {
+                        m.OrderId = eo.OrderId;
+                        dirty = true;
+                    }
+                    if (!m.ExpectedOrderId.HasValue)
+                    {
+                        m.ExpectedOrderId = eo.Id;
+                        dirty = true;
+                    }
+                }
+            }
+
+            ReceivingLogEntry? matchedRec = null;
+            if (!string.IsNullOrWhiteSpace(m.ReceiverId) && recByRecId.TryGetValue(m.ReceiverId, out var byRecId))
+            {
+                matchedRec = byRecId;
+            }
+            else if (!string.IsNullOrWhiteSpace(m.FormNumber) && !string.IsNullOrWhiteSpace(m.PoNumber) &&
+                     recByJpSlip.TryGetValue($"{m.YardName}|{m.PoNumber}|{m.FormNumber}".Trim(), out var bySlip))
+            {
+                matchedRec = bySlip;
+            }
+
+            if (matchedRec != null)
+            {
+                if (!m.ReceivingLogEntryId.HasValue)
+                {
+                    m.ReceivingLogEntryId = matchedRec.Id;
+                    dirty = true;
+                }
+                if (!m.ExpectedOrderId.HasValue && matchedRec.ExpectedOrderId.HasValue)
+                {
+                    m.ExpectedOrderId = matchedRec.ExpectedOrderId;
+                    dirty = true;
+                }
+                if (string.IsNullOrWhiteSpace(m.InspectionId) && !string.IsNullOrWhiteSpace(matchedRec.InspectionId))
+                {
+                    m.InspectionId = matchedRec.InspectionId;
+                    dirty = true;
+                }
+            }
+
+            string normalizedPurch = UniqueIdService.ToPurchaserCode(m.PurchaserType, isIy);
+            if (!string.Equals(m.PurchaserType, normalizedPurch, StringComparison.OrdinalIgnoreCase))
+            {
+                m.PurchaserType = normalizedPurch;
+                dirty = true;
+            }
+
+            if (string.IsNullOrWhiteSpace(m.InventoryId))
+            {
+                m.InventoryId = UniqueIdService.GenerateInventoryId(existingInvIds, m.JobNumber, m.PurchaserType, m.YardName, isIy);
+                existingInvIds.Add(m.InventoryId);
+                dirty = true;
+            }
+
+            invIdByMaterialId[m.Id] = (m.InventoryId, m.OrderId);
+        }
+
+        foreach (var bl in context.BolLineItems.ToList())
+        {
+            if (bl.SourceMaterialItemId.HasValue && invIdByMaterialId.TryGetValue(bl.SourceMaterialItemId.Value, out var matInfo))
+            {
+                if (string.IsNullOrWhiteSpace(bl.InventoryId))
+                {
+                    bl.InventoryId = matInfo.InvId;
+                    dirty = true;
+                }
+                if (string.IsNullOrWhiteSpace(bl.OrderId) && !string.IsNullOrWhiteSpace(matInfo.OrderId))
+                {
+                    bl.OrderId = matInfo.OrderId;
+                    dirty = true;
+                }
+            }
+        }
+
+        foreach (var kl in context.KittingLines.ToList())
+        {
+            if (kl.SourceMaterialItemId.HasValue && invIdByMaterialId.TryGetValue(kl.SourceMaterialItemId.Value, out var matInfo))
+            {
+                if (string.IsNullOrWhiteSpace(kl.InventoryId))
+                {
+                    kl.InventoryId = matInfo.InvId;
+                    dirty = true;
+                }
+                if (string.IsNullOrWhiteSpace(kl.OrderId) && !string.IsNullOrWhiteSpace(matInfo.OrderId))
+                {
+                    kl.OrderId = matInfo.OrderId;
+                    dirty = true;
+                }
+            }
+        }
+
+        if (dirty)
+        {
+            context.SaveChanges();
+        }
     }
 }

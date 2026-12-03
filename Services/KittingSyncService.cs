@@ -277,7 +277,7 @@ public class KittingSyncService
         }
 
         var existingBolNums = await _context.BillsOfLading.Select(b => b.BolNumber).ToListAsync();
-        string bolNumber = BillOfLading.GenerateNextBolNumber(existingBolNums, DateTime.Now);
+        string bolNumber = BillOfLading.GenerateNextBolNumber(existingBolNums, resolvedJob, originYard, destDept, destYard);
         var actor = personaService.CurrentPersona;
 
         string paperTrailJson = AppendPaperTrail(
@@ -313,13 +313,24 @@ public class KittingSyncService
         await _context.SaveChangesAsync();
 
         var bolLineEntities = new List<BolLineItem>();
+        var srcMatIds = validLines.Where(l => !l.IsCustomLine && l.SourceMaterialItemId.HasValue)
+            .Select(l => l.SourceMaterialItemId!.Value).Distinct().ToList();
+        var srcMatsById = srcMatIds.Count > 0
+            ? await _context.Materials.AsNoTracking().Where(m => srcMatIds.Contains(m.Id)).ToDictionaryAsync(m => m.Id)
+            : new Dictionary<int, MaterialItem>();
+
         foreach (var input in validLines)
         {
             var matched = input.IsCustomLine ? null : FindBestStockMatch(stockList, input);
+            int? effSrcId = input.IsCustomLine ? null : (input.SourceMaterialItemId ?? matched?.SourceMaterialItemId);
+            MaterialItem? srcMat = (effSrcId.HasValue && srcMatsById.TryGetValue(effSrcId.Value, out var sm)) ? sm : null;
+
             var bolLine = new BolLineItem
             {
                 BillOfLadingId = bol.Id,
                 BolNumber = bol.BolNumber,
+                InventoryId = srcMat?.InventoryId ?? string.Empty,
+                OrderId = srcMat?.OrderId ?? string.Empty,
                 BomId = string.IsNullOrWhiteSpace(input.BomId)
                     ? (input.IsCustomLine ? "CUSTOM" : matched?.BomId ?? string.Empty)
                     : input.BomId.Trim(),
@@ -340,7 +351,7 @@ public class KittingSyncService
                 SourceLocation = !string.IsNullOrWhiteSpace(input.SourceLocation)
                     ? input.SourceLocation.Trim()
                     : (input.IsCustomLine ? "Custom Entry" : matched?.BinLocation ?? string.Empty),
-                SourceMaterialItemId = input.IsCustomLine ? null : (input.SourceMaterialItemId ?? matched?.SourceMaterialItemId),
+                SourceMaterialItemId = effSrcId,
                 IsCustomLine = input.IsCustomLine,
                 Notes = input.Notes?.Trim() ?? string.Empty
             };
@@ -384,6 +395,8 @@ public class KittingSyncService
                 KittingLogEntryId = kittingEntry.Id,
                 BolLineItemId = bl.Id,
                 SourceMaterialItemId = bl.SourceMaterialItemId,
+                InventoryId = bl.InventoryId,
+                OrderId = bl.OrderId,
                 BomId = bl.BomId,
                 Description = bl.Description,
                 Category = bl.Category,
@@ -567,10 +580,19 @@ public class KittingSyncService
             }
         }
 
-        // Load existing Staged MaterialItem rows linked to this BOL
+        // Load existing Staged MaterialItem rows linked to this BOL + source stock references
         var existingStagedRows = await _context.Materials
             .Where(m => m.LinkedBolId == bol.Id && m.TransactionType == "Staged")
             .ToListAsync();
+
+        var srcIds = entry.LineItems
+            .Where(l => l.SourceMaterialItemId.HasValue)
+            .Select(l => l.SourceMaterialItemId!.Value)
+            .Distinct()
+            .ToList();
+        var srcMatsById = srcIds.Count > 0
+            ? await _context.Materials.AsNoTracking().Where(m => srcIds.Contains(m.Id)).ToDictionaryAsync(m => m.Id)
+            : new Dictionary<int, MaterialItem>();
 
         foreach (var kLine in entry.LineItems)
         {
@@ -648,8 +670,20 @@ public class KittingSyncService
                 var targetRow = matchingStaged.FirstOrDefault();
                 if (targetRow == null)
                 {
+                    var invPool = await _context.Materials.Select(m => m.InventoryId).Where(id => !string.IsNullOrEmpty(id)).ToListAsync();
+                    bool isIy = !string.IsNullOrWhiteSpace(entry.DestinationYard);
+                    string purch = isIy ? "IY" : "AS";
+                    srcMatsById.TryGetValue(kLine.SourceMaterialItemId ?? 0, out var srcMat);
                     targetRow = new MaterialItem
                     {
+                        InventoryId = UniqueIdService.GenerateInventoryId(invPool, entry.JobNumber, purch, entry.OriginYard, isIy),
+                        OrderId = !string.IsNullOrWhiteSpace(kLine.OrderId) ? kLine.OrderId : (srcMat?.OrderId ?? string.Empty),
+                        InspectionId = srcMat?.InspectionId ?? string.Empty,
+                        ExpectedOrderId = srcMat?.ExpectedOrderId,
+                        ReceivingLogEntryId = srcMat?.ReceivingLogEntryId,
+                        InspectionLineItemId = srcMat?.InspectionLineItemId,
+                        SourceMaterialItemId = kLine.SourceMaterialItemId,
+                        PurchaserType = purch,
                         JobNumber = entry.JobNumber,
                         PoNumber = $"BOL-{bol.BolNumber}",
                         Description = kLine.Description,

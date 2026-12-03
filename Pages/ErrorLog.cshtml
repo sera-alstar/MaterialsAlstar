@@ -36,9 +36,9 @@
 <!-- Page Sub-Header / Breadcrumb -->
 <div class="hs-page-header">
     <div class="hs-breadcrumb">
-        <a asp-page="/Index">Materials &amp; QC</a> 
+        <a asp-page="/ReportingDashboard">Reporting Dashboard</a> 
         <i class="bi bi-chevron-right mx-1 small"></i> 
-        <a asp-page="/ReceivingLog">Receiving Log (Yard)</a> 
+        <a asp-page="/ReceivingLog">Inspection Log (Ready to be Received)</a> 
         <i class="bi bi-chevron-right mx-1 small"></i> 
         <span class="text-dark fw-semibold">Error Log &amp; Discrepancies</span>
     </div>
@@ -301,73 +301,61 @@
     else
     {
         <div class="table-responsive">
-            <table class="table hs-table alstar-table-responsive table-hover align-middle mb-0" id="errorLogTable">
+            <table class="table hs-table err-table alstar-table-responsive table-hover align-middle mb-0" id="errorLogTable">
+                <colgroup>
+                    <col class="col-err-id" />
+                    <col class="col-err-po" />
+                    <col class="col-err-item" />
+                    <col class="col-err-desc" />
+                    <col class="col-err-stage" />
+                    <col class="col-err-checks" />
+                    <col class="col-err-actions" />
+                </colgroup>
                 <thead class="table-light">
                     <tr>
-                        <th class="sortable-header" style="min-width: 125px;">
+                        <th class="sortable-header col-err-id">
                             <a asp-page="/ErrorLog" asp-route-SortBy="jpkey" asp-route-SortDir="@Model.NextSortDir("jpkey")"
                                asp-route-SearchTerm="@Model.SearchTerm" asp-route-StatusFilter="@Model.StatusFilter" asp-route-BallInCourtFilter="@Model.BallInCourtFilter"
                                asp-route-QcFilter="@Model.QcFilter" asp-route-ScmFilter="@Model.ScmFilter" asp-route-ErrorTypeFilter="@Model.ErrorTypeFilter" asp-route-YardFilter="@Model.YardFilter">
-                                JP Key &amp; Yard <span class="text-primary small">@Model.SortIndicator("jpkey")</span>
+                                Error ID &amp; Yard <span class="text-primary small">@Model.SortIndicator("jpkey")</span>
                             </a>
                         </th>
-                        <th class="sortable-header" style="min-width: 140px;">
+                        <th class="sortable-header col-err-po">
                             <a asp-page="/ErrorLog" asp-route-SortBy="vendor" asp-route-SortDir="@Model.NextSortDir("vendor")"
                                asp-route-SearchTerm="@Model.SearchTerm" asp-route-StatusFilter="@Model.StatusFilter" asp-route-BallInCourtFilter="@Model.BallInCourtFilter"
                                asp-route-QcFilter="@Model.QcFilter" asp-route-ScmFilter="@Model.ScmFilter" asp-route-ErrorTypeFilter="@Model.ErrorTypeFilter" asp-route-YardFilter="@Model.YardFilter">
-                                Vendor &amp; PO <span class="text-primary small">@Model.SortIndicator("vendor")</span>
+                                Vendor, PO &amp; Slip <span class="text-primary small">@Model.SortIndicator("vendor")</span>
                             </a>
                         </th>
-                        <th class="sortable-header" style="min-width: 110px;">
-                            <a asp-page="/ErrorLog" asp-route-SortBy="packingslip" asp-route-SortDir="@Model.NextSortDir("packingslip")"
-                               asp-route-SearchTerm="@Model.SearchTerm" asp-route-StatusFilter="@Model.StatusFilter" asp-route-BallInCourtFilter="@Model.BallInCourtFilter"
-                               asp-route-QcFilter="@Model.QcFilter" asp-route-ScmFilter="@Model.ScmFilter" asp-route-ErrorTypeFilter="@Model.ErrorTypeFilter" asp-route-YardFilter="@Model.YardFilter">
-                                Packing Slip # <span class="text-primary small">@Model.SortIndicator("packingslip")</span>
-                            </a>
-                        </th>
-                        <th class="sortable-header" style="min-width: 180px;">
+                        <th class="sortable-header col-err-item">
                             <a asp-page="/ErrorLog" asp-route-SortBy="item" asp-route-SortDir="@Model.NextSortDir("item")"
                                asp-route-SearchTerm="@Model.SearchTerm" asp-route-StatusFilter="@Model.StatusFilter" asp-route-BallInCourtFilter="@Model.BallInCourtFilter"
                                asp-route-QcFilter="@Model.QcFilter" asp-route-ScmFilter="@Model.ScmFilter" asp-route-ErrorTypeFilter="@Model.ErrorTypeFilter" asp-route-YardFilter="@Model.YardFilter">
                                 Item &amp; Heat # <span class="text-primary small">@Model.SortIndicator("item")</span>
                             </a>
                         </th>
-                        <th class="sortable-header text-center" style="min-width: 160px;">
-                            <a asp-page="/ErrorLog" class="justify-content-center" asp-route-SortBy="ballincourt" asp-route-SortDir="@Model.NextSortDir("ballincourt")"
-                               asp-route-SearchTerm="@Model.SearchTerm" asp-route-StatusFilter="@Model.StatusFilter" asp-route-BallInCourtFilter="@Model.BallInCourtFilter"
-                               asp-route-QcFilter="@Model.QcFilter" asp-route-ScmFilter="@Model.ScmFilter" asp-route-ErrorTypeFilter="@Model.ErrorTypeFilter" asp-route-YardFilter="@Model.YardFilter">
-                                Ball in Court <span class="text-primary small">@Model.SortIndicator("ballincourt")</span>
-                            </a>
-                        </th>
-                        <th class="sortable-header text-center" style="min-width: 100px;">
-                            <a asp-page="/ErrorLog" class="justify-content-center" asp-route-SortBy="qc" asp-route-SortDir="@Model.NextSortDir("qc")"
-                               asp-route-SearchTerm="@Model.SearchTerm" asp-route-StatusFilter="@Model.StatusFilter" asp-route-BallInCourtFilter="@Model.BallInCourtFilter"
-                               asp-route-QcFilter="@Model.QcFilter" asp-route-ScmFilter="@Model.ScmFilter" asp-route-ErrorTypeFilter="@Model.ErrorTypeFilter" asp-route-YardFilter="@Model.YardFilter">
-                                QC <span class="text-primary small">@Model.SortIndicator("qc")</span>
-                            </a>
-                        </th>
-                        <th class="sortable-header text-center" style="min-width: 130px;">
-                            <a asp-page="/ErrorLog" class="justify-content-center" asp-route-SortBy="scm" asp-route-SortDir="@Model.NextSortDir("scm")"
-                               asp-route-SearchTerm="@Model.SearchTerm" asp-route-StatusFilter="@Model.StatusFilter" asp-route-BallInCourtFilter="@Model.BallInCourtFilter"
-                               asp-route-QcFilter="@Model.QcFilter" asp-route-ScmFilter="@Model.ScmFilter" asp-route-ErrorTypeFilter="@Model.ErrorTypeFilter" asp-route-YardFilter="@Model.YardFilter">
-                                SCM <span class="text-primary small">@Model.SortIndicator("scm")</span>
-                            </a>
-                        </th>
-                        <th class="sortable-header" style="min-width: 250px;">
+                        <th class="sortable-header col-err-desc">
                             <a asp-page="/ErrorLog" asp-route-SortBy="errortype" asp-route-SortDir="@Model.NextSortDir("errortype")"
                                asp-route-SearchTerm="@Model.SearchTerm" asp-route-StatusFilter="@Model.StatusFilter" asp-route-BallInCourtFilter="@Model.BallInCourtFilter"
                                asp-route-QcFilter="@Model.QcFilter" asp-route-ScmFilter="@Model.ScmFilter" asp-route-ErrorTypeFilter="@Model.ErrorTypeFilter" asp-route-YardFilter="@Model.YardFilter">
-                                Discrepancy &amp; Routing <span class="text-primary small">@Model.SortIndicator("errortype")</span>
+                                Discrepancy <span class="text-primary small">@Model.SortIndicator("errortype")</span>
                             </a>
                         </th>
-                        <th class="sortable-header text-center" style="min-width: 100px;">
-                            <a asp-page="/ErrorLog" class="justify-content-center" asp-route-SortBy="status" asp-route-SortDir="@Model.NextSortDir("status")"
+                        <th class="sortable-header col-err-stage text-center">
+                            <a asp-page="/ErrorLog" class="justify-content-center" asp-route-SortBy="ballincourt" asp-route-SortDir="@Model.NextSortDir("ballincourt")"
                                asp-route-SearchTerm="@Model.SearchTerm" asp-route-StatusFilter="@Model.StatusFilter" asp-route-BallInCourtFilter="@Model.BallInCourtFilter"
                                asp-route-QcFilter="@Model.QcFilter" asp-route-ScmFilter="@Model.ScmFilter" asp-route-ErrorTypeFilter="@Model.ErrorTypeFilter" asp-route-YardFilter="@Model.YardFilter">
-                                Status <span class="text-primary small">@Model.SortIndicator("status")</span>
+                                Stage &amp; Status <span class="text-primary small">@Model.SortIndicator("ballincourt")</span>
                             </a>
                         </th>
-                        <th style="min-width: 130px; text-align: center;">Actions</th>
+                        <th class="sortable-header col-err-checks text-center">
+                            <a asp-page="/ErrorLog" class="justify-content-center" asp-route-SortBy="qc" asp-route-SortDir="@Model.NextSortDir("qc")"
+                               asp-route-SearchTerm="@Model.SearchTerm" asp-route-StatusFilter="@Model.StatusFilter" asp-route-BallInCourtFilter="@Model.BallInCourtFilter"
+                               asp-route-QcFilter="@Model.QcFilter" asp-route-ScmFilter="@Model.ScmFilter" asp-route-ErrorTypeFilter="@Model.ErrorTypeFilter" asp-route-YardFilter="@Model.YardFilter">
+                                QC &amp; SCM <span class="text-primary small">@Model.SortIndicator("qc")</span>
+                            </a>
+                        </th>
+                        <th class="col-err-actions text-end">Actions</th>
                     </tr>
                 </thead>
                 <tbody>
@@ -382,12 +370,17 @@
                                        err.BallInCourt == "Client" ? "bic-client" :
                                        err.BallInCourt == "Recognized" ? "bic-recognized" : "bic-qa";
                         var effectiveYard = string.IsNullOrWhiteSpace(err.YardName) ? "Shep North" : err.YardName;
+                        var primaryErrorCode = !string.IsNullOrWhiteSpace(err.ErrorId) ? err.ErrorId : err.JpKey;
 
-                        <tr class="@rowClass">
-                            <!-- 1. JP Key & Yard Scope Pill -->
-                            <td>
-                                <div class="d-flex align-items-center gap-1">
-                                    <span class="badge bg-dark font-monospace fw-bold fs-6">@err.JpKey</span>
+                        <tr class="@rowClass err-log-row" onclick="handleErrorRowClick(event, this)">
+                            <!-- 1. Error ID & Yard -->
+                            <td class="col-err-id" data-label="Error ID &amp; Yard">
+                                <div class="d-flex flex-column align-items-start gap-1">
+                                    <span class="badge bg-dark font-monospace fw-bold">@primaryErrorCode</span>
+                                    @if (!string.IsNullOrWhiteSpace(err.ErrorId) && !string.IsNullOrWhiteSpace(err.JpKey))
+                                    {
+                                        <span class="font-monospace text-muted" style="font-size: 10.5px;">@err.JpKey</span>
+                                    }
                                 </div>
                                 <div class="mt-1">
                                     @if (!string.IsNullOrWhiteSpace(err.OriginYard))
@@ -409,26 +402,27 @@
                                         Job: <span class="fw-semibold">@err.JobNumber</span>
                                     </div>
                                 }
-                            </td>
-
-                            <!-- 2. Vendor & PO -->
-                            <td>
-                                <div class="fw-bold text-dark">@err.VendorName</div>
-                                <div class="small font-monospace text-muted">
-                                    PO: <span class="fw-semibold text-primary">@err.PoNumber</span>
+                                <div class="err-compact-meta mt-1">
+                                    <span>@err.VendorName &middot; PO @err.PoNumber &middot; Slip @err.PackingSlipNumber</span>
                                 </div>
                             </td>
 
-                            <!-- 3. Packing Slip # -->
-                            <td>
-                                <span class="badge bg-light text-dark border font-monospace px-2 py-1">
-                                    @err.PackingSlipNumber
-                                </span>
+                            <!-- 2. Vendor, PO & Packing Slip -->
+                            <td class="col-err-po" data-label="Vendor, PO &amp; Slip">
+                                <div class="fw-bold text-dark err-clamp-2" title="@err.VendorName">@err.VendorName</div>
+                                <div class="small font-monospace text-muted mt-1">
+                                    PO: <span class="fw-semibold text-primary">@err.PoNumber</span>
+                                </div>
+                                <div class="mt-1">
+                                    <span class="badge bg-light text-dark border font-monospace" style="font-size: 10.5px;">
+                                        Slip: @err.PackingSlipNumber
+                                    </span>
+                                </div>
                             </td>
 
-                            <!-- 4. Item & Heat # / Quarantine Status -->
-                            <td>
-                                <div class="small fw-semibold text-dark text-truncate" style="max-width: 200px;" title="@err.ItemDescription">
+                            <!-- 3. Item & Heat # / Quarantine -->
+                            <td class="col-err-item" data-label="Item &amp; Heat #">
+                                <div class="small fw-semibold text-dark err-clamp-2" title="@err.ItemDescription">
                                     @(string.IsNullOrWhiteSpace(err.ItemDescription) ? "Line Item" : err.ItemDescription)
                                 </div>
                                 <div class="d-flex align-items-center gap-1 mt-1 flex-wrap">
@@ -436,6 +430,7 @@
                                     {
                                         <span class="hs-badge-heat"
                                               data-trace-heat="@err.HeatNumber"
+                                              onclick="event.stopPropagation();"
                                               title="Click for Heat # Chain-of-Custody">
                                             <i class="bi bi-fire me-1"></i>HT: @err.HeatNumber
                                         </span>
@@ -443,88 +438,21 @@
                                     @if (err.IsQuarantinedInInventory && !err.IsResolved)
                                     {
                                         <span class="quarantine-tag-active" title="Idempotently quarantined in @effectiveYard shop inventory ledger">
-                                            <i class="bi bi-shield-slash"></i> Quarantine (@effectiveYard)
+                                            <i class="bi bi-shield-slash"></i> Quarantine
                                         </span>
                                     }
                                     else if (err.IsResolved && (err.ResolutionAction?.Contains("Approved") == true))
                                     {
                                         <span class="quarantine-tag-released" title="Released from quarantine to @effectiveYard shop inventory">
-                                            <i class="bi bi-check2"></i> Released (@effectiveYard)
+                                            <i class="bi bi-check2"></i> Released
                                         </span>
                                     }
                                 </div>
                             </td>
 
-                            <!-- 5. Ball in Court Stage -->
-                            <td style="text-align: center;">
-                                <div class="d-flex flex-column align-items-center gap-1">
-                                    <span class="bic-stage-pill @bicClass">
-                                        <i class="bi bi-arrow-right-circle-fill me-1"></i>@(err.IsResolved ? "Resolved" : err.BallInCourt)
-                                    </span>
-                                    @if (!err.IsResolved && Model.CanApproveDepartmentExit(effectiveYard))
-                                    {
-                                        <button type="button" class="btn btn-sm btn-link text-decoration-none p-0 fw-semibold" style="font-size: 11px;"
-                                                data-error-id="@err.Id"
-                                                data-jp-key="@err.JpKey"
-                                                data-current-stage="@err.BallInCourt"
-                                                data-error-type="@err.ErrorType"
-                                                onclick="openRouteModalFromBtn(this)">
-                                            <i class="bi bi-arrow-left-right me-1"></i> Route
-                                        </button>
-                                    }
-                                    else if (!err.IsResolved)
-                                    {
-                                        <span class="text-muted" style="font-size: 10px;" title="Materials Admin approval required to route custody externally">
-                                            <i class="bi bi-lock me-1"></i>Admin Only
-                                        </span>
-                                    }
-                                </div>
-                            </td>
-
-                            <!-- 6. QC Checked? -->
-                            <td style="text-align: center;">
-                                @if (err.IsQcChecked)
-                                {
-                                    <span class="badge bg-success-subtle text-success border border-success-subtle px-2 py-1 small fw-semibold" 
-                                          title="@(string.IsNullOrEmpty(err.QcNotes) ? "QC Check Completed" : err.QcNotes)">
-                                        <i class="bi bi-check-circle-fill me-1"></i> Checked
-                                    </span>
-                                }
-                                else
-                                {
-                                    <span class="badge bg-warning-subtle text-dark border border-warning-subtle px-2 py-1 small fw-semibold"
-                                          title="Pending QC Verification">
-                                        <i class="bi bi-clock me-1 text-warning"></i> Pending
-                                    </span>
-                                }
-                            </td>
-
-                            <!-- 7. Submitted to SCM? -->
-                            <td style="text-align: center;">
-                                @if (err.IsSubmittedToScm)
-                                {
-                                    <span class="badge bg-info-subtle text-dark border border-info-subtle px-2 py-1 small fw-semibold"
-                                          title="@(string.IsNullOrEmpty(err.ScmNotes) ? "Submitted to SCM" : err.ScmNotes)">
-                                        <i class="bi bi-cloud-check-fill text-info me-1"></i> Submitted
-                                    </span>
-                                    @if (err.ScmSubmittedAt.HasValue)
-                                    {
-                                        <div class="text-muted font-monospace" style="font-size: 10px;">
-                                            @err.ScmSubmittedAt.Value.ToString("MMM d, yyyy")
-                                        </div>
-                                    }
-                                }
-                                else
-                                {
-                                    <span class="badge bg-secondary-subtle text-secondary border px-2 py-1 small fw-semibold">
-                                        Awaiting SCM
-                                    </span>
-                                }
-                            </td>
-
-                            <!-- 8. Error Details & Routing Timeline -->
-                            <td>
-                                <div class="d-flex align-items-center gap-1 mb-1">
+                            <!-- 4. Discrepancy & Trail Trigger -->
+                            <td class="col-err-desc" data-label="Discrepancy">
+                                <div class="d-flex align-items-center flex-wrap gap-1 mb-1">
                                     <span class="badge @(err.ErrorType.Contains("Shortage") ? "bg-danger-subtle text-danger border border-danger-subtle" : err.ErrorType.Contains("Damage") || err.ErrorType.Contains("Chem") ? "bg-danger text-white" : err.ErrorType.Contains("AML") ? "bg-warning text-dark border border-warning" : "bg-primary-subtle text-primary border border-primary-subtle") small fw-semibold">
                                         @err.ErrorType
                                     </span>
@@ -537,71 +465,126 @@
                                         <span class="badge bg-light text-muted border font-monospace" style="font-size: 10px;">BOM @err.BomId</span>
                                     }
                                 </div>
-                                <div class="small text-dark fw-medium text-break" style="max-width: 320px;">
+                                <div class="small text-dark fw-medium err-clamp-2" title="@err.ErrorDescription">
                                     @err.ErrorDescription
                                 </div>
-
-                                <!-- Horizontal Routing Track -->
-                                @if (history.Count > 0)
-                                {
-                                    <div class="horizontal-timeline-track mt-1">
-                                        @for (int i = 0; i < history.Count; i++)
-                                        {
-                                            var step = history[i];
-                                            <span class="timeline-dot" title="@step.Timestamp.ToString("g"): @step.FromStage -> @step.ToStage by @step.Actor (@step.Note)">
-                                                <span class="fw-semibold">@step.ToStage</span>
-                                            </span>
-                                            @if (i < history.Count - 1)
-                                            {
-                                                <i class="bi bi-chevron-right timeline-arrow"></i>
-                                            }
-                                        }
-                                        <button type="button" class="btn btn-sm btn-link text-muted p-0 ms-1" style="font-size: 10.5px;"
+                                <div class="d-flex flex-wrap align-items-center gap-2 mt-1">
+                                    @if (history.Count > 0)
+                                    {
+                                        <button type="button" class="btn btn-sm btn-link text-muted p-0 text-decoration-none" style="font-size: 11px;"
                                                 data-history="@historyJson"
                                                 data-jp-key="@err.JpKey"
-                                                onclick="openAuditHistoryModalFromBtn(this)" title="View complete audit trail">
-                                            <i class="bi bi-clock-history"></i>
+                                                onclick="event.stopPropagation(); openAuditHistoryModalFromBtn(this)" title="View complete routing audit trail">
+                                            <i class="bi bi-clock-history me-1"></i>@history.Count hop@(history.Count == 1 ? "" : "s") &bull; Trail
                                         </button>
-                                    </div>
-                                }
-
-                                @if (err.IsResolved && !string.IsNullOrEmpty(err.ResolutionAction))
-                                {
-                                    <div class="mt-1 pt-1 border-top" style="font-size: 11px;">
-                                        <span class="text-success fw-bold"><i class="bi bi-check2-circle me-1"></i>Action:</span> @err.ResolutionAction
-                                        @if (!string.IsNullOrEmpty(err.ResolutionNotes))
-                                        {
-                                            <div class="text-muted fst-italic">"@err.ResolutionNotes"</div>
-                                        }
-                                    </div>
-                                }
+                                    }
+                                    @if (err.IsResolved && !string.IsNullOrEmpty(err.ResolutionAction))
+                                    {
+                                        <span class="text-success fw-semibold" style="font-size: 11px;">
+                                            <i class="bi bi-check2-circle me-1"></i>@err.ResolutionAction
+                                        </span>
+                                    }
+                                </div>
                             </td>
 
-                            <!-- 9. Status -->
-                            <td style="text-align: center;">
-                                @if (err.IsResolved)
-                                {
-                                    <span class="badge bg-success text-white px-2 py-1 small fw-bold">
-                                        <i class="bi bi-check2-all me-1"></i> Resolved
+                            <!-- 5. Stage & Status -->
+                            <td class="col-err-stage text-center" data-label="Stage &amp; Status">
+                                <div class="d-flex flex-column align-items-center gap-1">
+                                    @if (err.IsResolved)
+                                    {
+                                        <span class="badge bg-success text-white px-2 py-1 small fw-bold">
+                                            <i class="bi bi-check2-all me-1"></i> Resolved
+                                        </span>
+                                    }
+                                    else if (err.Status == "In Review")
+                                    {
+                                        <span class="badge bg-warning text-dark px-2 py-1 small fw-bold">
+                                            <i class="bi bi-hourglass-split me-1"></i> In Review
+                                        </span>
+                                    }
+                                    else
+                                    {
+                                        <span class="badge bg-danger text-white px-2 py-1 small fw-bold">
+                                            <i class="bi bi-exclamation-circle me-1"></i> Open
+                                        </span>
+                                    }
+                                    <span class="bic-stage-pill @bicClass">
+                                        <i class="bi bi-arrow-right-circle-fill me-1"></i>@(err.IsResolved ? "Resolved" : err.BallInCourt)
                                     </span>
-                                }
-                                else if (err.Status == "In Review")
-                                {
-                                    <span class="badge bg-warning text-dark px-2 py-1 small fw-bold">
-                                        <i class="bi bi-hourglass-split me-1"></i> In Review
-                                    </span>
-                                }
-                                else
-                                {
-                                    <span class="badge bg-danger text-white px-2 py-1 small fw-bold">
-                                        <i class="bi bi-exclamation-circle me-1"></i> Open
-                                    </span>
-                                }
+                                    <div class="err-compact-meta">
+                                        <span>QC: @(err.IsQcChecked ? "Checked" : "Pending") &middot; SCM: @(err.IsSubmittedToScm ? "Sent" : "Awaiting")</span>
+                                    </div>
+                                </div>
                             </td>
 
-                            <!-- 10. Actions -->
-                            <td style="text-align: center;">
-                                <div class="d-flex flex-column gap-1 align-items-center">
+                            <!-- 6. QC & SCM -->
+                            <td class="col-err-checks text-center" data-label="QC &amp; SCM">
+                                <div class="d-flex flex-column align-items-center gap-1">
+                                    @if (err.IsQcChecked)
+                                    {
+                                        <span class="badge bg-success-subtle text-success border border-success-subtle px-2 py-1 small fw-semibold"
+                                              title="@(string.IsNullOrEmpty(err.QcNotes) ? "QC Check Completed" : err.QcNotes)">
+                                            <i class="bi bi-check-circle-fill me-1"></i>QC Checked
+                                        </span>
+                                    }
+                                    else
+                                    {
+                                        <span class="badge bg-warning-subtle text-dark border border-warning-subtle px-2 py-1 small fw-semibold"
+                                              title="Pending QC Verification">
+                                            <i class="bi bi-clock me-1 text-warning"></i>QC Pending
+                                        </span>
+                                    }
+                                    @if (err.IsSubmittedToScm)
+                                    {
+                                        <span class="badge bg-info-subtle text-dark border border-info-subtle px-2 py-1 small fw-semibold"
+                                              title="@(string.IsNullOrEmpty(err.ScmNotes) ? "Submitted to SCM" : err.ScmNotes)">
+                                            <i class="bi bi-cloud-check-fill text-info me-1"></i>SCM Sent
+                                        </span>
+                                    }
+                                    else
+                                    {
+                                        <span class="badge bg-secondary-subtle text-secondary border px-2 py-1 small fw-semibold">
+                                            Awaiting SCM
+                                        </span>
+                                    }
+                                </div>
+                            </td>
+
+                            <!-- 7. Actions -->
+                            <td class="col-err-actions text-end" data-label="Actions">
+                                <div class="err-actions-cluster">
+                                    <button type="button"
+                                            class="btn btn-sm btn-outline-secondary fw-semibold js-err-detail-btn"
+                                            data-error-code="@primaryErrorCode"
+                                            data-jp-key="@err.JpKey"
+                                            data-job="@(err.JobNumber ?? "")"
+                                            data-yard="@effectiveYard"
+                                            data-origin-yard="@(err.OriginYard ?? "")"
+                                            data-vendor="@err.VendorName"
+                                            data-po="@err.PoNumber"
+                                            data-slip="@err.PackingSlipNumber"
+                                            data-item="@(err.ItemDescription ?? "Line Item")"
+                                            data-heat="@(err.HeatNumber ?? "")"
+                                            data-bom="@(err.BomId ?? "")"
+                                            data-line="@(err.AffectedLineNumber ?? "")"
+                                            data-error-type="@err.ErrorType"
+                                            data-error-desc="@err.ErrorDescription"
+                                            data-status="@(err.IsResolved ? "Resolved" : err.Status)"
+                                            data-bic="@(err.IsResolved ? "Resolved" : err.BallInCourt)"
+                                            data-qc="@(err.IsQcChecked ? "Checked" : "Pending")"
+                                            data-qc-notes="@(err.QcNotes ?? "")"
+                                            data-scm="@(err.IsSubmittedToScm ? "Submitted" : "Awaiting SCM")"
+                                            data-scm-date="@(err.ScmSubmittedAt?.ToString("MMM d, yyyy h:mm tt") ?? "")"
+                                            data-scm-notes="@(err.ScmNotes ?? "")"
+                                            data-res-action="@(err.ResolutionAction ?? "")"
+                                            data-res-notes="@(err.ResolutionNotes ?? "")"
+                                            data-quarantined="@(err.IsQuarantinedInInventory && !err.IsResolved ? "true" : "false")"
+                                            data-history="@historyJson"
+                                            onclick="event.stopPropagation(); openErrorDetailModal(this)"
+                                            title="Inspect full discrepancy details &amp; timeline">
+                                        <i class="bi bi-eye me-1"></i>Details
+                                    </button>
+
                                     @if (!Model.CanAccessYard(effectiveYard))
                                     {
                                         <span class="badge bg-light text-muted border small py-1 px-2" title="Physical stock is held at @effectiveYard; only @effectiveYard Materials Admin or Dev Admin can resolve or reopen quarantine">
@@ -610,15 +593,24 @@
                                     }
                                     else if (!Model.CanApproveDepartmentExit(effectiveYard))
                                     {
-                                        <span class="badge bg-warning-subtle text-dark border border-warning-subtle small py-1 px-2 text-wrap" style="max-width: 155px;" title="Materials Admin required to route externally, update SCM, resolve, or reopen">
-                                            <i class="bi bi-shield-lock me-1"></i>Materials Admin Required
+                                        <span class="badge bg-warning-subtle text-dark border border-warning-subtle small py-1 px-2" title="Materials Admin required to route externally, update SCM, resolve, or reopen">
+                                            <i class="bi bi-shield-lock me-1"></i>Admin Req.
                                         </span>
                                     }
                                     else if (!err.IsResolved)
                                     {
                                         <button type="button"
-                                                class="btn btn-sm btn-success fw-bold text-white shadow-sm w-100"
-                                                style="font-size: 12px;"
+                                                class="btn btn-sm btn-outline-primary fw-semibold"
+                                                data-error-id="@err.Id"
+                                                data-jp-key="@err.JpKey"
+                                                data-current-stage="@err.BallInCourt"
+                                                data-error-type="@err.ErrorType"
+                                                onclick="event.stopPropagation(); openRouteModalFromBtn(this)"
+                                                title="Route Ball in Court">
+                                            <i class="bi bi-arrow-left-right me-1"></i>Route
+                                        </button>
+                                        <button type="button"
+                                                class="btn btn-sm btn-success fw-bold text-white shadow-sm"
                                                 data-error-id="@err.Id"
                                                 data-jp-key="@err.JpKey"
                                                 data-vendor="@err.VendorName"
@@ -631,27 +623,22 @@
                                                 data-scm-submitted="@(err.IsSubmittedToScm ? "true" : "false")"
                                                 data-scm-date="@(err.ScmSubmittedAt?.ToString("yyyy-MM-ddTHH:mm") ?? "")"
                                                 data-scm-notes="@(err.ScmNotes ?? "")"
-                                                onclick="openResolveModalFromBtn(this)">
-                                            <i class="bi bi-check2-circle me-1"></i> Resolve
+                                                onclick="event.stopPropagation(); openResolveModalFromBtn(this)">
+                                            <i class="bi bi-check2-circle me-1"></i>Resolve
                                         </button>
                                     }
                                     else
                                     {
-                                        <form method="post" asp-page-handler="ReopenError" onsubmit="return confirm('Are you sure you want to reopen this inspection error?');">
+                                        <form method="post" asp-page-handler="ReopenError" class="d-inline" onclick="event.stopPropagation();" onsubmit="return confirm('Are you sure you want to reopen this inspection error?');">
                                             <input type="hidden" name="errorId" value="@err.Id" />
                                             <input type="hidden" name="YardFilter" value="@Model.YardFilter" />
                                             <input type="hidden" name="SortBy" value="@Model.SortBy" />
                                             <input type="hidden" name="SortDir" value="@Model.SortDir" />
-                                            <button type="submit" class="btn btn-sm btn-outline-warning w-100" style="font-size: 11px;" title="Reopen this discrepancy">
-                                                <i class="bi bi-arrow-counterclockwise me-1"></i> Reopen
+                                            <button type="submit" class="btn btn-sm btn-outline-warning fw-semibold" title="Reopen this discrepancy">
+                                                <i class="bi bi-arrow-counterclockwise me-1"></i>Reopen
                                             </button>
                                         </form>
                                     }
-
-                                    <!-- Quick Link to Receiving Log -->
-                                    <a asp-page="/ReceivingLog" asp-route-SearchTerm="@err.JpKey" class="btn btn-sm btn-link text-decoration-none text-muted p-0" style="font-size: 11px;" title="View shipment in Receiving Log">
-                                        <i class="bi bi-box-arrow-up-right me-1"></i> View in Yard
-                                    </a>
                                 </div>
                             </td>
                         </tr>
@@ -660,6 +647,90 @@
             </table>
         </div>
     }
+</div>
+
+<!-- ========================================================================= -->
+<!-- MODAL: Inspect Error Discrepancy Details & Full Audit Timeline            -->
+<!-- ========================================================================= -->
+<div class="modal fade" id="errorDetailModal" tabindex="-1" aria-labelledby="errorDetailModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-scrollable modal-dialog-centered">
+        <div class="modal-content shadow border-0">
+            <div class="modal-header bg-light">
+                <div>
+                    <div class="d-flex flex-wrap align-items-center gap-2">
+                        <span class="badge bg-dark font-monospace fs-6" id="errDetailCodeBadge">--</span>
+                        <span class="badge bg-danger-subtle text-danger border border-danger-subtle" id="errDetailTypeBadge">--</span>
+                        <span class="badge bg-secondary-subtle text-dark border" id="errDetailStatusBadge">--</span>
+                    </div>
+                    <h5 class="modal-title fw-bold mt-1 mb-0" id="errorDetailModalLabel">Discrepancy Particulars &amp; Routing Audit</h5>
+                </div>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body p-4">
+                <div class="err-modal-meta-grid mb-3">
+                    <div>
+                        <div class="err-modal-meta-label">JP Key &amp; Job #</div>
+                        <div class="err-modal-meta-val font-monospace" id="errDetailJpJob">--</div>
+                    </div>
+                    <div>
+                        <div class="err-modal-meta-label">Yard Scope</div>
+                        <div class="err-modal-meta-val" id="errDetailYard">--</div>
+                    </div>
+                    <div>
+                        <div class="err-modal-meta-label">Ball in Court</div>
+                        <div class="err-modal-meta-val" id="errDetailBic">--</div>
+                    </div>
+                    <div>
+                        <div class="err-modal-meta-label">Vendor &amp; PO #</div>
+                        <div class="err-modal-meta-val" id="errDetailVendorPo">--</div>
+                    </div>
+                    <div>
+                        <div class="err-modal-meta-label">Packing Slip #</div>
+                        <div class="err-modal-meta-val font-monospace" id="errDetailSlip">--</div>
+                    </div>
+                    <div>
+                        <div class="err-modal-meta-label">Heat # &amp; BOM / Line</div>
+                        <div class="err-modal-meta-val font-monospace" id="errDetailHeatBom">--</div>
+                    </div>
+                    <div>
+                        <div class="err-modal-meta-label">QC Verification</div>
+                        <div class="err-modal-meta-val" id="errDetailQc">--</div>
+                    </div>
+                    <div>
+                        <div class="err-modal-meta-label">SCM Notification</div>
+                        <div class="err-modal-meta-val" id="errDetailScm">--</div>
+                    </div>
+                    <div>
+                        <div class="err-modal-meta-label">Quarantine State</div>
+                        <div class="err-modal-meta-val" id="errDetailQuarantine">--</div>
+                    </div>
+                </div>
+
+                <div class="p-3 rounded border bg-light mb-3">
+                    <div class="err-modal-meta-label mb-1">Affected Item &amp; Discrepancy Narrative</div>
+                    <div class="fw-bold text-dark small mb-1" id="errDetailItem">--</div>
+                    <div class="small text-dark text-break" id="errDetailDesc">--</div>
+                </div>
+
+                <div id="errDetailResolutionBox" class="p-3 rounded border bg-light mb-3 d-none">
+                    <div class="err-modal-meta-label mb-1">Resolution Disposition</div>
+                    <div class="fw-bold text-success small" id="errDetailResAction">--</div>
+                    <div class="small text-muted fst-italic mt-1" id="errDetailResNotes">--</div>
+                </div>
+
+                <div>
+                    <h6 class="fw-bold small text-uppercase text-muted mb-2"><i class="bi bi-clock-history me-1"></i>Routing Audit Trail</h6>
+                    <div class="audit-timeline" id="errDetailTimelineContainer"></div>
+                </div>
+            </div>
+            <div class="modal-footer bg-light d-flex justify-content-between">
+                <a href="/ReceivingLog" id="errDetailYardLink" class="btn btn-outline-primary btn-sm fw-semibold">
+                    <i class="bi bi-box-arrow-up-right me-1"></i>View in Inspection Log
+                </a>
+                <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Close</button>
+            </div>
+        </div>
+    </div>
 </div>
 
 <!-- ========================================================================= -->
@@ -1420,6 +1491,100 @@
 
             var modal = new bootstrap.Modal(document.getElementById('resolveErrorModal'));
             modal.show();
+        }
+
+        function handleErrorRowClick(event, row) {
+            if (event && event.target && event.target.closest('a, button, input, form')) {
+                return;
+            }
+            var detailBtn = row ? row.querySelector('.js-err-detail-btn') : null;
+            if (detailBtn) {
+                openErrorDetailModal(detailBtn);
+            }
+        }
+
+        function openErrorDetailModal(btn) {
+            if (!btn) return;
+            var d = btn.dataset;
+            document.getElementById('errDetailCodeBadge').textContent = d.errorCode || d.jpKey || '--';
+            document.getElementById('errDetailTypeBadge').textContent = d.errorType || 'Discrepancy';
+            document.getElementById('errDetailStatusBadge').textContent = d.status || 'Open';
+            document.getElementById('errDetailJpJob').textContent = (d.jpKey || '--') + (d.job ? (' • Job ' + d.job) : '');
+            document.getElementById('errDetailYard').textContent = d.originYard ? (d.originYard + ' → ' + d.yard) : (d.yard || 'Shep North');
+            document.getElementById('errDetailBic').textContent = d.bic || '--';
+            document.getElementById('errDetailVendorPo').textContent = (d.vendor || '--') + ' • PO: ' + (d.po || '--');
+            document.getElementById('errDetailSlip').textContent = d.slip || '--';
+            document.getElementById('errDetailHeatBom').textContent = (d.heat || 'N/A') + (d.bom ? (' • BOM ' + d.bom) : '') + (d.line ? (' • Line ' + d.line) : '');
+            document.getElementById('errDetailQc').textContent = (d.qc || 'Pending') + (d.qcNotes ? (' (' + d.qcNotes + ')') : '');
+            document.getElementById('errDetailScm').textContent = (d.scm || 'Awaiting SCM') + (d.scmDate ? (' • ' + d.scmDate) : '') + (d.scmNotes ? (' (' + d.scmNotes + ')') : '');
+            document.getElementById('errDetailQuarantine').textContent = d.quarantined === 'true' ? 'Quarantined in Inventory' : 'Not Quarantined / Cleared';
+            document.getElementById('errDetailItem').textContent = d.item || 'Line Item';
+            document.getElementById('errDetailDesc').textContent = d.errorDesc || '--';
+
+            var resBox = document.getElementById('errDetailResolutionBox');
+            if (d.resAction) {
+                document.getElementById('errDetailResAction').textContent = d.resAction;
+                document.getElementById('errDetailResNotes').textContent = d.resNotes || '';
+                resBox.classList.remove('d-none');
+            } else {
+                resBox.classList.add('d-none');
+            }
+
+            var yardLink = document.getElementById('errDetailYardLink');
+            if (yardLink) {
+                yardLink.href = '/ReceivingLog?SearchTerm=' + encodeURIComponent(d.jpKey || '');
+            }
+
+            var timeline = document.getElementById('errDetailTimelineContainer');
+            timeline.innerHTML = '';
+            var historyList = [];
+            try {
+                historyList = JSON.parse(d.history || '[]');
+            } catch (e) {}
+
+            if (!historyList.length) {
+                var emptyDiv = document.createElement('div');
+                emptyDiv.className = 'text-muted small';
+                emptyDiv.textContent = 'No routing transitions recorded yet.';
+                timeline.appendChild(emptyDiv);
+            } else {
+                historyList.forEach(function(item) {
+                    var stepDiv = document.createElement('div');
+                    stepDiv.className = 'audit-step';
+
+                    var marker = document.createElement('div');
+                    marker.className = 'audit-marker' + (item.ToStage === 'Resolved' ? ' resolved' : '');
+                    stepDiv.appendChild(marker);
+
+                    var header = document.createElement('div');
+                    header.className = 'd-flex align-items-center justify-content-between mb-1';
+                    var title = document.createElement('span');
+                    title.className = 'fw-bold small text-dark';
+                    title.textContent = (item.FromStage || '') + ' → ' + (item.ToStage || '');
+                    var ts = document.createElement('span');
+                    ts.className = 'text-muted font-monospace';
+                    ts.style.fontSize = '11px';
+                    ts.textContent = item.Timestamp ? new Date(item.Timestamp).toLocaleString() : '';
+                    header.append(title, ts);
+                    stepDiv.appendChild(header);
+
+                    var actorDiv = document.createElement('div');
+                    actorDiv.className = 'small text-muted mb-1';
+                    actorDiv.textContent = 'Actor: ' + (item.Actor || '');
+                    stepDiv.appendChild(actorDiv);
+
+                    if (item.Note) {
+                        var noteDiv = document.createElement('div');
+                        noteDiv.className = 'small bg-light p-2 rounded border text-dark';
+                        noteDiv.textContent = item.Note;
+                        stepDiv.appendChild(noteDiv);
+                    }
+
+                    timeline.appendChild(stepDiv);
+                });
+            }
+
+            new bootstrap.Modal(document.getElementById('errorDetailModal')).show();
         }
     </script>
 }

@@ -11,10 +11,29 @@
             : "asc";
     string SortIcon(string col)
     {
-        if (!string.Equals(Model.SortBy, col, StringComparison.OrdinalIgnoreCase)) return "↕";
-        return string.Equals(Model.SortDir, "asc", StringComparison.OrdinalIgnoreCase) ? "↑" : "↓";
+        if (!string.Equals(Model.SortBy, col, StringComparison.OrdinalIgnoreCase)) return "";
+        return string.Equals(Model.SortDir, "asc", StringComparison.OrdinalIgnoreCase) ? "▲" : "▼";
+    }
+    string YardPillClass(string? yard) => (yard ?? "").Trim() switch
+    {
+        "Shep North" => "yard-shep-north",
+        "Shep South" => "yard-shep-south",
+        "Fulton" => "yard-fulton",
+        "Leduc" => "yard-leduc",
+        _ => "yard-all"
+    };
+    string RowToneClass(string? status)
+    {
+        if (string.IsNullOrWhiteSpace(status)) return "kit-row-open";
+        if (status.StartsWith("Open", StringComparison.OrdinalIgnoreCase)) return "kit-row-open";
+        if (status.StartsWith("In Progress", StringComparison.OrdinalIgnoreCase)) return "kit-row-progress";
+        if (status.StartsWith("Staged", StringComparison.OrdinalIgnoreCase)) return "kit-row-review";
+        return "kit-row-complete";
     }
     var activeFilter = (Model.StatusFilter ?? "All").Trim();
+    bool hasFilters = !string.IsNullOrWhiteSpace(Model.SearchTerm)
+                      || !activeFilter.Equals("All", StringComparison.OrdinalIgnoreCase)
+                      || (!string.IsNullOrWhiteSpace(Model.YardFilter) && !Model.YardFilter.Equals("all", StringComparison.OrdinalIgnoreCase));
     var locationsJson = JsonSerializer.Serialize(YardLocationsCatalog.AllLocations);
     var containerTypesJson = JsonSerializer.Serialize(YardLocationsCatalog.KitContainerTypes);
     var departmentsJson = JsonSerializer.Serialize(YardLocationsCatalog.DestinationDepartments);
@@ -23,12 +42,20 @@
 
 <link rel="stylesheet" href="~/css/kitting-log.css" asp-append-version="true" />
 
-<div class="container-fluid py-3">
+<div class="kit-page-wrap">
     <!-- Page Header -->
-    <div class="hs-page-header d-flex flex-wrap justify-content-between align-items-start gap-3 mb-3">
-        <div>
+    <div class="kit-header">
+        <div class="kit-header-main">
+            <nav aria-label="breadcrumb">
+                <ol class="breadcrumb mb-1 small">
+                    <li class="breadcrumb-item"><a asp-page="/ReportingDashboard">Reporting Dashboard</a></li>
+                    <li class="breadcrumb-item active" aria-current="page">Kitting &amp; Staging Log</li>
+                </ol>
+            </nav>
             <div class="d-flex align-items-center gap-2 flex-wrap">
-                <h1 class="h3 mb-0 fw-bold">Kitting &amp; Staging Log</h1>
+                <h1 class="h3 mb-0 fw-bold">
+                    <i class="bi bi-box-seam-fill text-amber me-2"></i>Kitting &amp; Staging Log
+                </h1>
                 <span class="badge bg-secondary-subtle text-secondary-emphasis border">Reverse Receiving Workflow</span>
                 <span class="badge bg-info-subtle text-info-emphasis border">@Model.CurrentPersona.RoleTitle</span>
                 @if (!string.IsNullOrWhiteSpace(Model.ActiveClient) || !string.IsNullOrWhiteSpace(Model.ActiveJob))
@@ -42,175 +69,226 @@
                 Keyed by <strong>BOL / Packing Slip #</strong> (single-job invariant). Pick shop stock into containers, assign canonical staging locations for live Inventory sync, and route to Materials Admin for custody-exit sign-off.
             </p>
         </div>
-        <div class="d-flex align-items-center gap-2">
-            <a asp-page="/Shipping" class="btn btn-sm btn-outline-secondary">
-                Go to Shipping / Create Pick List
+        <div class="kit-header-actions">
+            <a asp-page="/InventoryLog" class="btn btn-sm btn-outline-secondary d-flex align-items-center gap-1">
+                <i class="bi bi-boxes"></i><span>Inventory Cart</span>
+            </a>
+            <a asp-page="/Shipping" class="btn btn-sm btn-outline-primary d-flex align-items-center gap-1">
+                <i class="bi bi-truck"></i><span>Shipping / Pick Lists</span>
             </a>
         </div>
     </div>
 
     @if (!string.IsNullOrWhiteSpace(Model.StatusMessage))
     {
-        <div class="alert alert-success alert-dismissible fade show py-2 small fw-semibold" role="alert">
-            @Model.StatusMessage
+        <div class="alert alert-success alert-dismissible fade show py-2 small fw-semibold mb-3" role="alert">
+            <i class="bi bi-check-circle-fill me-1"></i>@Model.StatusMessage
             <button type="button" class="btn-close btn-sm" data-bs-dismiss="alert" aria-label="Close"></button>
         </div>
     }
     @if (!string.IsNullOrWhiteSpace(Model.ErrorMessage))
     {
-        <div class="alert alert-danger alert-dismissible fade show py-2 small fw-semibold" role="alert">
-            @Model.ErrorMessage
+        <div class="alert alert-danger alert-dismissible fade show py-2 small fw-semibold mb-3" role="alert">
+            <i class="bi bi-exclamation-triangle-fill me-1"></i>@Model.ErrorMessage
             <button type="button" class="btn-close btn-sm" data-bs-dismiss="alert" aria-label="Close"></button>
         </div>
     }
 
-    <!-- KPI Strip -->
-    <div class="alstar-metric-strip row g-2 mb-3">
-        <div class="col-6 col-lg-3">
-            <a asp-page="/KittingLog" asp-route-StatusFilter="Open" asp-route-SearchTerm="@Model.SearchTerm"
-               class="alstar-metric-card kit-open kit-metric-card d-block p-3 rounded border @(activeFilter.Equals("Open", StringComparison.OrdinalIgnoreCase) ? "kit-metric-active" : "")">
-                <div class="small text-muted fw-semibold text-uppercase">Open Pick Lists</div>
-                <div class="fs-3 fw-bold mt-1">@Model.OpenCount</div>
-                <div class="alstar-metric-sub">Awaiting kitter pickup</div>
-            </a>
-        </div>
-        <div class="col-6 col-lg-3">
-            <a asp-page="/KittingLog" asp-route-StatusFilter="InProgress" asp-route-SearchTerm="@Model.SearchTerm"
-               class="alstar-metric-card kit-progress kit-metric-card d-block p-3 rounded border @(activeFilter.Equals("InProgress", StringComparison.OrdinalIgnoreCase) ? "kit-metric-active" : "")">
-                <div class="d-flex justify-content-between align-items-center">
-                    <span class="small text-muted fw-semibold text-uppercase">In Progress Kitting</span>
+    <!-- 4-Card Interactive KPI Grid -->
+    <div class="kit-kpi-grid">
+        <a asp-page="/KittingLog" asp-route-StatusFilter="Open" asp-route-SearchTerm="@Model.SearchTerm" asp-route-YardFilter="@Model.YardFilter"
+           class="kit-kpi-card kit-open @(activeFilter.Equals("Open", StringComparison.OrdinalIgnoreCase) ? "kit-metric-active" : "")">
+            <div class="kit-kpi-meta">
+                <div class="kit-kpi-label">Open Pick Lists</div>
+                <div class="kit-kpi-value-row">
+                    <span class="kit-kpi-value">@Model.OpenCount</span>
+                </div>
+                <div class="kit-kpi-sub">Awaiting kitter pickup</div>
+            </div>
+            <span class="kit-kpi-icon icon-open"><i class="bi bi-clipboard2-check"></i></span>
+        </a>
+
+        <a asp-page="/KittingLog" asp-route-StatusFilter="InProgress" asp-route-SearchTerm="@Model.SearchTerm" asp-route-YardFilter="@Model.YardFilter"
+           class="kit-kpi-card kit-progress @(activeFilter.Equals("InProgress", StringComparison.OrdinalIgnoreCase) ? "kit-metric-active" : "")">
+            <div class="kit-kpi-meta">
+                <div class="kit-kpi-label">In Progress Kitting</div>
+                <div class="kit-kpi-value-row">
+                    <span class="kit-kpi-value">@Model.InProgressCount</span>
                     @if (Model.ConflictCount > 0)
                     {
                         <span class="kit-conflict-pill">@Model.ConflictCount Conflict</span>
                     }
                 </div>
-                <div class="fs-3 fw-bold mt-1">@Model.InProgressCount</div>
-                <div class="alstar-metric-sub">Live staged in Inventory</div>
-            </a>
-        </div>
-        <div class="col-6 col-lg-3">
-            <a asp-page="/KittingLog" asp-route-StatusFilter="PendingReview" asp-route-SearchTerm="@Model.SearchTerm"
-               class="alstar-metric-card kit-review kit-metric-card d-block p-3 rounded border @(activeFilter.Equals("PendingReview", StringComparison.OrdinalIgnoreCase) ? "kit-metric-active" : "")">
-                <div class="small text-muted fw-semibold text-uppercase">Staged — Pending Admin Review</div>
-                <div class="fs-3 fw-bold mt-1">@Model.PendingReviewCount</div>
-                <div class="alstar-metric-sub">Awaiting custody sign-off</div>
-            </a>
-        </div>
-        <div class="col-6 col-lg-3">
-            <a asp-page="/KittingLog" asp-route-StatusFilter="ApprovedComplete" asp-route-SearchTerm="@Model.SearchTerm"
-               class="alstar-metric-card kit-complete kit-metric-card d-block p-3 rounded border @(activeFilter.Equals("ApprovedComplete", StringComparison.OrdinalIgnoreCase) ? "kit-metric-active" : "")">
-                <div class="small text-muted fw-semibold text-uppercase">Approved / Complete</div>
-                <div class="fs-3 fw-bold mt-1">@Model.ApprovedCompleteCount</div>
-                <div class="alstar-metric-sub">Ready for Driver or Released</div>
-            </a>
-        </div>
+                <div class="kit-kpi-sub">Live staged in Inventory</div>
+            </div>
+            <span class="kit-kpi-icon icon-progress"><i class="bi bi-box-seam"></i></span>
+        </a>
+
+        <a asp-page="/KittingLog" asp-route-StatusFilter="PendingReview" asp-route-SearchTerm="@Model.SearchTerm" asp-route-YardFilter="@Model.YardFilter"
+           class="kit-kpi-card kit-review @(activeFilter.Equals("PendingReview", StringComparison.OrdinalIgnoreCase) ? "kit-metric-active" : "")">
+            <div class="kit-kpi-meta">
+                <div class="kit-kpi-label">Pending Admin Review</div>
+                <div class="kit-kpi-value-row">
+                    <span class="kit-kpi-value">@Model.PendingReviewCount</span>
+                </div>
+                <div class="kit-kpi-sub">Awaiting custody sign-off</div>
+            </div>
+            <span class="kit-kpi-icon icon-review"><i class="bi bi-person-badge"></i></span>
+        </a>
+
+        <a asp-page="/KittingLog" asp-route-StatusFilter="ApprovedComplete" asp-route-SearchTerm="@Model.SearchTerm" asp-route-YardFilter="@Model.YardFilter"
+           class="kit-kpi-card kit-complete @(activeFilter.Equals("ApprovedComplete", StringComparison.OrdinalIgnoreCase) ? "kit-metric-active" : "")">
+            <div class="kit-kpi-meta">
+                <div class="kit-kpi-label">Approved / Complete</div>
+                <div class="kit-kpi-value-row">
+                    <span class="kit-kpi-value">@Model.ApprovedCompleteCount</span>
+                </div>
+                <div class="kit-kpi-sub">Ready for Driver or Released</div>
+            </div>
+            <span class="kit-kpi-icon icon-complete"><i class="bi bi-check2-circle"></i></span>
+        </a>
     </div>
 
     <!-- Search & Status Filter Toolbar -->
-    <div class="hs-toolbar card mb-3">
-        <div class="card-body py-2 px-3 d-flex flex-wrap align-items-center justify-content-between gap-2">
-            <div class="kit-filter-tabs">
-                <a asp-page="/KittingLog" asp-route-StatusFilter="All" asp-route-SearchTerm="@Model.SearchTerm"
-                   class="kit-filter-tab @(activeFilter.Equals("All", StringComparison.OrdinalIgnoreCase) ? "active" : "")">All</a>
-                <a asp-page="/KittingLog" asp-route-StatusFilter="Open" asp-route-SearchTerm="@Model.SearchTerm"
-                   class="kit-filter-tab @(activeFilter.Equals("Open", StringComparison.OrdinalIgnoreCase) ? "active" : "")">Open Pick Lists</a>
-                <a asp-page="/KittingLog" asp-route-StatusFilter="InProgress" asp-route-SearchTerm="@Model.SearchTerm"
-                   class="kit-filter-tab @(activeFilter.Equals("InProgress", StringComparison.OrdinalIgnoreCase) ? "active" : "")">In Progress</a>
-                <a asp-page="/KittingLog" asp-route-StatusFilter="PendingReview" asp-route-SearchTerm="@Model.SearchTerm"
-                   class="kit-filter-tab @(activeFilter.Equals("PendingReview", StringComparison.OrdinalIgnoreCase) ? "active" : "")">Pending Admin Review</a>
-                <a asp-page="/KittingLog" asp-route-StatusFilter="ApprovedComplete" asp-route-SearchTerm="@Model.SearchTerm"
-                   class="kit-filter-tab @(activeFilter.Equals("ApprovedComplete", StringComparison.OrdinalIgnoreCase) ? "active" : "")">Approved / Complete</a>
-            </div>
-
-            <form method="get" class="d-flex align-items-center gap-2 flex-grow-1 flex-md-grow-0">
-                <input type="hidden" name="StatusFilter" value="@Model.StatusFilter" />
-                <input type="hidden" name="SortBy" value="@Model.SortBy" />
-                <input type="hidden" name="SortDir" value="@Model.SortDir" />
-                @if (Model.CurrentPersona.IsDevAdmin)
+    <div class="kit-toolbar">
+        <div class="kit-filter-tabs" role="tablist" aria-label="Kitting Status Filter">
+            <a asp-page="/KittingLog" asp-route-StatusFilter="All" asp-route-SearchTerm="@Model.SearchTerm" asp-route-YardFilter="@Model.YardFilter"
+               class="kit-filter-tab @(activeFilter.Equals("All", StringComparison.OrdinalIgnoreCase) ? "active" : "")">All</a>
+            <a asp-page="/KittingLog" asp-route-StatusFilter="Open" asp-route-SearchTerm="@Model.SearchTerm" asp-route-YardFilter="@Model.YardFilter"
+               class="kit-filter-tab @(activeFilter.Equals("Open", StringComparison.OrdinalIgnoreCase) ? "active" : "")">
+                Open Pick Lists
+                @if (Model.OpenCount > 0)
                 {
-                    <select name="YardFilter" class="form-select form-select-sm" style="max-width: 170px;" aria-label="Filter by Yard" onchange="this.form.submit()">
-                        <option value="all" selected="@(string.Equals(Model.YardFilter, "all", StringComparison.OrdinalIgnoreCase))">All 4 Yards</option>
-                        @foreach (var y in Model.YardOptions)
-                        {
-                            <option value="@y" selected="@(string.Equals(Model.YardFilter, y, StringComparison.OrdinalIgnoreCase))">@y</option>
-                        }
-                    </select>
+                    <span class="badge rounded-pill bg-primary">@Model.OpenCount</span>
                 }
+            </a>
+            <a asp-page="/KittingLog" asp-route-StatusFilter="InProgress" asp-route-SearchTerm="@Model.SearchTerm" asp-route-YardFilter="@Model.YardFilter"
+               class="kit-filter-tab @(activeFilter.Equals("InProgress", StringComparison.OrdinalIgnoreCase) ? "active" : "")">
+                In Progress
+                @if (Model.InProgressCount > 0)
+                {
+                    <span class="badge rounded-pill bg-warning text-dark">@Model.InProgressCount</span>
+                }
+            </a>
+            <a asp-page="/KittingLog" asp-route-StatusFilter="PendingReview" asp-route-SearchTerm="@Model.SearchTerm" asp-route-YardFilter="@Model.YardFilter"
+               class="kit-filter-tab @(activeFilter.Equals("PendingReview", StringComparison.OrdinalIgnoreCase) ? "active" : "")">
+                Pending Admin Review
+                @if (Model.PendingReviewCount > 0)
+                {
+                    <span class="badge rounded-pill bg-info text-dark">@Model.PendingReviewCount</span>
+                }
+            </a>
+            <a asp-page="/KittingLog" asp-route-StatusFilter="ApprovedComplete" asp-route-SearchTerm="@Model.SearchTerm" asp-route-YardFilter="@Model.YardFilter"
+               class="kit-filter-tab @(activeFilter.Equals("ApprovedComplete", StringComparison.OrdinalIgnoreCase) ? "active" : "")">
+                Approved / Complete
+                @if (Model.ApprovedCompleteCount > 0)
+                {
+                    <span class="badge rounded-pill bg-success">@Model.ApprovedCompleteCount</span>
+                }
+            </a>
+        </div>
+
+        <form method="get" class="kit-filter-form">
+            <input type="hidden" name="StatusFilter" value="@Model.StatusFilter" />
+            <input type="hidden" name="SortBy" value="@Model.SortBy" />
+            <input type="hidden" name="SortDir" value="@Model.SortDir" />
+            @if (Model.CurrentPersona.IsDevAdmin)
+            {
+                <select name="YardFilter" class="form-select form-select-sm kit-yard-select" aria-label="Filter by Yard" onchange="this.form.submit()">
+                    <option value="all" selected="@(string.Equals(Model.YardFilter, "all", StringComparison.OrdinalIgnoreCase))">All 4 Yards</option>
+                    @foreach (var y in Model.YardOptions)
+                    {
+                        <option value="@y" selected="@(string.Equals(Model.YardFilter, y, StringComparison.OrdinalIgnoreCase))">@y</option>
+                    }
+                </select>
+            }
+            <div class="input-group input-group-sm kit-search-group">
                 <input type="search"
                        name="SearchTerm"
                        value="@Model.SearchTerm"
-                       class="form-control form-control-sm"
-                       style="min-width: 260px;"
-                       placeholder="Search BOL #, Job #, BOM ID, Desc, Ship To, Custody..." />
-                <button type="submit" class="btn btn-sm btn-primary">Search</button>
-                @if (!string.IsNullOrWhiteSpace(Model.SearchTerm) || !activeFilter.Equals("All", StringComparison.OrdinalIgnoreCase))
-                {
-                    <a asp-page="/KittingLog" class="btn btn-sm btn-outline-secondary">Reset</a>
-                }
-            </form>
-        </div>
+                       class="form-control"
+                       aria-label="Search Kitting Log"
+                       placeholder="Search BOL #, Job #, BOM, Custody..." />
+                <button type="submit" class="btn btn-primary" title="Search">
+                    <i class="bi bi-search"></i>
+                </button>
+            </div>
+            @if (hasFilters)
+            {
+                <a asp-page="/KittingLog" class="btn btn-sm btn-outline-secondary" title="Reset Filters">
+                    <i class="bi bi-x-lg"></i>
+                </a>
+            }
+        </form>
     </div>
 
-    <!-- Main Kitting Log Table -->
-    <div class="card shadow-sm">
-        <div class="table-responsive">
-            <table class="table table-hover align-middle mb-0 kit-table">
+    <!-- Main Kitting Log Table Card -->
+    <div class="kit-table-card">
+        <div class="kit-table-wrap">
+            <table class="kit-table alstar-table-responsive">
+                <colgroup>
+                    <col class="col-bol" />
+                    <col class="col-job" />
+                    <col class="col-yard" />
+                    <col class="col-dest" />
+                    <col class="col-priority" />
+                    <col class="col-progress" />
+                    <col class="col-containers" />
+                    <col class="col-status" />
+                    <col class="col-actions" />
+                </colgroup>
                 <thead>
-                    <tr class="small text-uppercase text-muted">
-                        <th class="sortable-header">
+                    <tr>
+                        <th class="col-bol sortable-header">
                             <a asp-page="/KittingLog" asp-route-StatusFilter="@Model.StatusFilter" asp-route-SearchTerm="@Model.SearchTerm" asp-route-YardFilter="@Model.YardFilter" asp-route-SortBy="BolNumber" asp-route-SortDir="@NextDir("BolNumber")">
-                                BOL / Packing Slip # @SortIcon("BolNumber")
+                                BOL / Slip # @SortIcon("BolNumber")
                             </a>
                         </th>
-                        <th class="sortable-header">
+                        <th class="col-job sortable-header">
                             <a asp-page="/KittingLog" asp-route-StatusFilter="@Model.StatusFilter" asp-route-SearchTerm="@Model.SearchTerm" asp-route-YardFilter="@Model.YardFilter" asp-route-SortBy="JobNumber" asp-route-SortDir="@NextDir("JobNumber")">
                                 Job # @SortIcon("JobNumber")
                             </a>
                         </th>
-                        <th class="sortable-header">
+                        <th class="col-yard sortable-header">
                             <a asp-page="/KittingLog" asp-route-StatusFilter="@Model.StatusFilter" asp-route-SearchTerm="@Model.SearchTerm" asp-route-YardFilter="@Model.YardFilter" asp-route-SortBy="OriginYard" asp-route-SortDir="@NextDir("OriginYard")">
-                                Origin Yard @SortIcon("OriginYard")
+                                Yard @SortIcon("OriginYard")
                             </a>
                         </th>
-                        <th class="sortable-header">
+                        <th class="col-dest sortable-header">
                             <a asp-page="/KittingLog" asp-route-StatusFilter="@Model.StatusFilter" asp-route-SearchTerm="@Model.SearchTerm" asp-route-YardFilter="@Model.YardFilter" asp-route-SortBy="DestinationDepartment" asp-route-SortDir="@NextDir("DestinationDepartment")">
-                                Dest. Dept / Ship To @SortIcon("DestinationDepartment")
+                                Dest. / Ship To @SortIcon("DestinationDepartment")
                             </a>
                         </th>
-                        <th class="sortable-header">
+                        <th class="col-priority sortable-header">
                             <a asp-page="/KittingLog" asp-route-StatusFilter="@Model.StatusFilter" asp-route-SearchTerm="@Model.SearchTerm" asp-route-YardFilter="@Model.YardFilter" asp-route-SortBy="Priorities" asp-route-SortDir="@NextDir("Priorities")">
                                 Priorities @SortIcon("Priorities")
                             </a>
                         </th>
-                        <th class="sortable-header">
+                        <th class="col-progress sortable-header">
                             <a asp-page="/KittingLog" asp-route-StatusFilter="@Model.StatusFilter" asp-route-SearchTerm="@Model.SearchTerm" asp-route-YardFilter="@Model.YardFilter" asp-route-SortBy="PickedProgress" asp-route-SortDir="@NextDir("PickedProgress")">
-                                Picked / Ordered @SortIcon("PickedProgress")
+                                Picked / Ord @SortIcon("PickedProgress")
                             </a>
                         </th>
-                        <th class="sortable-header">
+                        <th class="col-containers sortable-header">
                             <a asp-page="/KittingLog" asp-route-StatusFilter="@Model.StatusFilter" asp-route-SearchTerm="@Model.SearchTerm" asp-route-YardFilter="@Model.YardFilter" asp-route-SortBy="Containers" asp-route-SortDir="@NextDir("Containers")">
                                 Containers @SortIcon("Containers")
                             </a>
                         </th>
-                        <th class="sortable-header">
+                        <th class="col-status sortable-header">
                             <a asp-page="/KittingLog" asp-route-StatusFilter="@Model.StatusFilter" asp-route-SearchTerm="@Model.SearchTerm" asp-route-YardFilter="@Model.YardFilter" asp-route-SortBy="Status" asp-route-SortDir="@NextDir("Status")">
                                 Status @SortIcon("Status")
                             </a>
                         </th>
-                        <th class="sortable-header">
-                            <a asp-page="/KittingLog" asp-route-StatusFilter="@Model.StatusFilter" asp-route-SearchTerm="@Model.SearchTerm" asp-route-YardFilter="@Model.YardFilter" asp-route-SortBy="RevisionVersion" asp-route-SortDir="@NextDir("RevisionVersion")">
-                                Rev @SortIcon("RevisionVersion")
-                            </a>
-                        </th>
-                        <th class="text-end">Action</th>
+                        <th class="col-actions text-end">Action</th>
                     </tr>
                 </thead>
                 <tbody>
                     @if (Model.Entries.Count == 0)
                     {
                         <tr>
-                            <td colspan="10" class="text-center py-5 text-muted">
-                                No Kitting Pick Lists match your current yard, job scope, or filter.
+                            <td colspan="9" class="text-center py-5 text-muted">
+                                <i class="bi bi-box-seam fs-1 d-block mb-2 opacity-50"></i>
+                                <span>No Kitting Pick Lists match your current yard, job scope, or filter.</span>
                             </td>
                         </tr>
                     }
@@ -223,8 +301,10 @@
                             var totalPicked = item.LineItems.Sum(l => l.QuantityPicked);
                             var hasConflict = item.LineItems.Any(l => l.HasPickedConflict);
                             var previewBoms = string.Join(", ", activeLines.Take(3).Select(l => string.IsNullOrWhiteSpace(l.BomId) ? l.Description : l.BomId));
+                            decimal pct = totalOrdered > 0 ? Math.Min(100m, Math.Round((totalPicked / totalOrdered) * 100m, 1)) : 0m;
+                            var rowClass = $"{RowToneClass(item.Status)}{(hasConflict ? " kit-row-conflict" : "")}";
 
-                            <tr class="@(hasConflict ? "kit-row-conflict" : "")"
+                            <tr class="@rowClass"
                                 data-kitting-row
                                 data-id="@item.Id"
                                 data-bol="@item.BolNumber"
@@ -237,51 +317,102 @@
                                 data-boms="@previewBoms"
                                 data-status="@item.Status"
                                 onclick="window.KittingLogApp.openWorkbench(@item.Id)">
-                                <td>
-                                    <div class="fw-bold font-monospace">@item.BolNumber</div>
-                                    <div class="small text-muted">@item.Type</div>
+
+                                <!-- 1. BOL / Slip # & Revision -->
+                                <td class="col-bol" data-label="BOL / Slip">
+                                    <div>
+                                        <div class="d-flex align-items-center gap-1 flex-wrap">
+                                            <span class="fw-bold font-monospace">@item.BolNumber</span>
+                                            <span class="kit-rev-pill" title="Pick List Revision">v@(item.RevisionVersion)</span>
+                                        </div>
+                                        <div class="kit-subtext">@item.Type</div>
+                                        <div class="kit-compact-meta">
+                                            <span class="kit-subtext font-monospace fw-semibold">Job @item.JobNumber</span>
+                                            <span class="alstar-yard-pill @YardPillClass(item.OriginYard)">
+                                                <span class="alstar-yard-dot"></span>@item.OriginYard
+                                            </span>
+                                        </div>
+                                    </div>
                                 </td>
-                                <td>
-                                    <span class="fw-semibold">@item.JobNumber</span>
-                                    <div class="small text-muted">@item.ClientName</div>
+
+                                <!-- 2. Job # -->
+                                <td class="col-job" data-label="Job #">
+                                    <div>
+                                        <div class="fw-semibold font-monospace">@item.JobNumber</div>
+                                        <div class="kit-subtext">@item.ClientName</div>
+                                    </div>
                                 </td>
-                                <td><span class="badge bg-light text-dark border">@item.OriginYard</span></td>
-                                <td>
-                                    <div class="fw-semibold">@item.DestinationDepartment</div>
-                                    <div class="small text-muted text-truncate" style="max-width: 210px;">@item.ShipTo</div>
-                                    @if (!string.IsNullOrWhiteSpace(item.CustodyTransferredTo))
-                                    {
-                                        <div class="small text-success fw-semibold">↳ @item.CustodyTransferredTo</div>
-                                    }
+
+                                <!-- 3. Origin Yard -->
+                                <td class="col-yard" data-label="Origin Yard">
+                                    <span class="alstar-yard-pill @YardPillClass(item.OriginYard)">
+                                        <span class="alstar-yard-dot"></span>@item.OriginYard
+                                    </span>
                                 </td>
-                                <td><span class="font-monospace small">@item.Priorities</span></td>
-                                <td>
-                                    <div class="fw-bold">@totalPicked.ToString("0.##") / @totalOrdered.ToString("0.##")</div>
-                                    <div class="small text-muted">@activeLines.Count line(s)</div>
+
+                                <!-- 4. Dest. Dept / Ship To -->
+                                <td class="col-dest" data-label="Dest. / Ship To">
+                                    <div>
+                                        <div class="fw-semibold">@item.DestinationDepartment</div>
+                                        <div class="kit-subtext kit-clamp-2" title="@item.ShipTo">@item.ShipTo</div>
+                                        @if (!string.IsNullOrWhiteSpace(item.CustodyTransferredTo))
+                                        {
+                                            <div class="kit-subtext fw-semibold" style="color: var(--accent-emerald);">↳ @item.CustodyTransferredTo</div>
+                                        }
+                                    </div>
                                 </td>
-                                <td class="small">
-                                    @if (item.AssemblyCartCount > 0) { <span class="badge bg-secondary-subtle text-secondary-emphasis border me-1">Cart: @item.AssemblyCartCount</span> }
-                                    @if (item.PalletCount > 0) { <span class="badge bg-secondary-subtle text-secondary-emphasis border me-1">Pallet: @item.PalletCount</span> }
-                                    @if (item.CrateCount > 0) { <span class="badge bg-secondary-subtle text-secondary-emphasis border me-1">Crate: @item.CrateCount</span> }
-                                    @if (item.BoxCount > 0) { <span class="badge bg-secondary-subtle text-secondary-emphasis border">Box: @item.BoxCount</span> }
-                                    @if (item.AssemblyCartCount + item.PalletCount + item.CrateCount + item.BoxCount == 0)
-                                    {
-                                        <span class="text-muted">—</span>
-                                    }
+
+                                <!-- 5. Priorities -->
+                                <td class="col-priority" data-label="Priorities">
+                                    <span class="font-monospace small">@(string.IsNullOrWhiteSpace(item.Priorities) ? "—" : item.Priorities)</span>
                                 </td>
-                                <td>
-                                    <span class="kit-badge @KittingLogModel.GetStatusBadgeClass(item.Status)">@item.Status</span>
-                                    @if (hasConflict)
-                                    {
-                                        <div class="mt-1"><span class="kit-conflict-pill">Admin Conflict</span></div>
-                                    }
+
+                                <!-- 6. Picked / Ordered Progress -->
+                                <td class="col-progress" data-label="Picked / Ordered">
+                                    <div>
+                                        <div class="fw-bold font-monospace">@totalPicked.ToString("0.##") / @totalOrdered.ToString("0.##")</div>
+                                        <div class="kit-progress-track" aria-hidden="true">
+                                            <div class="kit-progress-fill" style="width: @pct.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture)%;"></div>
+                                        </div>
+                                        <div class="kit-subtext">@activeLines.Count line(s)</div>
+                                        <div class="kit-compact-meta kit-container-stack">
+                                            @if (item.AssemblyCartCount > 0) { <span class="kit-container-chip">Cart: @item.AssemblyCartCount</span> }
+                                            @if (item.PalletCount > 0) { <span class="kit-container-chip">Pallet: @item.PalletCount</span> }
+                                            @if (item.CrateCount > 0) { <span class="kit-container-chip">Crate: @item.CrateCount</span> }
+                                            @if (item.BoxCount > 0) { <span class="kit-container-chip">Box: @item.BoxCount</span> }
+                                        </div>
+                                    </div>
                                 </td>
-                                <td>
-                                    <span class="kit-rev-pill">v@(item.RevisionVersion)</span>
+
+                                <!-- 7. Containers -->
+                                <td class="col-containers" data-label="Containers">
+                                    <div class="kit-container-stack">
+                                        @if (item.AssemblyCartCount > 0) { <span class="kit-container-chip">Cart: @item.AssemblyCartCount</span> }
+                                        @if (item.PalletCount > 0) { <span class="kit-container-chip">Pallet: @item.PalletCount</span> }
+                                        @if (item.CrateCount > 0) { <span class="kit-container-chip">Crate: @item.CrateCount</span> }
+                                        @if (item.BoxCount > 0) { <span class="kit-container-chip">Box: @item.BoxCount</span> }
+                                        @if (item.AssemblyCartCount + item.PalletCount + item.CrateCount + item.BoxCount == 0)
+                                        {
+                                            <span class="text-muted small">—</span>
+                                        }
+                                    </div>
                                 </td>
-                                <td class="text-end" onclick="event.stopPropagation()">
+
+                                <!-- 8. Status -->
+                                <td class="col-status" data-label="Status">
+                                    <div>
+                                        <span class="kit-badge @KittingLogModel.GetStatusBadgeClass(item.Status)">@item.Status</span>
+                                        @if (hasConflict)
+                                        {
+                                            <div class="mt-1"><span class="kit-conflict-pill">Admin Conflict</span></div>
+                                        }
+                                    </div>
+                                </td>
+
+                                <!-- 9. Action -->
+                                <td class="col-actions" data-label="Action" onclick="event.stopPropagation()">
                                     <button type="button"
-                                            class="btn btn-sm @(item.Status.StartsWith("Staged") && Model.CanApproveDepartmentExit(item.OriginYard) ? "btn-primary" : "btn-outline-primary")"
+                                            class="btn btn-sm @(item.Status.StartsWith("Staged") && Model.CanApproveDepartmentExit(item.OriginYard) ? "btn-primary" : "btn-outline-primary") fw-semibold"
                                             onclick="window.KittingLogApp.openWorkbench(@item.Id)">
                                         @(item.Status.StartsWith("Staged") ? "Review / Trail" : "Open Workbench")
                                     </button>
@@ -294,8 +425,8 @@
         </div>
     </div>
 
-    <!-- Sticky Bottom Hover Inspector -->
-    <div id="kitHoverInspector" class="kit-hover-inspector">
+    <!-- Sticky Bottom Hover Inspector (Desktop Only) -->
+    <div id="kitHoverInspector" class="kit-hover-inspector d-none d-lg-flex">
         <div>
             <span class="text-muted text-uppercase fw-bold small me-2">Hover Inspector:</span>
             <strong id="insBol">Hover a row</strong>
@@ -315,13 +446,13 @@
 <!-- Kitter Picking Workbench Modal -->
 <div class="modal fade" id="kittingWorkbenchModal" tabindex="-1" aria-labelledby="workbenchModalTitle" aria-hidden="true">
     <div class="modal-dialog modal-xl modal-fullscreen-lg-down modal-dialog-scrollable">
-        <div class="modal-content">
+        <div class="modal-content kit-modal-content">
             <div class="modal-header kit-workbench-header">
-                <div>
-                    <h5 class="modal-title fw-bold mb-0" id="workbenchModalTitle">Kitting Workbench</h5>
-                    <div class="small text-light opacity-75" id="workbenchModalSubtitle">Loading Pick List...</div>
+                <div class="min-w-0">
+                    <h5 class="modal-title fw-bold mb-0 text-truncate" id="workbenchModalTitle">Kitting Workbench</h5>
+                    <div class="small text-light opacity-75 text-truncate" id="workbenchModalSubtitle">Loading Pick List...</div>
                 </div>
-                <div class="d-flex align-items-center gap-2">
+                <div class="d-flex align-items-center gap-2 flex-shrink-0">
                     <span id="wbStatusBadge" class="kit-badge kit-badge-open">Open</span>
                     <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
                 </div>
@@ -384,10 +515,10 @@
                 <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
                     <div id="wbAdminEditInfo" class="small text-muted"></div>
                     <div class="d-flex flex-wrap gap-2 small fw-semibold" id="wbContainers">
-                        <span class="badge bg-secondary-subtle text-secondary-emphasis border">Assembly Carts: <span id="wbCartCount">0</span></span>
-                        <span class="badge bg-secondary-subtle text-secondary-emphasis border">Pallets: <span id="wbPalletCount">0</span></span>
-                        <span class="badge bg-secondary-subtle text-secondary-emphasis border">Crates: <span id="wbCrateCount">0</span></span>
-                        <span class="badge bg-secondary-subtle text-secondary-emphasis border">Boxes: <span id="wbBoxCount">0</span></span>
+                        <span class="kit-container-chip">Assembly Carts: <span id="wbCartCount" class="ms-1">0</span></span>
+                        <span class="kit-container-chip">Pallets: <span id="wbPalletCount" class="ms-1">0</span></span>
+                        <span class="kit-container-chip">Crates: <span id="wbCrateCount" class="ms-1">0</span></span>
+                        <span class="kit-container-chip">Boxes: <span id="wbBoxCount" class="ms-1">0</span></span>
                     </div>
                 </div>
 
@@ -399,17 +530,26 @@
                     <input type="hidden" name="SortBy" value="@Model.SortBy" />
                     <input type="hidden" name="SortDir" value="@Model.SortDir" />
 
-                    <div class="table-responsive border rounded mb-3">
-                        <table class="table table-sm align-middle mb-0">
-                            <thead class="table-light small text-uppercase">
+                    <div class="kit-wb-table-wrap mb-3">
+                        <table class="kit-wb-table">
+                            <colgroup>
+                                <col class="wb-col-bom" />
+                                <col class="wb-col-ord" />
+                                <col class="wb-col-bin" />
+                                <col class="wb-col-heat" />
+                                <col class="wb-col-qty" />
+                                <col class="wb-col-cont" />
+                                <col class="wb-col-stage" />
+                            </colgroup>
+                            <thead>
                                 <tr>
-                                    <th style="min-width: 210px;">BOM ID / Description</th>
-                                    <th>Ordered / On-Hand</th>
-                                    <th>Source Bin</th>
-                                    <th style="min-width: 170px;">Heat #</th>
-                                    <th style="width: 110px;">Qty Picked</th>
-                                    <th style="min-width: 185px;">Container &amp; Kit Loc</th>
-                                    <th style="min-width: 215px;">Stage Location (23 Canonical)</th>
+                                    <th class="wb-col-bom">BOM ID / Description</th>
+                                    <th class="wb-col-ord">Ordered / On-Hand</th>
+                                    <th class="wb-col-bin">Source Bin</th>
+                                    <th class="wb-col-heat">Heat #</th>
+                                    <th class="wb-col-qty">Qty Picked</th>
+                                    <th class="wb-col-cont">Container &amp; Kit Loc</th>
+                                    <th class="wb-col-stage">Stage Location (23 Canonical)</th>
                                 </tr>
                             </thead>
                             <tbody id="wbLinesBody">
@@ -684,21 +824,21 @@
                 const detailHidden = (!detailRequired && !l.stageLocationDetail) ? 'd-none' : '';
 
                 return `<tr class="${rowCls}" data-line-row data-line-id="${l.id}">
-                    <td>
+                    <td class="wb-col-bom" data-label="BOM / Item">
                         <input type="hidden" name="lines[${idx}].KittingLineItemId" value="${l.id}" />
                         <div class="fw-bold font-monospace small">${esc(l.bomId || 'CUSTOM')}</div>
                         <div class="small">${esc(l.description)}</div>
                         <div class="mt-1">${diffBadges}</div>
                         ${l.adminEditNote ? `<div class="small text-muted fst-italic mt-1">${esc(l.adminEditNote)}</div>` : ''}
                     </td>
-                    <td>
+                    <td class="wb-col-ord" data-label="Ordered / Avail">
                         <div class="fw-bold">${l.quantityOrdered} <span class="text-muted small">${esc(l.unit)}</span></div>
                         <div class="small ${l.availableOnHand > 0 ? 'text-success' : 'text-muted'}" data-avail-label="${l.id}">
                             ${l.isCustomLine ? 'Custom (no ledger)' : `Avail: ${l.availableOnHand}`}
                         </div>
                     </td>
-                    <td class="small font-monospace">${esc(l.sourceBinLocation || '—')}</td>
-                    <td>
+                    <td class="wb-col-bin small font-monospace" data-label="Source Bin">${esc(l.sourceBinLocation || '—')}</td>
+                    <td class="wb-col-heat" data-label="Heat #">
                         <input type="text"
                                name="lines[${idx}].SelectedHeatNumber"
                                value="${esc(l.selectedHeatNumber)}"
@@ -708,7 +848,7 @@
                                ${disabledAttr} />
                         <div class="mt-1">${heatChips}</div>
                     </td>
-                    <td>
+                    <td class="wb-col-qty" data-label="Qty Picked">
                         <input type="number"
                                name="lines[${idx}].QuantityPicked"
                                value="${l.quantityPicked}"
@@ -720,7 +860,7 @@
                                class="form-control form-control-sm fw-bold"
                                ${disabledAttr} />
                     </td>
-                    <td>
+                    <td class="wb-col-cont" data-label="Container &amp; Kit Loc">
                         <select name="lines[${idx}].KitContainerType"
                                 class="form-select form-select-sm mb-1"
                                 data-container-type
@@ -735,7 +875,7 @@
                                data-kit-location
                                ${disabledAttr} />
                     </td>
-                    <td>
+                    <td class="wb-col-stage" data-label="Stage Location">
                         <div data-yard-location-group>
                             <select name="lines[${idx}].StageBaseLocation"
                                     class="form-select form-select-sm mb-1"
@@ -829,7 +969,7 @@
                         <strong>${esc(ev.action)}</strong>
                         <span class="text-muted">${esc(ts)}</span>
                     </div>
-                    <div class="text-muted">${esc(ev.actorName)} <span class="badge bg-light text-dark border ms-1">${esc(ev.actorRole)}</span></div>
+                    <div class="text-muted">${esc(ev.actorName)} <span class="kit-rev-pill ms-1">${esc(ev.actorRole)}</span></div>
                     <div>${esc(ev.details)}</div>
                 </div>`;
             }).join('');

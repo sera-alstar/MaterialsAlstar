@@ -60,3 +60,135 @@
     color: #6ee7b7 !important;
     border-color: rgba(16, 185, 129, 0.35) !important;
 }
+
+/* ==========================================================================
+   3-Tier Responsive Inspection Log & Admin Queue Tables (Zero H-Scroll)
+   ========================================================================== */
+.rec-clamp-2 {
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    line-height: 1.3;
+}
+
+.rec-compact-meta {
+    display: none;
+    font-size: 11px;
+    color: var(--text-muted);
+    line-height: 1.3;
+}
+
+table.rec-table,
+table.rec-admin-table,
+table.rec-pending-table {
+    width: 100%;
+    table-layout: fixed;
+}
+
+table.rec-table thead th,
+table.rec-table tbody td,
+table.rec-admin-table thead th,
+table.rec-admin-table tbody td,
+table.rec-pending-table thead th,
+table.rec-pending-table tbody td {
+    max-width: none !important;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+    vertical-align: middle;
+}
+
+/* Main Inspection Table: 7 cols = 100% */
+.col-rec-id      { width: 16%; }
+.col-rec-po      { width: 15%; }
+.col-rec-vendor  { width: 17%; }
+.col-rec-pkg     { width: 12%; }
+.col-rec-staging { width: 14%; }
+.col-rec-status  { width: 12%; }
+.col-rec-actions { width: 14%; }
+
+/* Admin Review Queue: 6 cols = 100% */
+.col-ra-id        { width: 15%; }
+.col-ra-vendor    { width: 19%; }
+.col-ra-inspector { width: 14%; }
+.col-ra-time      { width: 15%; }
+.col-ra-notes     { width: 20%; }
+.col-ra-action    { width: 17%; }
+
+/* Ad-hoc Pending Check-In Queue: 7 cols = 100% */
+.col-rp-key    { width: 14%; }
+.col-rp-vendor { width: 17%; }
+.col-rp-docs   { width: 14%; }
+.col-rp-pkg    { width: 14%; }
+.col-rp-stage  { width: 13%; }
+.col-rp-notes  { width: 14%; }
+.col-rp-action { width: 14%; }
+
+.rec-actions-cluster {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 4px;
+}
+
+.rec-actions-cluster .btn-sm {
+    padding: 3px 8px;
+    font-size: 11px;
+    font-weight: 600;
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    white-space: nowrap;
+}
+
+/* Tier B: Half-Desktop / Split-Screen & Tablet (768px - 1279.98px) */
+@media (min-width: 768px) and (max-width: 1279.98px) {
+    th.col-rec-pkg,
+    td.col-rec-pkg,
+    col.col-rec-pkg,
+    th.col-ra-notes,
+    td.col-ra-notes,
+    col.col-ra-notes,
+    th.col-rp-notes,
+    td.col-rp-notes,
+    col.col-rp-notes {
+        display: none;
+    }
+
+    .col-rec-id      { width: 18%; }
+    .col-rec-po      { width: 16%; }
+    .col-rec-vendor  { width: 19%; }
+    .col-rec-staging { width: 16%; }
+    .col-rec-status  { width: 14%; }
+    .col-rec-actions { width: 17%; }
+
+    .col-ra-id        { width: 18%; }
+    .col-ra-vendor    { width: 24%; }
+    .col-ra-inspector { width: 17%; }
+    .col-ra-time      { width: 19%; }
+    .col-ra-action    { width: 22%; }
+
+    .col-rp-key    { width: 17%; }
+    .col-rp-vendor { width: 20%; }
+    .col-rp-docs   { width: 16%; }
+    .col-rp-pkg    { width: 15%; }
+    .col-rp-stage  { width: 15%; }
+    .col-rp-action { width: 17%; }
+
+    .rec-compact-meta {
+        display: block;
+    }
+}
+
+/* Tier C: Mobile Field Cards (< 767.98px) */
+@media (max-width: 767.98px) {
+    .rec-compact-meta {
+        display: none;
+    }
+
+    .rec-actions-cluster {
+        width: 100%;
+        justify-content: flex-end;
+    }
+}

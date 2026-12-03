@@ -41,4 +41,7 @@ public class KittingLineItem
     public string? LastPickedBy { get; set; }
     public DateTime? LastPickedAt { get; set; }
     public string? Notes { get; set; }
+    public string InventoryId { get; set; } = string.Empty;
+    public string OrderId { get; set; } = string.Empty;
+    public string CustomFieldsJson { get; set; } = string.Empty;
 }

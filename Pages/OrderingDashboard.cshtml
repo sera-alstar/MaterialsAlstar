@@ -1,0 +1,696 @@
+@page
+@model MaterialsAlstar.Pages.OrderingDashboardModel
+@{
+    ViewData["Title"] = "Ordering Dashboard";
+
+    string StageBadgeClass(string? stage) => (stage ?? "Ordered").Trim().ToLowerInvariant() switch
+    {
+        "requested" => "stage-requested",
+        "quoting" => "stage-quoting",
+        "direct to site" => "stage-site",
+        "cancelled" => "stage-cancelled",
+        _ => "stage-ordered"
+    };
+}
+
+<link rel="stylesheet" href="~/css/ordering-dashboard.css" asp-append-version="true" />
+
+<div class="container-fluid px-3 px-lg-4 py-3">
+    <!-- Top Header -->
+    <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-3 pb-3 border-bottom">
+        <div>
+            <nav aria-label="breadcrumb">
+                <ol class="breadcrumb mb-1 small">
+                    <li class="breadcrumb-item"><a asp-page="/ReportingDashboard">Reporting Dashboard</a></li>
+                    <li class="breadcrumb-item active" aria-current="page">Ordering Dashboard</li>
+                </ol>
+            </nav>
+            <div class="d-flex flex-wrap align-items-center gap-2">
+                <h1 class="h3 mb-0 fw-bold">
+                    <i class="bi bi-clipboard2-plus-fill text-amber me-2"></i>Ordering Dashboard
+                </h1>
+                <span class="badge @(Model.IsLiveMode ? "bg-success" : "bg-warning text-dark")">
+                    <i class="bi @(Model.IsLiveMode ? "bi-broadcast" : "bi-flask") me-1"></i>@(Model.IsLiveMode ? "LIVE DB (Auto-Saved)" : "TEST MOCK DB")
+                </span>
+                <span class="badge bg-info-subtle text-info-emphasis border border-info-subtle">
+                    @Model.CurrentPersona.RoleTitle
+                </span>
+            </div>
+            <p class="text-muted small mb-0 mt-1">
+                Upstream order requests (PC / PM / Drafting) and SCM procurement (Quotes, Vendors, PO #, Next Expected &amp; Fulfillment dates). Issued orders flow straight into <strong>Expected Receiving</strong>.
+            </p>
+        </div>
+
+        <div class="d-flex flex-wrap gap-2">
+            <a asp-page="/OrderingLog" class="btn btn-outline-primary btn-sm">
+                <i class="bi bi-clock-history me-1"></i>Expected Receiving Queue
+            </a>
+            <button type="button" class="btn btn-warning fw-bold btn-sm text-dark" onclick="openCreateOrderModal()">
+                <i class="bi bi-plus-circle-fill me-1"></i>New Order / Request
+            </button>
+        </div>
+    </div>
+
+    @if (TempData["SuccessMessage"] != null)
+    {
+        <div class="alert alert-success alert-dismissible fade show py-2 small" role="alert">
+            <i class="bi bi-check-circle-fill me-1"></i>@TempData["SuccessMessage"]
+            <button type="button" class="btn-close btn-sm" data-bs-dismiss="alert"></button>
+        </div>
+    }
+    @if (TempData["WarningMessage"] != null)
+    {
+        <div class="alert alert-warning alert-dismissible fade show py-2 small" role="alert">
+            <i class="bi bi-exclamation-triangle-fill me-1"></i>@TempData["WarningMessage"]
+            <button type="button" class="btn-close btn-sm" data-bs-dismiss="alert"></button>
+        </div>
+    }
+
+    <!-- KPI Strip -->
+    <div class="row g-2 mb-3">
+        <div class="col-6 col-md-4 col-lg-2">
+            <a asp-page="/OrderingDashboard" asp-route-Tab="all" class="ord-kpi-tile @(Model.Tab == "all" ? "active" : "")">
+                <div class="small text-muted fw-semibold">All Orders</div>
+                <div class="h4 mb-0 fw-bold font-monospace">@Model.TotalOrdersCount</div>
+            </a>
+        </div>
+        <div class="col-6 col-md-4 col-lg-2">
+            <a asp-page="/OrderingDashboard" asp-route-Tab="requests" class="ord-kpi-tile @(Model.Tab == "requests" ? "active" : "")">
+                <div class="small text-muted fw-semibold">Requests / Quoting</div>
+                <div class="h4 mb-0 fw-bold font-monospace text-warning">@Model.RequestsAndQuotingCount</div>
+            </a>
+        </div>
+        <div class="col-6 col-md-4 col-lg-2">
+            <a asp-page="/OrderingDashboard" asp-route-Tab="ordered" class="ord-kpi-tile @(Model.Tab == "ordered" ? "active" : "")">
+                <div class="small text-muted fw-semibold">In Expected Receiving</div>
+                <div class="h4 mb-0 fw-bold font-monospace text-success">@Model.OrderedOpenCount</div>
+            </a>
+        </div>
+        <div class="col-6 col-md-4 col-lg-2">
+            <a asp-page="/OrderingDashboard" asp-route-Tab="partial" class="ord-kpi-tile @(Model.Tab == "partial" ? "active" : "")">
+                <div class="small text-muted fw-semibold">Partial / OS&amp;D</div>
+                <div class="h4 mb-0 fw-bold font-monospace text-info">@Model.PartialOrOsdCount</div>
+            </a>
+        </div>
+        <div class="col-6 col-md-4 col-lg-2">
+            <a asp-page="/OrderingDashboard" asp-route-Tab="site" class="ord-kpi-tile @(Model.Tab == "site" ? "active" : "")">
+                <div class="small text-muted fw-semibold">Direct to Site (S)</div>
+                <div class="h4 mb-0 fw-bold font-monospace text-primary">@Model.DirectToSiteCount</div>
+            </a>
+        </div>
+        <div class="col-6 col-md-4 col-lg-2">
+            <a asp-page="/OrderingDashboard" asp-route-Tab="fulfilled" class="ord-kpi-tile @(Model.Tab == "fulfilled" ? "active" : "")">
+                <div class="small text-muted fw-semibold">Fulfilled</div>
+                <div class="h4 mb-0 fw-bold font-monospace text-secondary">@Model.FulfilledCount</div>
+            </a>
+        </div>
+    </div>
+
+    <!-- Filter Bar -->
+    <div class="card shadow-sm mb-3">
+        <div class="card-body py-2 px-3">
+            <form method="get" class="row g-2 align-items-center">
+                <input type="hidden" name="Tab" value="@Model.Tab" />
+                <div class="col-md-4">
+                    <input type="text" name="SearchTerm" value="@Model.SearchTerm" class="form-control form-control-sm" placeholder="Search ORD ID, Job #, PO #, Quote #, Vendor, BOM..." />
+                </div>
+                <div class="col-6 col-md-2">
+                    <select name="PurchaserFilter" class="form-select form-select-sm" onchange="this.form.submit()">
+                        <option value="all">All Purchasers</option>
+                        <option value="AS" selected="@(Model.PurchaserFilter == "AS")">AS — Alstar Supplied</option>
+                        <option value="CS" selected="@(Model.PurchaserFilter == "CS")">CS — Client Supplied</option>
+                    </select>
+                </div>
+                <div class="col-6 col-md-2">
+                    <select name="YardCodeFilter" class="form-select form-select-sm" onchange="this.form.submit()">
+                        <option value="all">All Yards &amp; Site</option>
+                        @foreach (var opt in OrderingDashboardModel.OrderingYardOptions)
+                        {
+                            <option value="@opt.Code" selected="@(Model.YardCodeFilter == opt.Code)">@opt.Label</option>
+                        }
+                    </select>
+                </div>
+                <div class="col-md-4 d-flex gap-2 justify-content-md-end">
+                    <button type="submit" class="btn btn-sm btn-primary"><i class="bi bi-search me-1"></i>Filter</button>
+                    @if (!string.IsNullOrEmpty(Model.SearchTerm) || !string.IsNullOrEmpty(Model.PurchaserFilter) && Model.PurchaserFilter != "all" || !string.IsNullOrEmpty(Model.YardCodeFilter) && Model.YardCodeFilter != "all")
+                    {
+                        <a asp-page="/OrderingDashboard" asp-route-Tab="@Model.Tab" class="btn btn-sm btn-outline-secondary">Clear</a>
+                    }
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Orders Table -->
+    <div class="card shadow-sm">
+        <div class="card-body p-0">
+            @if (Model.Orders.Count == 0)
+            {
+                <div class="p-5 text-center text-muted">
+                    <i class="bi bi-clipboard2-plus fs-1 d-block mb-2"></i>
+                    <div class="fw-semibold">No orders found in this view (@(Model.IsLiveMode ? "Live Database" : "Test Database")).</div>
+                    <div class="small mt-1 mb-3">Click <strong>New Order / Request</strong> to mint a canonical <code>ORD-...</code> record or import via Developer Database Studio.</div>
+                    <button type="button" class="btn btn-warning btn-sm fw-bold text-dark" onclick="openCreateOrderModal()">
+                        <i class="bi bi-plus-circle me-1"></i>Create First Order
+                    </button>
+                </div>
+            }
+            else
+            {
+                <div class="table-responsive">
+                    <table class="table hs-table ord-dash-table alstar-table-responsive table-hover align-middle mb-0" id="orderingDashboardTable">
+                        <colgroup>
+                            <col class="col-od-id" />
+                            <col class="col-od-stage" />
+                            <col class="col-od-job" />
+                            <col class="col-od-vendor" />
+                            <col class="col-od-eta" />
+                            <col class="col-od-shipments" />
+                            <col class="col-od-actions" />
+                        </colgroup>
+                        <thead class="table-light">
+                            <tr>
+                                <th class="col-od-id">
+                                    <a asp-page="/OrderingDashboard" asp-route-Tab="@Model.Tab" asp-route-SearchTerm="@Model.SearchTerm" asp-route-PurchaserFilter="@Model.PurchaserFilter" asp-route-YardCodeFilter="@Model.YardCodeFilter" asp-route-SortBy="orderid" asp-route-SortDir="@Model.NextSortDir("orderid")" class="text-decoration-none text-dark">
+                                        Order ID &amp; Yard @Model.SortIndicator("orderid")
+                                    </a>
+                                </th>
+                                <th class="col-od-stage">
+                                    <a asp-page="/OrderingDashboard" asp-route-Tab="@Model.Tab" asp-route-SearchTerm="@Model.SearchTerm" asp-route-PurchaserFilter="@Model.PurchaserFilter" asp-route-YardCodeFilter="@Model.YardCodeFilter" asp-route-SortBy="stage" asp-route-SortDir="@Model.NextSortDir("stage")" class="text-decoration-none text-dark">
+                                        Stage @Model.SortIndicator("stage")
+                                    </a>
+                                </th>
+                                <th class="col-od-job">Job &amp; Client</th>
+                                <th class="col-od-vendor">
+                                    <a asp-page="/OrderingDashboard" asp-route-Tab="@Model.Tab" asp-route-SearchTerm="@Model.SearchTerm" asp-route-PurchaserFilter="@Model.PurchaserFilter" asp-route-YardCodeFilter="@Model.YardCodeFilter" asp-route-SortBy="vendor" asp-route-SortDir="@Model.NextSortDir("vendor")" class="text-decoration-none text-dark">
+                                        Vendor, PO &amp; Quote @Model.SortIndicator("vendor")
+                                    </a>
+                                </th>
+                                <th class="col-od-eta">
+                                    <a asp-page="/OrderingDashboard" asp-route-Tab="@Model.Tab" asp-route-SearchTerm="@Model.SearchTerm" asp-route-PurchaserFilter="@Model.PurchaserFilter" asp-route-YardCodeFilter="@Model.YardCodeFilter" asp-route-SortBy="eta" asp-route-SortDir="@Model.NextSortDir("eta")" class="text-decoration-none text-dark">
+                                        Expected ETA @Model.SortIndicator("eta")
+                                    </a>
+                                </th>
+                                <th class="col-od-shipments">Shipments (1:Many)</th>
+                                <th class="col-od-actions text-end">Actions</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var o in Model.Orders)
+                            {
+                                var lines = ExpectedOrder.ParseLineItems(o.OrderLineItemsJson);
+                                var shipments = Model.ShipmentsByOrderId.TryGetValue(o.Id, out var shList) ? shList : new List<ReceivingLogEntry>();
+                                <tr>
+                                    <td class="col-od-id" data-label="Order ID &amp; Yard">
+                                        <span class="badge bg-dark font-monospace fw-bold">@(!string.IsNullOrWhiteSpace(o.OrderId) ? o.OrderId : o.JpKey)</span>
+                                        <div class="mt-1 d-flex flex-wrap gap-1 align-items-center">
+                                            <span class="badge @(o.PurchaserType == "CS" ? "bg-info-subtle text-info-emphasis" : "bg-secondary-subtle text-secondary-emphasis") border" style="font-size: 0.65rem;">@o.PurchaserType</span>
+                                            <span class="badge bg-light text-dark border" style="font-size: 0.65rem;">@o.DestinationYard</span>
+                                        </div>
+                                    </td>
+                                    <td class="col-od-stage" data-label="Stage">
+                                        <span class="ord-stage-badge @StageBadgeClass(o.OrderStage)">@o.OrderStage</span>
+                                        <div class="small text-muted mt-1">@o.ReceivingStatus</div>
+                                    </td>
+                                    <td class="col-od-job" data-label="Job &amp; Client">
+                                        <div class="fw-bold font-monospace">@o.JobNumber</div>
+                                        <div class="small text-muted">@o.ClientName</div>
+                                        @if (!string.IsNullOrWhiteSpace(o.RequestedBy))
+                                        {
+                                            <div class="text-muted" style="font-size: 0.7rem;">Req: @o.RequestedBy</div>
+                                        }
+                                    </td>
+                                    <td class="col-od-vendor" data-label="Vendor, PO &amp; Quote">
+                                        <div class="fw-semibold od-clamp-2">@(string.IsNullOrWhiteSpace(o.VendorName) ? Html.Raw("<span class='text-muted fst-italic'>Pending Vendor</span>") : o.VendorName)</div>
+                                        <div class="font-monospace small mt-1">
+                                            <span class="text-muted">PO:</span> <span class="fw-bold">@(string.IsNullOrWhiteSpace(o.PoNumber) ? "-" : o.PoNumber)</span>
+                                            @if (!string.IsNullOrWhiteSpace(o.QuoteNumber))
+                                            {
+                                                <span class="text-muted ms-1">&middot; Quote: @o.QuoteNumber</span>
+                                            }
+                                        </div>
+                                        <div class="small text-muted mt-1">@o.LoadType @if (lines.Count > 0) { <span class="badge bg-light text-dark border ms-1">@lines.Count lines</span> }</div>
+                                    </td>
+                                    <td class="col-od-eta" data-label="Expected ETA">
+                                        @if (o.NextExpectedReceivingDate.HasValue)
+                                        {
+                                            <div class="small fw-semibold text-primary">Next: @o.NextExpectedReceivingDate.Value.ToString("MMM d, yyyy")</div>
+                                        }
+                                        @if (o.ExpectedFulfillmentDate.HasValue)
+                                        {
+                                            <div class="small text-muted">Full: @o.ExpectedFulfillmentDate.Value.ToString("MMM d, yyyy")</div>
+                                        }
+                                        @if (!o.NextExpectedReceivingDate.HasValue && !o.ExpectedFulfillmentDate.HasValue)
+                                        {
+                                            <span class="small text-muted fst-italic">Unscheduled</span>
+                                        }
+                                        <div class="od-compact-meta mt-1">
+                                            <span>@shipments.Count Shipment@(shipments.Count == 1 ? "" : "s")</span>
+                                        </div>
+                                    </td>
+                                    <td class="col-od-shipments" data-label="Shipments">
+                                        @if (shipments.Count == 0)
+                                        {
+                                            <span class="badge bg-light text-muted border">0 Shipments</span>
+                                        }
+                                        else
+                                        {
+                                            <div class="d-flex flex-column gap-1">
+                                                <span class="badge bg-success-subtle text-success-emphasis border border-success-subtle">@shipments.Count Shipment@(shipments.Count == 1 ? "" : "s")</span>
+                                                @foreach (var s in shipments.Take(2))
+                                                {
+                                                    <a asp-page="/ReceivingLog" asp-route-SearchTerm="@(string.IsNullOrWhiteSpace(s.InspectionId) ? s.JpKey : s.InspectionId)" class="font-monospace text-decoration-none" style="font-size: 0.72rem;">
+                                                        @(!string.IsNullOrWhiteSpace(s.InspectionId) ? s.InspectionId : s.JpKey) (@s.Status)
+                                                    </a>
+                                                }
+                                            </div>
+                                        }
+                                    </td>
+                                    <td class="col-od-actions text-end" data-label="Actions">
+                                        <button type="button" class="btn btn-sm btn-outline-primary fw-semibold" onclick="openManageOrderModal(@o.Id)">
+                                            <i class="bi bi-pencil-square me-1"></i>Manage
+                                        </button>
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        </div>
+    </div>
+</div>
+
+<!-- Create Order / Request Modal -->
+<div class="modal fade" id="createOrderModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-xl modal-dialog-scrollable">
+        <div class="modal-content">
+            <form method="post" asp-page-handler="CreateOrder" onsubmit="syncLinesInput('createLinesBody', 'createOrderLineItemsJson')">
+                <div class="modal-header bg-light">
+                    <h5 class="modal-title fw-bold"><i class="bi bi-clipboard2-plus text-amber me-2"></i>Create Order / Request</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="ord-id-preview-box mb-3 d-flex justify-content-between align-items-center flex-wrap gap-2">
+                        <span>Canonical Order ID Preview: <strong id="createOrderIdPreview">ORD-251078-AS-SN-XXXX</strong></span>
+                        <span class="small text-light">Sequence auto-increments by 1 per Job #</span>
+                    </div>
+
+                    <div class="row g-3 mb-3">
+                        <div class="col-md-3">
+                            <label class="form-label small fw-bold">Job # <span class="text-danger">*</span></label>
+                            <input type="text" name="jobNumber" id="createJobInput" list="activeJobsDatalist" class="form-control form-control-sm font-monospace" required placeholder="e.g. 251078C" oninput="updateCreateIdPreview()" />
+                            <datalist id="activeJobsDatalist">
+                                @foreach (var j in Model.JobSuggestions)
+                                {
+                                    <option value="@j"></option>
+                                }
+                            </datalist>
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label small fw-bold">Client Name</label>
+                            <input type="text" name="clientName" id="createClientInput" class="form-control form-control-sm" placeholder="Auto or enter e.g. CNRL" />
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label small fw-bold">Purchaser <span class="text-danger">*</span></label>
+                            <select name="purchaserType" id="createPurchaserSelect" class="form-select form-select-sm" onchange="updateCreateIdPreview()">
+                                <option value="AS">AS — Alstar Supplied</option>
+                                <option value="CS">CS — Client Supplied</option>
+                            </select>
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label small fw-bold">Ordering Yard Location <span class="text-danger">*</span></label>
+                            <select name="orderingYard" id="createYardSelect" class="form-select form-select-sm" onchange="updateCreateIdPreview()">
+                                @foreach (var opt in OrderingDashboardModel.OrderingYardOptions)
+                                {
+                                    <option value="@opt.Code">@opt.Label</option>
+                                }
+                            </select>
+                        </div>
+
+                        <div class="col-md-3">
+                            <label class="form-label small fw-bold">Load Type <span class="text-danger">*</span></label>
+                            <select name="loadType" class="form-select form-select-sm" required>
+                                <option value="">Select load type...</option>
+                                @foreach (var lt in OrderingDashboardModel.LoadTypeChoices)
+                                {
+                                    <option value="@lt">@lt</option>
+                                }
+                            </select>
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label small fw-bold">Requested By (PC/PM/Drafting)</label>
+                            <input type="text" name="requestedBy" class="form-control form-control-sm" value="@Model.CurrentPersona.DisplayName" />
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label small fw-bold">Project Manager</label>
+                            <input type="text" name="projectManager" id="createPmInput" class="form-control form-control-sm" placeholder="e.g. Ryan Kallis" />
+                        </div>
+                        <div class="col-md-3 d-flex align-items-end">
+                            <div class="form-check">
+                                <input class="form-check-input" type="checkbox" name="isLongLead" value="true" id="createLongLead" />
+                                <label class="form-check-label small fw-bold" for="createLongLead">Long Lead (15+ days)</label>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- SCM Procurement Fields -->
+                    <div class="p-3 rounded bg-light border mb-3">
+                        <div class="small fw-bold text-uppercase text-muted mb-2">SCM Procurement &amp; Expected Receiving Schedule</div>
+                        <div class="row g-2">
+                            <div class="col-md-2">
+                                <label class="form-label small fw-bold">Stage</label>
+                                <select name="orderStage" class="form-select form-select-sm" @(Model.CanManageScm ? "" : "disabled")>
+                                    <option value="Requested">Requested (Draft)</option>
+                                    <option value="Quoting">Quoting</option>
+                                    @if (Model.CanManageScm)
+                                    {
+                                        <option value="Ordered">Ordered (Release to Receiving)</option>
+                                    }
+                                </select>
+                            </div>
+                            <div class="col-md-2">
+                                <label class="form-label small fw-bold">Quote #</label>
+                                <input type="text" name="quoteNumber" class="form-control form-control-sm font-monospace" placeholder="e.g. Q-4012" />
+                            </div>
+                            <div class="col-md-3">
+                                <label class="form-label small fw-bold">Vendor / Supplier</label>
+                                <input type="text" name="vendorName" list="vendorsDatalist" class="form-control form-control-sm" placeholder="e.g. Comco Pipe" />
+                                <datalist id="vendorsDatalist">
+                                    @foreach (var v in Model.VendorSuggestions)
+                                    {
+                                        <option value="@v"></option>
+                                    }
+                                </datalist>
+                            </div>
+                            <div class="col-md-2">
+                                <label class="form-label small fw-bold">PO #</label>
+                                <input type="text" name="poNumber" class="form-control form-control-sm font-monospace" placeholder="e.g. 0435" />
+                            </div>
+                            <div class="col-md-3">
+                                <label class="form-label small fw-bold">Drive / Spec Link</label>
+                                <input type="url" name="driveLink" class="form-control form-control-sm" placeholder="https://..." />
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label small fw-bold">Next Expected Receiving Date (Partial/Next Truck)</label>
+                                <input type="date" name="nextExpectedReceivingDate" class="form-control form-control-sm" />
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label small fw-bold">Expected Fulfillment Date (Full Order Fallback)</label>
+                                <input type="date" name="expectedFulfillmentDate" class="form-control form-control-sm" />
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label small fw-bold">Order Notes</label>
+                                <input type="text" name="notes" class="form-control form-control-sm" placeholder="Packing/delivery notes..." />
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Requested BOM Lines -->
+                    <div class="d-flex justify-content-between align-items-center mb-2">
+                        <span class="fw-bold small">Requested Material Lines (Propagated to Expected Receiving &amp; Inspection Log)</span>
+                        <button type="button" class="btn btn-outline-primary btn-sm" onclick="addOrderLineRow('createLinesBody')">
+                            <i class="bi bi-plus-lg me-1"></i>Add Material Line
+                        </button>
+                    </div>
+                    <input type="hidden" name="lineItemsJson" id="createOrderLineItemsJson" />
+                    <div class="table-responsive">
+                        <table class="table table-sm table-bordered align-middle mb-0">
+                            <thead class="table-light">
+                                <tr>
+                                    <th style="width: 140px;">BOM ID</th>
+                                    <th>Item Description</th>
+                                    <th style="width: 110px;">Qty Ordered</th>
+                                    <th style="width: 85px;">Unit</th>
+                                    <th style="width: 180px;">Line Notes</th>
+                                    <th style="width: 44px;"></th>
+                                </tr>
+                            </thead>
+                            <tbody id="createLinesBody"></tbody>
+                        </table>
+                    </div>
+                </div>
+                <div class="modal-footer bg-light">
+                    <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Cancel</button>
+                    <button type="submit" class="btn btn-warning fw-bold btn-sm text-dark">
+                        <i class="bi bi-check-lg me-1"></i>Create Order
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- SCM Manage / Edit Order Modal -->
+<div class="modal fade" id="manageOrderModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-xl modal-dialog-scrollable">
+        <div class="modal-content">
+            <form method="post" asp-page-handler="UpdateOrder" onsubmit="syncLinesInput('editLinesBody', 'editOrderLineItemsJson')">
+                <input type="hidden" name="id" id="editOrderDbId" />
+                <input type="hidden" name="releaseToExpectedReceiving" id="editReleaseFlag" value="false" />
+                <div class="modal-header bg-light">
+                    <h5 class="modal-title fw-bold">
+                        <i class="bi bi-sliders text-primary me-2"></i>Manage Order <span class="badge bg-dark font-monospace" id="editOrderIdTitle">ORD-...</span>
+                    </h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="row g-3 mb-3">
+                        <div class="col-md-2">
+                            <label class="form-label small fw-bold">Job # (Locked)</label>
+                            <input type="text" id="editJobDisplay" class="form-control form-control-sm font-monospace bg-light" readonly />
+                        </div>
+                        <div class="col-md-2">
+                            <label class="form-label small fw-bold">Client Name</label>
+                            <input type="text" name="clientName" id="editClientInput" class="form-control form-control-sm" />
+                        </div>
+                        <div class="col-md-2">
+                            <label class="form-label small fw-bold">Ordering Yard</label>
+                            <select name="orderingYard" id="editYardSelect" class="form-select form-select-sm">
+                                @foreach (var opt in OrderingDashboardModel.OrderingYardOptions)
+                                {
+                                    <option value="@opt.Code">@opt.Label</option>
+                                }
+                            </select>
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label small fw-bold">Order Stage</label>
+                            <select name="orderStage" id="editStageSelect" class="form-select form-select-sm">
+                                <option value="Requested">Requested</option>
+                                <option value="Quoting">Quoting</option>
+                                <option value="Ordered">Ordered (In Expected Receiving)</option>
+                                <option value="Direct to Site">Direct to Site</option>
+                                <option value="Cancelled">Cancelled</option>
+                            </select>
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label small fw-bold">Load Type</label>
+                            <select name="loadType" id="editLoadTypeSelect" class="form-select form-select-sm">
+                                @foreach (var lt in OrderingDashboardModel.LoadTypeChoices)
+                                {
+                                    <option value="@lt">@lt</option>
+                                }
+                            </select>
+                        </div>
+
+                        <div class="col-md-2">
+                            <label class="form-label small fw-bold">Quote #</label>
+                            <input type="text" name="quoteNumber" id="editQuoteInput" class="form-control form-control-sm font-monospace" />
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label small fw-bold">Vendor / Supplier</label>
+                            <input type="text" name="vendorName" id="editVendorInput" list="vendorsDatalist" class="form-control form-control-sm" />
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label small fw-bold">PO #</label>
+                            <input type="text" name="poNumber" id="editPoInput" class="form-control form-control-sm font-monospace" />
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label small fw-bold">Packing Slip #</label>
+                            <input type="text" name="packingSlipNumber" id="editSlipInput" class="form-control form-control-sm font-monospace" />
+                        </div>
+
+                        <div class="col-md-4">
+                            <label class="form-label small fw-bold">Next Expected Receiving Date</label>
+                            <input type="date" name="nextExpectedReceivingDate" id="editNextDateInput" class="form-control form-control-sm" />
+                            <div class="form-text" style="font-size: 0.7rem;">Used first on Expected Receiving when set.</div>
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label small fw-bold">Expected Fulfillment Date</label>
+                            <input type="date" name="expectedFulfillmentDate" id="editFulfillDateInput" class="form-control form-control-sm" />
+                            <div class="form-text" style="font-size: 0.7rem;">Assumes full order arrives on this date if Next Expected is blank.</div>
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label small fw-bold">Project Manager &amp; Notes</label>
+                            <input type="text" name="notes" id="editNotesInput" class="form-control form-control-sm" />
+                            <input type="hidden" name="projectManager" id="editPmInput" />
+                            <input type="hidden" name="driveLink" id="editDriveLinkInput" />
+                        </div>
+                    </div>
+
+                    <div class="form-check mb-3">
+                        <input class="form-check-input" type="checkbox" name="isLongLead" value="true" id="editLongLeadCheck" />
+                        <label class="form-check-label small fw-bold" for="editLongLeadCheck">Long Lead Item (15+ days)</label>
+                    </div>
+
+                    <!-- Order Line Items -->
+                    <div class="d-flex justify-content-between align-items-center mb-2">
+                        <span class="fw-bold small">Order BOM Line Items</span>
+                        <button type="button" class="btn btn-outline-primary btn-sm" onclick="addOrderLineRow('editLinesBody')">
+                            <i class="bi bi-plus-lg me-1"></i>Add Line
+                        </button>
+                    </div>
+                    <input type="hidden" name="lineItemsJson" id="editOrderLineItemsJson" />
+                    <div class="table-responsive mb-3">
+                        <table class="table table-sm table-bordered align-middle mb-0">
+                            <thead class="table-light">
+                                <tr>
+                                    <th style="width: 140px;">BOM ID</th>
+                                    <th>Item Description</th>
+                                    <th style="width: 110px;">Qty Ordered</th>
+                                    <th style="width: 85px;">Unit</th>
+                                    <th style="width: 180px;">Notes</th>
+                                    <th style="width: 44px;"></th>
+                                </tr>
+                            </thead>
+                            <tbody id="editLinesBody"></tbody>
+                        </table>
+                    </div>
+
+                    <!-- Linked Shipments (1:Many) -->
+                    <div class="p-2 rounded bg-light border">
+                        <div class="small fw-bold mb-1"><i class="bi bi-truck me-1"></i>Linked Inspection Shipments (1-to-Many)</div>
+                        <div id="editOrderShipmentsBox" class="small text-muted">No shipments arrived yet.</div>
+                    </div>
+                </div>
+                <div class="modal-footer bg-light d-flex justify-content-between">
+                    <span class="small text-muted" id="editOrderReceivingStatusDisplay"></span>
+                    <div class="d-flex gap-2">
+                        <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Close</button>
+                        @if (Model.CanManageScm)
+                        {
+                            <button type="submit" class="btn btn-primary btn-sm fw-semibold" onclick="document.getElementById('editReleaseFlag').value='false'">
+                                Save Changes
+                            </button>
+                            <button type="submit" class="btn btn-success btn-sm fw-bold" onclick="document.getElementById('editReleaseFlag').value='true'">
+                                <i class="bi bi-send-check me-1"></i>Issue PO &amp; Release to Expected Receiving
+                            </button>
+                        }
+                    </div>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+@section Scripts {
+<script>
+const activeJobLookup = {
+    @foreach (var j in Model.ActiveJobs)
+    {
+        <text>"@j.JobNumber.ToUpperInvariant()": { client: "@Html.Raw(j.ClientName.Replace("\"", "\\\""))", pm: "@Html.Raw(j.ProjectManager.Replace("\"", "\\\""))" },</text>
+    }
+};
+
+function updateCreateIdPreview() {
+    const rawJob = (document.getElementById('createJobInput').value || '').trim().toUpperCase();
+    const jobSeg = rawJob ? rawJob.replace(/[A-Z]+$/, '') || 'UNKN' : '251078';
+    const purch = document.getElementById('createPurchaserSelect').value || 'AS';
+    const yard = document.getElementById('createYardSelect').value || 'SN';
+    document.getElementById('createOrderIdPreview').textContent = `ORD-${jobSeg}-${purch}-${yard}-XXXX`;
+
+    if (activeJobLookup[rawJob]) {
+        const cEl = document.getElementById('createClientInput');
+        const pEl = document.getElementById('createPmInput');
+        if (cEl && !cEl.value) cEl.value = activeJobLookup[rawJob].client;
+        if (pEl && !pEl.value) pEl.value = activeJobLookup[rawJob].pm;
+    }
+}
+
+function addOrderLineRow(tbodyId, line) {
+    const tbody = document.getElementById(tbodyId);
+    const l = line || {};
+    const esc = v => (v == null ? '' : String(v)).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+    const tr = document.createElement('tr');
+    tr.innerHTML = `
+        <td><input type="text" class="form-control form-control-sm font-monospace line-bom" value="${esc(l.bomId)}" placeholder="e.g. FLG2-1RFWN" /></td>
+        <td><input type="text" class="form-control form-control-sm line-desc" value="${esc(l.description)}" placeholder="Material description..." /></td>
+        <td><input type="number" step="0.01" min="0" class="form-control form-control-sm font-monospace line-qty" value="${esc(l.quantityOrdered ?? 1)}" /></td>
+        <td><input type="text" class="form-control form-control-sm line-unit" value="${esc(l.unit || 'EA')}" /></td>
+        <td><input type="text" class="form-control form-control-sm line-notes" value="${esc(l.notes)}" /></td>
+        <td class="text-center"><button type="button" class="btn btn-sm btn-link text-danger p-0" onclick="this.closest('tr').remove()"><i class="bi bi-x-lg"></i></button></td>`;
+    tbody.appendChild(tr);
+}
+
+function syncLinesInput(tbodyId, hiddenInputId) {
+    const rows = document.querySelectorAll(`#${tbodyId} tr`);
+    const lines = [];
+    rows.forEach((tr, idx) => {
+        const bomId = (tr.querySelector('.line-bom')?.value || '').trim();
+        const description = (tr.querySelector('.line-desc')?.value || '').trim();
+        const qty = parseFloat(tr.querySelector('.line-qty')?.value || '0') || 0;
+        const unit = (tr.querySelector('.line-unit')?.value || 'EA').trim();
+        const notes = (tr.querySelector('.line-notes')?.value || '').trim();
+        if (bomId || description) {
+            lines.push({ lineNumber: `${idx + 1}.00`, bomId, description, quantityOrdered: qty, unit, notes });
+        }
+    });
+    document.getElementById(hiddenInputId).value = JSON.stringify(lines);
+}
+
+function openCreateOrderModal() {
+    document.getElementById('createLinesBody').innerHTML = '';
+    addOrderLineRow('createLinesBody');
+    updateCreateIdPreview();
+    new bootstrap.Modal(document.getElementById('createOrderModal')).show();
+}
+
+async function openManageOrderModal(id) {
+    const resp = await fetch(`/OrderingDashboard?handler=OrderDetails&id=${id}`);
+    if (!resp.ok) {
+        alert('Could not load order details.');
+        return;
+    }
+    const payload = await resp.json();
+    const o = payload.order;
+
+    document.getElementById('editOrderDbId').value = o.id;
+    document.getElementById('editOrderIdTitle').textContent = o.orderId || o.poNumber || `#${o.id}`;
+    document.getElementById('editJobDisplay').value = o.jobNumber || '';
+    document.getElementById('editClientInput').value = o.clientName || '';
+    document.getElementById('editYardSelect').value = o.orderingYard || 'SN';
+    document.getElementById('editStageSelect').value = o.orderStage || 'Ordered';
+    document.getElementById('editLoadTypeSelect').value = o.loadType || 'Flanges & Fittings';
+    document.getElementById('editQuoteInput').value = o.quoteNumber || '';
+    document.getElementById('editVendorInput').value = o.vendorName || '';
+    document.getElementById('editPoInput').value = o.poNumber || '';
+    document.getElementById('editSlipInput').value = o.packingSlipNumber || '';
+    document.getElementById('editNextDateInput').value = o.nextExpectedReceivingDate || '';
+    document.getElementById('editFulfillDateInput').value = o.expectedFulfillmentDate || '';
+    document.getElementById('editNotesInput').value = o.notes || '';
+    document.getElementById('editPmInput').value = o.projectManager || '';
+    document.getElementById('editDriveLinkInput').value = o.driveLink || '';
+    document.getElementById('editLongLeadCheck').checked = !!o.isLongLead;
+    document.getElementById('editOrderReceivingStatusDisplay').textContent = `Receiving Status: ${o.receivingStatus}`;
+
+    const tbody = document.getElementById('editLinesBody');
+    tbody.innerHTML = '';
+    if (o.lines && o.lines.length > 0) {
+        o.lines.forEach(l => addOrderLineRow('editLinesBody', l));
+    } else {
+        addOrderLineRow('editLinesBody');
+    }
+
+    const shipBox = document.getElementById('editOrderShipmentsBox');
+    if (o.shipments && o.shipments.length > 0) {
+        shipBox.innerHTML = o.shipments.map(s =>
+            `<div><code>${s.inspectionId || s.id}</code> • PS <strong>${s.packingSlipNumber || '-'}</strong> • ${s.yardName} (${s.stagingLocation}) — <span class="badge bg-secondary">${s.status}</span></div>`
+        ).join('');
+    } else {
+        shipBox.textContent = 'No shipments have landed against this Order ID yet.';
+    }
+
+    new bootstrap.Modal(document.getElementById('manageOrderModal')).show();
+}
+</script>
+}

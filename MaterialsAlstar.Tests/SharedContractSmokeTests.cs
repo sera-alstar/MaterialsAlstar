@@ -118,8 +118,8 @@ public class SharedContractSmokeTests
             Assert.Contains(db.ExpectedOrders, o => o.DestinationYard == yard);
         }
 
-        // Verify seeded AOxx.BOL001 has matching Shep North Rec + Staged rows
-        var bol001 = db.BillsOfLading.First(b => b.BolNumber.EndsWith(".BOL001"));
+        // Verify seeded BOL-251078-SN-S-0001 has matching Shep North Rec + Staged rows
+        var bol001 = db.BillsOfLading.First(b => b.BolNumber == "BOL-251078-SN-S-0001");
         Assert.Contains(db.Materials, m => m.LinkedBolId == bol001.Id && m.TransactionType == "Staged" && m.YardName == "Shep North");
     }
 

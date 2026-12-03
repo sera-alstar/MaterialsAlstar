@@ -1075,19 +1075,25 @@ public class ShippingLogTests
             });
         });
 
-        // Verify all 5 inter-yard templates AO26.BOL101..BOL105
-        for (int seq = 101; seq <= 105; seq++)
+        // Verify all 5 inter-yard templates match canonical BOL-{Job6}-{Orig}-{Dest}-0001 format
+        var templateNumbers = ActiveJobsCatalog.GetInterYardTransferTemplates("26")
+            .Select(t => t.BolNumber)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var bolNum in templateNumbers)
         {
-            var tplBol = Assert.Single(seededBols, b => b.BolNumber == $"AO26.BOL{seq}");
+            var tplBol = Assert.Single(seededBols, b => b.BolNumber == bolNum);
+            Assert.StartsWith("BOL-", tplBol.BolNumber);
             Assert.Equal("Signed & Dispatched", tplBol.Status);
             Assert.True(tplBol.IsInterYardTransfer);
             Assert.True(tplBol.InventoryStaged);
             Assert.True(tplBol.InventoryDeducted);
         }
 
-        // Verify BOL110..129 invariants: Draft unstaged, Ready staged, qty <= 25% InitialStockQty
-        var batchBols = seededBols.Where(b => string.CompareOrdinal(b.BolNumber, "AO26.BOL110") >= 0).ToList();
+        // Verify 20 non-template job BOLs: canonical BOL- syntax, Draft unstaged, Ready staged, qty <= 25% InitialStockQty
+        var batchBols = seededBols.Where(b => !templateNumbers.Contains(b.BolNumber)).ToList();
         Assert.Equal(20, batchBols.Count);
+        Assert.All(batchBols, b => Assert.StartsWith("BOL-", b.BolNumber));
         Assert.Contains(batchBols, b => b.Status == "Draft" && !b.InventoryStaged && !b.InventoryDeducted);
         Assert.Contains(batchBols, b => b.Status == "Ready for Driver" && b.InventoryStaged && !b.InventoryDeducted);
 

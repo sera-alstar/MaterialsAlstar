@@ -4,6 +4,10 @@ public class InspectionError
 {
     public int Id { get; set; }
     public int ReceivingLogEntryId { get; set; }
+    public string ErrorId { get; set; } = string.Empty; // Canonical ID e.g. ERR-251078-AS-SN-0001
+    public string InspectionId { get; set; } = string.Empty;
+    public string OrderId { get; set; } = string.Empty;
+    public string PurchaserType { get; set; } = "AS"; // AS, CS, IY
 
     // Core Shipment Information
     public string JpKey { get; set; } = string.Empty;
@@ -57,5 +61,7 @@ public class InspectionError
     public string YardName { get; set; } = "Shep North";
     public string? OriginYard { get; set; }
     public int? SourceBolId { get; set; }
+    public int? ExpectedOrderId { get; set; }
+    public string CustomFieldsJson { get; set; } = string.Empty;
 }
 
