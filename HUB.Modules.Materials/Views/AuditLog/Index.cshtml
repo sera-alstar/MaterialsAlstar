@@ -1,0 +1,777 @@
+@model AuditLogViewModel
+@{
+    ViewData["Title"] = "QA & Audit Log";
+
+    string YardPillClass(string? yard) => (yard ?? "").Trim() switch
+    {
+        "Shep North" => "yard-shep-north",
+        "Shep South" => "yard-shep-south",
+        "Fulton" => "yard-fulton",
+        "Leduc" => "yard-leduc",
+        _ => "yard-all"
+    };
+
+    var activeTab = (Model.ActiveTab ?? "all").ToLowerInvariant();
+    bool hasFilters = (!string.IsNullOrWhiteSpace(Model.YardFilter) && !Model.YardFilter.Equals("all", StringComparison.OrdinalIgnoreCase))
+                      || !string.IsNullOrWhiteSpace(Model.SearchTerm);
+}
+
+<link rel="stylesheet" href="~/css/audit-log.css" asp-append-version="true" />
+
+<div class="audit-page-wrap">
+    <!-- Header -->
+    <div class="audit-header">
+        <div class="audit-header-main">
+            <nav aria-label="breadcrumb">
+                <ol class="breadcrumb mb-1 small">
+                    <li class="breadcrumb-item"><a asp-controller="ReportingDashboard" asp-action="Index">Reporting Dashboard</a></li>
+                    <li class="breadcrumb-item active" aria-current="page">Inspection Audit Log</li>
+                </ol>
+            </nav>
+            <div class="d-flex flex-wrap align-items-center gap-2">
+                <h1 class="h3 mb-0 fw-bold">
+                    <i class="bi bi-shield-check me-2" style="color: var(--accent-violet);"></i>Inspection Audit Log &amp; VISTA Handshake
+                </h1>
+                <span class="audit-badge audit-badge-pressurized">@Model.CurrentPersona.RoleTitle</span>
+                @if (Model.QaHoldCount > 0)
+                {
+                    <span class="audit-badge audit-badge-hold">
+                        <i class="bi bi-exclamation-octagon-fill"></i>@Model.QaHoldCount QA Hold
+                    </span>
+                }
+            </div>
+            <p class="text-muted small mb-0 mt-1">
+                Verify completed receiving inspections, trace heat certs &amp; MTRs, route pressurized shipments through QA Lead sign-off, and batch-export approved receipts to VISTA ERP.
+            </p>
+        </div>
+
+        <div class="audit-header-actions">
+            @if (Model.ApprovedForVistaCount > 0)
+            {
+                <form method="post" asp-controller="AuditLog" asp-action="ExportToVista" class="d-inline" onsubmit="return confirm('Export all @Model.ApprovedForVistaCount approved shipment(s) to VISTA ERP?');">
+                    <input type="hidden" name="YardFilter" value="@Model.YardFilter" />
+                    <input type="hidden" name="SearchTerm" value="@Model.SearchTerm" />
+                    <input type="hidden" name="SortBy" value="@Model.SortBy" />
+                    <input type="hidden" name="SortDir" value="@Model.SortDir" />
+                    <button type="submit" class="btn btn-success btn-sm d-flex align-items-center gap-1 fw-bold shadow-sm">
+                        <i class="bi bi-cloud-arrow-up-fill"></i>
+                        <span>Export to VISTA (@Model.ApprovedForVistaCount)</span>
+                    </button>
+                </form>
+            }
+            <a asp-controller="ReceivingLog" asp-action="Index" class="btn btn-outline-secondary btn-sm d-flex align-items-center gap-1">
+                <i class="bi bi-clipboard-check"></i>
+                <span>Inspection Log</span>
+            </a>
+            <a asp-controller="ErrorLog" asp-action="Index" class="btn btn-outline-danger btn-sm d-flex align-items-center gap-1">
+                <i class="bi bi-exclamation-triangle"></i>
+                <span>Error Log</span>
+            </a>
+        </div>
+    </div>
+
+    @if (TempData["SuccessMessage"] != null)
+    {
+        <div class="alert alert-success alert-dismissible fade show py-2 small mb-3" role="alert">
+            <i class="bi bi-check-circle-fill me-1"></i>@TempData["SuccessMessage"]
+            <button type="button" class="btn-close btn-sm" data-bs-dismiss="alert" aria-label="Close"></button>
+        </div>
+    }
+    @if (TempData["WarningMessage"] != null)
+    {
+        <div class="alert alert-warning alert-dismissible fade show py-2 small mb-3" role="alert">
+            <i class="bi bi-exclamation-triangle-fill me-1"></i>@TempData["WarningMessage"]
+            <button type="button" class="btn-close btn-sm" data-bs-dismiss="alert" aria-label="Close"></button>
+        </div>
+    }
+
+    <!-- 5-Card Interactive KPI Grid -->
+    <div class="audit-kpi-grid">
+        <a asp-controller="AuditLog" asp-action="Index" asp-route-ActiveTab="pending" asp-route-YardFilter="@Model.YardFilter" asp-route-SearchTerm="@Model.SearchTerm"
+           class="audit-kpi-card kpi-pending @(activeTab == "pending" ? "is-active" : "")">
+            <div class="audit-kpi-meta">
+                <div class="audit-kpi-label">Pending Audit</div>
+                <div class="audit-kpi-value" style="color: var(--accent-amber);">@Model.TotalPendingAuditCount</div>
+            </div>
+            <span class="audit-kpi-icon icon-pending"><i class="bi bi-clock-history"></i></span>
+        </a>
+
+        <a asp-controller="AuditLog" asp-action="Index" asp-route-ActiveTab="pending-qa" asp-route-YardFilter="@Model.YardFilter" asp-route-SearchTerm="@Model.SearchTerm"
+           class="audit-kpi-card kpi-qa @(activeTab == "pending-qa" ? "is-active" : "")">
+            <div class="audit-kpi-meta">
+                <div class="audit-kpi-label">Pending QA (Press.)</div>
+                <div class="audit-kpi-value" style="color: var(--accent-violet);">@Model.PendingQaCount</div>
+            </div>
+            <span class="audit-kpi-icon icon-qa"><i class="bi bi-fire"></i></span>
+        </a>
+
+        <a asp-controller="AuditLog" asp-action="Index" asp-route-ActiveTab="pending-admin" asp-route-YardFilter="@Model.YardFilter" asp-route-SearchTerm="@Model.SearchTerm"
+           class="audit-kpi-card kpi-admin @(activeTab == "pending-admin" ? "is-active" : "")">
+            <div class="audit-kpi-meta">
+                <div class="audit-kpi-label">Pending Admin</div>
+                <div class="audit-kpi-value" style="color: var(--accent-cyan);">@Model.PendingAdminCount</div>
+            </div>
+            <span class="audit-kpi-icon icon-admin"><i class="bi bi-person-check"></i></span>
+        </a>
+
+        <a asp-controller="AuditLog" asp-action="Index" asp-route-ActiveTab="approved-vista" asp-route-YardFilter="@Model.YardFilter" asp-route-SearchTerm="@Model.SearchTerm"
+           class="audit-kpi-card kpi-approved @(activeTab == "approved-vista" ? "is-active" : "")">
+            <div class="audit-kpi-meta">
+                <div class="audit-kpi-label">Approved VISTA</div>
+                <div class="audit-kpi-value" style="color: var(--accent-emerald);">@Model.ApprovedForVistaCount</div>
+            </div>
+            <span class="audit-kpi-icon icon-approved"><i class="bi bi-check2-circle"></i></span>
+        </a>
+
+        <a asp-controller="AuditLog" asp-action="Index" asp-route-ActiveTab="exported" asp-route-YardFilter="@Model.YardFilter" asp-route-SearchTerm="@Model.SearchTerm"
+           class="audit-kpi-card kpi-exported @(activeTab == "exported" ? "is-active" : "")">
+            <div class="audit-kpi-meta">
+                <div class="audit-kpi-label">Exported Batches</div>
+                <div class="audit-kpi-value">@Model.ExportedToVistaCount</div>
+            </div>
+            <span class="audit-kpi-icon icon-exported"><i class="bi bi-archive"></i></span>
+        </a>
+    </div>
+
+    <!-- Filter Tabs & Search Toolbar -->
+    <div class="audit-toolbar">
+        <div class="audit-filter-tabs" role="tablist" aria-label="Audit Status Filter">
+            <a class="audit-filter-tab @(activeTab == "all" ? "active" : "")"
+               asp-controller="AuditLog" asp-action="Index" asp-route-ActiveTab="all" asp-route-YardFilter="@Model.YardFilter" asp-route-SearchTerm="@Model.SearchTerm">
+                All Submissions
+            </a>
+            <a class="audit-filter-tab @(activeTab == "pending" ? "active" : "")"
+               asp-controller="AuditLog" asp-action="Index" asp-route-ActiveTab="pending" asp-route-YardFilter="@Model.YardFilter" asp-route-SearchTerm="@Model.SearchTerm">
+                <i class="bi bi-hourglass-split"></i>Pending Audit
+                @if (Model.TotalPendingAuditCount > 0)
+                {
+                    <span class="badge rounded-pill bg-warning text-dark">@Model.TotalPendingAuditCount</span>
+                }
+            </a>
+            <a class="audit-filter-tab @(activeTab == "pending-qa" ? "active" : "")"
+               asp-controller="AuditLog" asp-action="Index" asp-route-ActiveTab="pending-qa" asp-route-YardFilter="@Model.YardFilter" asp-route-SearchTerm="@Model.SearchTerm">
+                <i class="bi bi-fire"></i>QA Review (Pressurized)
+                @if (Model.PendingQaCount > 0)
+                {
+                    <span class="badge rounded-pill" style="background-color: var(--accent-violet); color: #fff;">@Model.PendingQaCount</span>
+                }
+            </a>
+            <a class="audit-filter-tab @(activeTab == "pending-admin" ? "active" : "")"
+               asp-controller="AuditLog" asp-action="Index" asp-route-ActiveTab="pending-admin" asp-route-YardFilter="@Model.YardFilter" asp-route-SearchTerm="@Model.SearchTerm">
+                <i class="bi bi-person-check"></i>Materials Admin
+                @if (Model.PendingAdminCount > 0)
+                {
+                    <span class="badge rounded-pill bg-info text-dark">@Model.PendingAdminCount</span>
+                }
+            </a>
+            <a class="audit-filter-tab @(activeTab == "approved-vista" ? "active" : "")"
+               asp-controller="AuditLog" asp-action="Index" asp-route-ActiveTab="approved-vista" asp-route-YardFilter="@Model.YardFilter" asp-route-SearchTerm="@Model.SearchTerm">
+                <i class="bi bi-check2-circle"></i>Approved for VISTA
+                @if (Model.ApprovedForVistaCount > 0)
+                {
+                    <span class="badge rounded-pill bg-success">@Model.ApprovedForVistaCount</span>
+                }
+            </a>
+            <a class="audit-filter-tab @(activeTab == "exported" ? "active" : "")"
+               asp-controller="AuditLog" asp-action="Index" asp-route-ActiveTab="exported" asp-route-YardFilter="@Model.YardFilter" asp-route-SearchTerm="@Model.SearchTerm">
+                <i class="bi bi-archive"></i>Export History
+            </a>
+        </div>
+
+        <form method="get" asp-controller="AuditLog" asp-action="Index" class="audit-filter-form">
+            <input type="hidden" name="ActiveTab" value="@Model.ActiveTab" />
+            <input type="hidden" name="SortBy" value="@Model.SortBy" />
+            <input type="hidden" name="SortDir" value="@Model.SortDir" />
+            <select name="YardFilter" class="form-select form-select-sm audit-yard-select" aria-label="Filter by Yard" onchange="this.form.submit()">
+                <option value="all" selected="@(string.IsNullOrEmpty(Model.YardFilter) || Model.YardFilter.Equals("all", StringComparison.OrdinalIgnoreCase))">All Yards</option>
+                <option value="Shep North" selected="@(Model.YardFilter == "Shep North")">Shep North</option>
+                <option value="Shep South" selected="@(Model.YardFilter == "Shep South")">Shep South</option>
+                <option value="Fulton" selected="@(Model.YardFilter == "Fulton")">Fulton</option>
+                <option value="Leduc" selected="@(Model.YardFilter == "Leduc")">Leduc</option>
+            </select>
+
+            <div class="input-group input-group-sm audit-search-group">
+                <input type="text" name="SearchTerm" class="form-control" placeholder="Search PO, Slip, Vendor, ID..." value="@Model.SearchTerm" aria-label="Search audit submissions" />
+                <button type="submit" class="btn btn-outline-secondary" title="Search">
+                    <i class="bi bi-search"></i>
+                </button>
+            </div>
+
+            @if (hasFilters)
+            {
+                <a asp-controller="AuditLog" asp-action="Index" asp-route-ActiveTab="@Model.ActiveTab" class="btn btn-sm btn-outline-secondary" title="Reset Filters">
+                    <i class="bi bi-x-lg"></i>
+                </a>
+            }
+        </form>
+    </div>
+
+    <!-- Audit Submissions Table Card -->
+    <div class="audit-table-card">
+        <div class="audit-table-wrap">
+            <table class="audit-table alstar-table-responsive">
+                <colgroup>
+                    <col class="col-shipment" />
+                    <col class="col-po" />
+                    <col class="col-vendor" />
+                    <col class="col-yard" />
+                    <col class="col-pressure" />
+                    <col class="col-heats" />
+                    <col class="col-status" />
+                    <col class="col-actions" />
+                </colgroup>
+                <thead>
+                    <tr>
+                        <th class="col-shipment sortable-header">
+                            <a asp-controller="AuditLog" asp-action="Index" asp-route-ActiveTab="@Model.ActiveTab" asp-route-YardFilter="@Model.YardFilter" asp-route-SearchTerm="@Model.SearchTerm" asp-route-SortBy="shipment" asp-route-SortDir="@Model.NextDir("shipment")">
+                                Shipment / IDs @Model.SortIcon("shipment")
+                            </a>
+                        </th>
+                        <th class="col-po sortable-header">
+                            <a asp-controller="AuditLog" asp-action="Index" asp-route-ActiveTab="@Model.ActiveTab" asp-route-YardFilter="@Model.YardFilter" asp-route-SearchTerm="@Model.SearchTerm" asp-route-SortBy="po" asp-route-SortDir="@Model.NextDir("po")">
+                                PO &amp; Slip @Model.SortIcon("po")
+                            </a>
+                        </th>
+                        <th class="col-vendor sortable-header">
+                            <a asp-controller="AuditLog" asp-action="Index" asp-route-ActiveTab="@Model.ActiveTab" asp-route-YardFilter="@Model.YardFilter" asp-route-SearchTerm="@Model.SearchTerm" asp-route-SortBy="vendor" asp-route-SortDir="@Model.NextDir("vendor")">
+                                Vendor &amp; Job @Model.SortIcon("vendor")
+                            </a>
+                        </th>
+                        <th class="col-yard sortable-header">
+                            <a asp-controller="AuditLog" asp-action="Index" asp-route-ActiveTab="@Model.ActiveTab" asp-route-YardFilter="@Model.YardFilter" asp-route-SearchTerm="@Model.SearchTerm" asp-route-SortBy="yard" asp-route-SortDir="@Model.NextDir("yard")">
+                                Yard @Model.SortIcon("yard")
+                            </a>
+                        </th>
+                        <th class="col-pressure sortable-header">
+                            <a asp-controller="AuditLog" asp-action="Index" asp-route-ActiveTab="@Model.ActiveTab" asp-route-YardFilter="@Model.YardFilter" asp-route-SearchTerm="@Model.SearchTerm" asp-route-SortBy="pressure" asp-route-SortDir="@Model.NextDir("pressure")">
+                                Pressure @Model.SortIcon("pressure")
+                            </a>
+                        </th>
+                        <th class="col-heats sortable-header">
+                            <a asp-controller="AuditLog" asp-action="Index" asp-route-ActiveTab="@Model.ActiveTab" asp-route-YardFilter="@Model.YardFilter" asp-route-SearchTerm="@Model.SearchTerm" asp-route-SortBy="lines" asp-route-SortDir="@Model.NextDir("lines")">
+                                Lines &amp; Heats @Model.SortIcon("lines")
+                            </a>
+                        </th>
+                        <th class="col-status sortable-header">
+                            <a asp-controller="AuditLog" asp-action="Index" asp-route-ActiveTab="@Model.ActiveTab" asp-route-YardFilter="@Model.YardFilter" asp-route-SearchTerm="@Model.SearchTerm" asp-route-SortBy="status" asp-route-SortDir="@Model.NextDir("status")">
+                                Audit Status @Model.SortIcon("status")
+                            </a>
+                        </th>
+                        <th class="col-actions text-end">Actions</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @if (Model.Entries.Count == 0)
+                    {
+                        <tr>
+                            <td colspan="8" class="text-center py-5 text-muted">
+                                <i class="bi bi-clipboard-check fs-1 d-block mb-2 opacity-50"></i>
+                                <span>No audit submissions found matching the selected filters.</span>
+                            </td>
+                        </tr>
+                    }
+                    else
+                    {
+                        @foreach (var item in Model.Entries)
+                        {
+                            var entry = item.Entry;
+                            bool isExported = !string.IsNullOrEmpty(entry.VistaExportBatch);
+                            bool isHold = string.Equals(entry.AuditStatus, "QA Hold", StringComparison.OrdinalIgnoreCase)
+                                          || string.Equals(entry.Status, "QA Hold", StringComparison.OrdinalIgnoreCase);
+                            bool isPendingAuditFlag = string.Equals(entry.AuditStatus, "Pending Audit", StringComparison.OrdinalIgnoreCase)
+                                                      || string.Equals(entry.Status, "Pending Audit", StringComparison.OrdinalIgnoreCase)
+                                                      || string.Equals(entry.Status, "Pending Admin Approval", StringComparison.OrdinalIgnoreCase)
+                                                      || string.Equals(entry.Status, "Approved - Pending QA", StringComparison.OrdinalIgnoreCase);
+                            bool isApproved = isExported || (!isHold && !isPendingAuditFlag &&
+                                (string.Equals(entry.AuditStatus, "Approved for VISTA", StringComparison.OrdinalIgnoreCase)
+                                 || string.Equals(entry.Status, "Approved for VISTA", StringComparison.OrdinalIgnoreCase)
+                                 || string.Equals(entry.Status, "Complete", StringComparison.OrdinalIgnoreCase)));
+
+                            string rowToneClass = isHold ? "audit-row-hold"
+                                : isApproved ? "audit-row-approved"
+                                : item.HasPressurizedItems ? "audit-row-pressurized"
+                                : "audit-row-nonpress";
+
+                            var heats = item.Lines
+                                .Where(l => !string.IsNullOrWhiteSpace(l.HeatNumber))
+                                .Select(l => l.HeatNumber!.Trim())
+                                .Distinct(StringComparer.OrdinalIgnoreCase)
+                                .ToList();
+
+                            var firstBom = item.Lines
+                                .FirstOrDefault(l => !string.IsNullOrWhiteSpace(l.BomId))?.BomId ?? "";
+
+                            string roleShortBadge = item.HasPressurizedItems ? "QA Only" : "Admin Only";
+
+                            <tr class="@rowToneClass">
+                                <!-- 1. Shipment / IDs -->
+                                <td class="col-shipment" data-label="Shipment / IDs">
+                                    <div>
+                                        <div class="fw-bold font-mono">@entry.JpKey</div>
+                                        @if (!string.IsNullOrEmpty(entry.InspectionId))
+                                        {
+                                            <div class="audit-subtext font-mono">@entry.InspectionId</div>
+                                        }
+                                        @if (!string.IsNullOrEmpty(entry.OrderId))
+                                        {
+                                            <div class="audit-subtext font-mono" style="color: var(--accent-cyan);">@entry.OrderId</div>
+                                        }
+                                        <div class="audit-compact-meta audit-subtext font-mono">
+                                            <span>PO #@entry.PoNumber</span>
+                                            <span>•</span>
+                                            <span>Slip @(string.IsNullOrEmpty(entry.PackingSlipNumber) ? "-" : entry.PackingSlipNumber)</span>
+                                        </div>
+                                    </div>
+                                </td>
+
+                                <!-- 2. PO & Packing Slip -->
+                                <td class="col-po" data-label="PO &amp; Slip">
+                                    <div>
+                                        <div class="fw-semibold font-mono">PO #@entry.PoNumber</div>
+                                        <div class="audit-subtext font-mono">Slip: @(string.IsNullOrEmpty(entry.PackingSlipNumber) ? "-" : entry.PackingSlipNumber)</div>
+                                    </div>
+                                </td>
+
+                                <!-- 3. Vendor & Job -->
+                                <td class="col-vendor" data-label="Vendor &amp; Job">
+                                    <div>
+                                        <div class="audit-clamp-2" title="@entry.VendorName">@entry.VendorName</div>
+                                        <div class="audit-subtext font-mono">Job: @(string.IsNullOrEmpty(entry.JobNumber) ? "251078" : entry.JobNumber)</div>
+                                        <div class="audit-compact-meta">
+                                            <span class="alstar-yard-pill @YardPillClass(entry.YardName)">
+                                                <span class="alstar-yard-dot"></span>@entry.YardName
+                                            </span>
+                                        </div>
+                                    </div>
+                                </td>
+
+                                <!-- 4. Yard -->
+                                <td class="col-yard" data-label="Yard">
+                                    <span class="alstar-yard-pill @YardPillClass(entry.YardName)">
+                                        <span class="alstar-yard-dot"></span>@entry.YardName
+                                    </span>
+                                </td>
+
+                                <!-- 5. Pressure Classification -->
+                                <td class="col-pressure" data-label="Pressure">
+                                    <div>
+                                        @if (item.HasPressurizedItems)
+                                        {
+                                            <span class="audit-badge audit-badge-pressurized">
+                                                <i class="bi bi-fire"></i>Pressurized (@item.PressurizedLinesCount)
+                                            </span>
+                                            <div class="audit-subtext">
+                                                <i class="bi bi-lock-fill me-1" style="color: var(--accent-violet);"></i>QA Lead Required
+                                            </div>
+                                        }
+                                        else
+                                        {
+                                            <span class="audit-badge audit-badge-nonpress">
+                                                <i class="bi bi-shield-slash"></i>Non-Pressurized
+                                            </span>
+                                            <div class="audit-subtext">
+                                                <i class="bi bi-unlock-fill me-1" style="color: var(--accent-cyan);"></i>Materials Admin OK
+                                            </div>
+                                        }
+                                    </div>
+                                </td>
+
+                                <!-- 6. Lines & Heats -->
+                                <td class="col-heats" data-label="Lines &amp; Heats">
+                                    <div>
+                                        <div class="fw-semibold font-mono">@item.Lines.Count line(s) • @item.TotalPiecesReceived pcs</div>
+                                        @if (heats.Count > 0)
+                                        {
+                                            <div class="audit-heat-stack">
+                                                @foreach (var h in heats.Take(3))
+                                                {
+                                                    <button type="button" class="audit-heat-chip font-mono" data-trace-heat="@h" data-trace-bom="@firstBom" title="Trace Chain of Custody for Heat @h">
+                                                        <i class="bi bi-upc-scan"></i>@h
+                                                    </button>
+                                                }
+                                                @if (heats.Count > 3)
+                                                {
+                                                    <span class="audit-subtext font-mono">+@(heats.Count - 3) more</span>
+                                                }
+                                            </div>
+                                        }
+                                        else
+                                        {
+                                            <div class="audit-subtext">No heat cert</div>
+                                        }
+                                        @if (MaterialsAlstar.Services.UrlSafetyHelper.IsSafeAuditPdfPath(entry.AuditPdfPath))
+                                        {
+                                            <div class="mt-1">
+                                                <a href="@entry.AuditPdfPath" target="_blank" rel="noopener noreferrer" class="audit-pdf-pill" title="Open attached Inspection / MTR PDF: @(entry.AuditPdfFileName ?? "Audit PDF")">
+                                                    <i class="bi bi-file-earmark-pdf-fill"></i>
+                                                    <span>@(entry.AuditPdfFileName ?? "Audit PDF")</span>
+                                                </a>
+                                            </div>
+                                        }
+                                    </div>
+                                </td>
+
+                                <!-- 7. Audit Status -->
+                                <td class="col-status" data-label="Audit Status">
+                                    <div>
+                                        @if (isExported)
+                                        {
+                                            <span class="audit-badge audit-badge-exported font-mono">
+                                                <i class="bi bi-archive-fill"></i>Exported
+                                            </span>
+                                            <div class="audit-subtext font-mono" title="@entry.VistaExportBatch">
+                                                @entry.VistaExportBatch
+                                            </div>
+                                        }
+                                        else if (isApproved)
+                                        {
+                                            <span class="audit-badge audit-badge-approved">
+                                                <i class="bi bi-check-circle-fill"></i>Approved VISTA
+                                            </span>
+                                            @if (!string.IsNullOrEmpty(entry.AuditReviewedBy))
+                                            {
+                                                <div class="audit-subtext">By: @entry.AuditReviewedBy</div>
+                                            }
+                                        }
+                                        else if (isHold)
+                                        {
+                                            <span class="audit-badge audit-badge-hold">
+                                                <i class="bi bi-exclamation-octagon-fill"></i>QA Hold
+                                            </span>
+                                            <div class="audit-subtext">Discrepancy Open</div>
+                                        }
+                                        else
+                                        {
+                                            <span class="audit-badge audit-badge-pending">
+                                                <i class="bi bi-hourglass-split"></i>Pending Audit
+                                            </span>
+                                            <div class="audit-subtext">@item.ApprovalRoleRequired</div>
+                                        }
+                                        @if (item.Errors.Count > 0)
+                                        {
+                                            <div class="audit-subtext fw-semibold" style="color: var(--accent-crimson);">
+                                                <i class="bi bi-flag-fill me-1"></i>@item.Errors.Count error(s) linked
+                                            </div>
+                                        }
+                                    </div>
+                                </td>
+
+                                <!-- 8. Actions -->
+                                <td class="col-actions" data-label="Actions">
+                                    <div class="audit-actions-cluster">
+                                        <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-toggle="modal" data-bs-target="#modal-audit-@entry.Id" title="View Lines &amp; MTR Details">
+                                            <i class="bi bi-eye"></i>
+                                            <span class="d-md-none">Details</span>
+                                        </button>
+
+                                        @if (!isApproved && !isExported)
+                                        {
+                                            @if (item.CanCurrentPersonaApprove)
+                                            {
+                                                <form method="post" asp-controller="AuditLog" asp-action="ApproveSubmission" class="d-inline" onsubmit="return confirm('Approve shipment @entry.JpKey for VISTA ERP export?');">
+                                                    <input type="hidden" name="entryId" value="@entry.Id" />
+                                                    <input type="hidden" name="ActiveTab" value="@Model.ActiveTab" />
+                                                    <input type="hidden" name="YardFilter" value="@Model.YardFilter" />
+                                                    <input type="hidden" name="SearchTerm" value="@Model.SearchTerm" />
+                                                    <input type="hidden" name="SortBy" value="@Model.SortBy" />
+                                                    <input type="hidden" name="SortDir" value="@Model.SortDir" />
+                                                    <button type="submit" class="btn btn-success btn-sm" title="Approve for VISTA Export">
+                                                        <i class="bi bi-check-lg"></i><span>Approve</span>
+                                                    </button>
+                                                </form>
+                                            }
+                                            else
+                                            {
+                                                <span class="audit-badge-locked" title="Requires @item.ApprovalRoleRequired to approve">
+                                                    <i class="bi bi-lock-fill"></i><span>@roleShortBadge</span>
+                                                </span>
+                                            }
+
+                                            <button type="button" class="btn btn-outline-danger btn-sm" data-bs-toggle="modal" data-bs-target="#modal-error-@entry.Id" title="Raise QA / MTR Discrepancy">
+                                                <i class="bi bi-flag"></i>
+                                                <span class="d-md-none">Flag</span>
+                                            </button>
+                                        }
+                                    </div>
+                                </td>
+                            </tr>
+                        }
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <!-- Externalized Dual-Theme Modals (strictly outside <table> DOM) -->
+    @foreach (var item in Model.Entries)
+    {
+        var entry = item.Entry;
+        bool isExported = !string.IsNullOrEmpty(entry.VistaExportBatch);
+        bool isHold = string.Equals(entry.AuditStatus, "QA Hold", StringComparison.OrdinalIgnoreCase)
+                      || string.Equals(entry.Status, "QA Hold", StringComparison.OrdinalIgnoreCase);
+        bool isPendingAuditFlag = string.Equals(entry.AuditStatus, "Pending Audit", StringComparison.OrdinalIgnoreCase)
+                                  || string.Equals(entry.Status, "Pending Audit", StringComparison.OrdinalIgnoreCase)
+                                  || string.Equals(entry.Status, "Pending Admin Approval", StringComparison.OrdinalIgnoreCase)
+                                  || string.Equals(entry.Status, "Approved - Pending QA", StringComparison.OrdinalIgnoreCase);
+        bool isApproved = isExported || (!isHold && !isPendingAuditFlag &&
+            (string.Equals(entry.AuditStatus, "Approved for VISTA", StringComparison.OrdinalIgnoreCase)
+             || string.Equals(entry.Status, "Approved for VISTA", StringComparison.OrdinalIgnoreCase)
+             || string.Equals(entry.Status, "Complete", StringComparison.OrdinalIgnoreCase)));
+
+        <!-- Details Modal -->
+        <div class="modal fade" id="modal-audit-@entry.Id" tabindex="-1" aria-labelledby="modal-audit-label-@entry.Id" aria-hidden="true">
+            <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable modal-fullscreen-sm-down">
+                <div class="modal-content audit-modal-content">
+                    <div class="modal-header audit-modal-header">
+                        <h5 class="modal-title fw-bold d-flex align-items-center gap-2" id="modal-audit-label-@entry.Id">
+                            <i class="bi bi-journal-text" style="color: var(--accent-violet);"></i>
+                            <span>Audit Review: <span class="font-mono">@entry.JpKey</span></span>
+                        </h5>
+                        <button type="button" class="btn-close alstar-close-btn" data-bs-dismiss="modal" aria-label="Close"></button>
+                    </div>
+                    <div class="modal-body">
+                        <div class="audit-meta-grid mb-3">
+                            <div>
+                                <div class="audit-meta-label">PO Number</div>
+                                <div class="audit-meta-val font-mono">@entry.PoNumber</div>
+                            </div>
+                            <div>
+                                <div class="audit-meta-label">Packing Slip</div>
+                                <div class="audit-meta-val font-mono">@(string.IsNullOrEmpty(entry.PackingSlipNumber) ? "-" : entry.PackingSlipNumber)</div>
+                            </div>
+                            <div>
+                                <div class="audit-meta-label">Vendor</div>
+                                <div class="audit-meta-val">@entry.VendorName</div>
+                            </div>
+                            <div>
+                                <div class="audit-meta-label">Arrival Yard</div>
+                                <div class="audit-meta-val">@entry.YardName</div>
+                            </div>
+                            <div>
+                                <div class="audit-meta-label">Inspector</div>
+                                <div class="audit-meta-val">@(string.IsNullOrEmpty(entry.ReceiverName) ? "-" : entry.ReceiverName)</div>
+                            </div>
+                            <div>
+                                <div class="audit-meta-label">Received Date</div>
+                                <div class="audit-meta-val font-mono">@entry.ArrivalDateTime.ToString("yyyy-MM-dd HH:mm")</div>
+                            </div>
+                        </div>
+
+                        @if (item.Errors.Count > 0)
+                        {
+                            <div class="alert alert-danger py-2 px-3 small mb-3">
+                                <div class="fw-bold mb-1">
+                                    <i class="bi bi-exclamation-octagon-fill me-1"></i>Linked Discrepancies (@item.Errors.Count)
+                                </div>
+                                @foreach (var err in item.Errors)
+                                {
+                                    <div class="mb-1">
+                                        <span class="font-mono fw-bold">@err.ErrorId</span> — <strong>@err.ErrorType</strong> (@err.Severity): @err.ErrorDescription
+                                        <span class="badge bg-secondary ms-1">@err.Status</span>
+                                    </div>
+                                }
+                            </div>
+                        }
+
+                        @{
+                            var inspSearchKey = !string.IsNullOrWhiteSpace(entry.InspectionId) ? entry.InspectionId : entry.JpKey;
+                        }
+                        <div class="audit-pdf-box mb-3">
+                            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
+                                <div>
+                                    <div class="fw-bold small">
+                                        <i class="bi bi-file-earmark-pdf-fill text-danger me-1"></i>Attached Inspection / MTR PDF Packet
+                                    </div>
+                                    <div class="audit-subtext">
+                                        Linked to Inspection Log:
+                                        <a asp-controller="ReceivingLog" asp-action="Index" asp-route-SearchTerm="@inspSearchKey" class="font-mono fw-semibold text-decoration-none">@inspSearchKey</a>
+                                    </div>
+                                </div>
+                                @if (MaterialsAlstar.Services.UrlSafetyHelper.IsSafeAuditPdfPath(entry.AuditPdfPath))
+                                {
+                                    <a href="@entry.AuditPdfPath" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-outline-danger fw-semibold">
+                                        <i class="bi bi-file-earmark-pdf-fill me-1"></i>Open @(entry.AuditPdfFileName ?? "Audit PDF")
+                                    </a>
+                                }
+                            </div>
+
+                            @if (MaterialsAlstar.Services.UrlSafetyHelper.IsSafeAuditPdfPath(entry.AuditPdfPath) && entry.AuditPdfUploadedAt.HasValue)
+                            {
+                                <div class="audit-subtext mt-1">
+                                    Uploaded by <strong>@(entry.AuditPdfUploadedBy ?? "QA / Materials")</strong> on <span class="font-mono">@entry.AuditPdfUploadedAt.Value.ToString("yyyy-MM-dd HH:mm")</span>
+                                </div>
+                            }
+
+                            <form method="post" asp-controller="AuditLog" asp-action="UploadAuditPdf" enctype="multipart/form-data" class="d-flex flex-wrap align-items-center gap-2 mt-2">
+                                <input type="hidden" name="entryId" value="@entry.Id" />
+                                <input type="hidden" name="ActiveTab" value="@Model.ActiveTab" />
+                                <input type="hidden" name="YardFilter" value="@Model.YardFilter" />
+                                <input type="hidden" name="SearchTerm" value="@Model.SearchTerm" />
+                                <input type="hidden" name="SortBy" value="@Model.SortBy" />
+                                <input type="hidden" name="SortDir" value="@Model.SortDir" />
+                                <input type="file" name="auditPdf" accept=".pdf,application/pdf" class="form-control form-control-sm" style="max-width: 280px;" required />
+                                <button type="submit" class="btn btn-sm btn-outline-primary fw-semibold">
+                                    <i class="bi bi-cloud-upload me-1"></i>@(MaterialsAlstar.Services.UrlSafetyHelper.IsSafeAuditPdfPath(entry.AuditPdfPath) ? "Replace PDF" : "Upload PDF")
+                                </button>
+                            </form>
+                        </div>
+
+                        <h6 class="fw-bold mb-2 pb-1 border-bottom">Line Items &amp; MTR Check</h6>
+                        <div class="table-responsive">
+                            <table class="table table-sm align-middle mb-0" style="font-size: 0.8rem;">
+                                <thead>
+                                    <tr class="text-muted text-uppercase" style="font-size: 0.68rem;">
+                                        <th>Line #</th>
+                                        <th>Description / Category</th>
+                                        <th>Qty Received</th>
+                                        <th>Pressure Tag</th>
+                                        <th>Heat #</th>
+                                        <th>Bin</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @if (item.Lines.Count == 0)
+                                    {
+                                        <tr>
+                                            <td colspan="6" class="text-center text-muted py-3">No line items recorded on this inspection.</td>
+                                        </tr>
+                                    }
+                                    else
+                                    {
+                                        @foreach (var line in item.Lines)
+                                        {
+                                            var linePress = line.IsPressurized || MaterialsAlstar.Services.PressureClassificationService.IsPressurized(line.Category, line.ItemDescription, entry.LoadType);
+                                            <tr>
+                                                <td class="font-mono">@line.PoLineNumber</td>
+                                                <td>
+                                                    <div class="fw-semibold">@line.ItemDescription</div>
+                                                    <div class="text-muted" style="font-size: 0.7rem;">@line.Category | BOM: @line.BomId</div>
+                                                </td>
+                                                <td class="font-mono">@line.QuantityReceivedThisShipment @line.UnitOfMeasure</td>
+                                                <td>
+                                                    @if (linePress)
+                                                    {
+                                                        <span class="audit-badge audit-badge-pressurized">Pressurized</span>
+                                                    }
+                                                    else
+                                                    {
+                                                        <span class="audit-badge audit-badge-nonpress">Non-Press.</span>
+                                                    }
+                                                </td>
+                                                <td>
+                                                    @if (string.IsNullOrWhiteSpace(line.HeatNumber))
+                                                    {
+                                                        <span class="text-muted font-mono">-</span>
+                                                    }
+                                                    else
+                                                    {
+                                                        <button type="button" class="audit-heat-chip font-mono" data-trace-heat="@line.HeatNumber" data-trace-bom="@line.BomId">
+                                                            @line.HeatNumber
+                                                        </button>
+                                                    }
+                                                </td>
+                                                <td class="font-mono">@line.StorageLocation</td>
+                                            </tr>
+                                        }
+                                    }
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                    <div class="modal-footer audit-modal-footer d-flex flex-wrap justify-content-between gap-2">
+                        <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Close</button>
+                        @if (!isApproved && item.CanCurrentPersonaApprove)
+                        {
+                            <form method="post" asp-controller="AuditLog" asp-action="ApproveSubmission" class="d-flex flex-wrap align-items-center gap-2 ms-auto">
+                                <input type="hidden" name="entryId" value="@entry.Id" />
+                                <input type="hidden" name="ActiveTab" value="@Model.ActiveTab" />
+                                <input type="hidden" name="YardFilter" value="@Model.YardFilter" />
+                                <input type="hidden" name="SearchTerm" value="@Model.SearchTerm" />
+                                <input type="hidden" name="SortBy" value="@Model.SortBy" />
+                                <input type="hidden" name="SortDir" value="@Model.SortDir" />
+                                <input type="text" name="auditNotes" class="form-control form-control-sm" style="width: 220px;" placeholder="Optional audit / MTR note..." />
+                                <button type="submit" class="btn btn-success btn-sm fw-semibold">
+                                    <i class="bi bi-check2-circle me-1"></i>Approve for VISTA
+                                </button>
+                            </form>
+                        }
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Raise Discrepancy Modal -->
+        <div class="modal fade" id="modal-error-@entry.Id" tabindex="-1" aria-labelledby="modal-error-label-@entry.Id" aria-hidden="true">
+            <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable modal-fullscreen-sm-down">
+                <div class="modal-content audit-modal-content">
+                    <form method="post" asp-controller="AuditLog" asp-action="RaiseQaError">
+                        <input type="hidden" name="entryId" value="@entry.Id" />
+                        <input type="hidden" name="ActiveTab" value="@Model.ActiveTab" />
+                        <input type="hidden" name="YardFilter" value="@Model.YardFilter" />
+                        <input type="hidden" name="SearchTerm" value="@Model.SearchTerm" />
+                        <input type="hidden" name="SortBy" value="@Model.SortBy" />
+                        <input type="hidden" name="SortDir" value="@Model.SortDir" />
+                        <div class="modal-header audit-modal-header">
+                            <h5 class="modal-title fw-bold" id="modal-error-label-@entry.Id">
+                                <i class="bi bi-flag-fill text-danger me-2"></i>Raise QA / MTR Discrepancy
+                            </h5>
+                            <button type="button" class="btn-close alstar-close-btn" data-bs-dismiss="modal" aria-label="Close"></button>
+                        </div>
+                        <div class="modal-body">
+                            <p class="text-muted small mb-3">
+                                Logging a discrepancy will create an active entry in the <strong>Error Log</strong> and place shipment <strong class="font-mono">@entry.JpKey</strong> on <strong>QA Hold</strong> until resolved.
+                            </p>
+
+                            <div class="mb-2">
+                                <label class="form-label small fw-semibold">Affected Line</label>
+                                <select name="affectedLineNumber" class="form-select form-select-sm">
+                                    <option value="">Whole Shipment (All Lines)</option>
+                                    @foreach (var line in item.Lines)
+                                    {
+                                        <option value="@line.PoLineNumber">Line @line.PoLineNumber (@line.ItemDescription)</option>
+                                    }
+                                </select>
+                            </div>
+
+                            <div class="mb-2">
+                                <label class="form-label small fw-semibold">Discrepancy Type</label>
+                                <select name="errorType" class="form-select form-select-sm" required>
+                                    <option value="Missing MTR / Cert">Missing MTR / Mill Test Certificate</option>
+                                    <option value="Invalid Heat Number">Invalid Heat Number / Stamping Mismatch</option>
+                                    <option value="Spec / Quality Issue">Specification / Pressure Rating Discrepancy</option>
+                                    <option value="Physical Defect">Physical Damage / Hydro Test Failure</option>
+                                    <option value="AML / AVL Violation">Unapproved Manufacturer (AML / AVL)</option>
+                                </select>
+                            </div>
+
+                            <div class="mb-2">
+                                <label class="form-label small fw-semibold">Severity</label>
+                                <select name="severity" class="form-select form-select-sm">
+                                    <option value="Critical">Critical (Immediate Quarantine / QA Hold)</option>
+                                    <option value="High" selected>High (QA Hold Required)</option>
+                                    <option value="Medium">Medium (Paperwork Missing)</option>
+                                </select>
+                            </div>
+
+                            <div class="mb-2">
+                                <label class="form-label small fw-semibold">Suspected Root Cause (Optional)</label>
+                                <input type="text" name="rootCause" class="form-control form-control-sm" placeholder="e.g. Vendor omitted certs in packing pouch" />
+                            </div>
+
+                            <div class="mb-2">
+                                <label class="form-label small fw-semibold">Discrepancy Notes / Description</label>
+                                <textarea name="description" class="form-control form-control-sm" rows="3" placeholder="Describe the MTR / quality issue observed during audit..." required></textarea>
+                            </div>
+                        </div>
+                        <div class="modal-footer audit-modal-footer">
+                            <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Cancel</button>
+                            <button type="submit" class="btn btn-danger btn-sm fw-semibold">
+                                <i class="bi bi-flag-fill me-1"></i>Log Error &amp; QA Hold
+                            </button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        </div>
+    }
+</div>

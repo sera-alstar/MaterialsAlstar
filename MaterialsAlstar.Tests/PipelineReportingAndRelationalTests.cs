@@ -55,7 +55,7 @@ public class PipelineReportingAndRelationalTests
         return new AppDbContext(opts);
     }
 
-    private static void AttachHttpContext(PageModel page)
+    private static void AttachHttpContext(IMvcTestPage page)
     {
         var httpContext = new DefaultHttpContext();
         var descriptor = new PageActionDescriptor
@@ -312,7 +312,7 @@ public class PipelineReportingAndRelationalTests
     public void PipelineHome_ContainsZeroStageCountExpressions_AndRendersSchemaKeysAndStakeholders()
     {
         var root = FindRepoRoot();
-        var cshtml = File.ReadAllText(Path.Combine(root.FullName, "Pages", "Index.cshtml"));
+        var cshtml = File.ReadAllText(Path.Combine(root.FullName, "HUB.Modules.Materials", "Views", "Materials", "Index.cshtml"));
 
         Assert.DoesNotContain("Count", cshtml.Split('\n').Where(l => l.Contains("@Model.")));
         Assert.DoesNotContain("My Court", cshtml);
@@ -380,11 +380,15 @@ public class PipelineReportingAndRelationalTests
     {
         var root = FindRepoRoot();
         var programCs = File.ReadAllText(Path.Combine(root.FullName, "Program.cs"));
-        var indexCshtml = File.ReadAllText(Path.Combine(root.FullName, "Pages", "Index.cshtml"));
-        var layoutHtml = File.ReadAllText(Path.Combine(root.FullName, "Pages", "Shared", "_Layout.cshtml"));
+        var repCtrlCs = File.ReadAllText(Path.Combine(root.FullName, "HUB.Modules.Materials", "Controllers", "ReportingDashboardController.cs"));
+        var matCtrlCs = File.ReadAllText(Path.Combine(root.FullName, "HUB.Modules.Materials", "Controllers", "MaterialsController.cs"));
+        var indexCshtml = File.ReadAllText(Path.Combine(root.FullName, "HUB.Modules.Materials", "Views", "Materials", "Index.cshtml"));
+        var layoutHtml = File.ReadAllText(Path.Combine(root.FullName, "Views", "Shared", "_Layout.cshtml"));
 
-        Assert.Contains("AddPageRoute(\"/ReportingDashboard\", \"\")", programCs);
-        Assert.StartsWith("@page \"/PipelineBreakdown\"", indexCshtml.TrimStart());
+        Assert.Contains("{controller=ReportingDashboard}/{action=Index}", programCs);
+        Assert.Contains("[HttpGet(\"/\")]", repCtrlCs);
+        Assert.Contains("[HttpGet(\"/PipelineBreakdown\")]", matCtrlCs);
+        Assert.DoesNotContain("[HttpGet(\"/\")]", matCtrlCs);
         Assert.Contains("Pipeline Breakdown", indexCshtml);
         Assert.Contains("EDUCATION &amp; ARCHITECTURE REFERENCE", indexCshtml);
 

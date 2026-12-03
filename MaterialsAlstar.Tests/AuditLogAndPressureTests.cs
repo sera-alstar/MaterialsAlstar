@@ -38,7 +38,7 @@ public class AuditLogAndPressureTests
         public string? RouteUrl(UrlRouteContext routeContext) => "/";
     }
 
-    private static void AttachHttpContext(PageModel page)
+    private static void AttachHttpContext(IMvcTestPage page)
     {
         var httpContext = new DefaultHttpContext();
         var actionDescriptor = new PageActionDescriptor
@@ -515,7 +515,7 @@ public class AuditLogAndPressureTests
         }
         Assert.NotNull(dir);
 
-        var cshtml = File.ReadAllText(Path.Combine(dir!.FullName, "Pages", "AuditLog.cshtml"));
+        var cshtml = File.ReadAllText(Path.Combine(dir!.FullName, "HUB.Modules.Materials", "Views", "AuditLog", "Index.cshtml"));
         var css = File.ReadAllText(Path.Combine(dir.FullName, "wwwroot", "css", "audit-log.css"));
 
         Assert.Contains("audit-log.css", cshtml);

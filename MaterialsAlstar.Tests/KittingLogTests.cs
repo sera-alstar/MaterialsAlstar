@@ -696,7 +696,7 @@ public class KittingLogTests
         }
         Assert.NotNull(dir);
 
-        var cshtml = File.ReadAllText(Path.Combine(dir!.FullName, "Pages", "KittingLog.cshtml"));
+        var cshtml = File.ReadAllText(Path.Combine(dir!.FullName, "HUB.Modules.Materials", "Views", "KittingLog", "Index.cshtml"));
         var css = File.ReadAllText(Path.Combine(dir.FullName, "wwwroot", "css", "kitting-log.css"));
 
         Assert.DoesNotContain("alstar-metric-strip row", cshtml, StringComparison.OrdinalIgnoreCase);

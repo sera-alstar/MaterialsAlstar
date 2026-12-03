@@ -4,6 +4,7 @@
     <TargetFramework>net10.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
+    <DefaultItemExcludes>$(DefaultItemExcludes);MaterialsAlstar.Tests\**;HUB.Core\**;HUB.Modules.Materials\**</DefaultItemExcludes>
   </PropertyGroup>
 
   <ItemGroup>
@@ -11,10 +12,15 @@
   </ItemGroup>
 
   <ItemGroup>
-    <Compile Remove="MaterialsAlstar.Tests\**" />
-    <Content Remove="MaterialsAlstar.Tests\**" />
-    <EmbeddedResource Remove="MaterialsAlstar.Tests\**" />
-    <None Remove="MaterialsAlstar.Tests\**" />
+    <ProjectReference Include="HUB.Core\HUB.Core.csproj" />
+    <ProjectReference Include="HUB.Modules.Materials\HUB.Modules.Materials.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Remove="MaterialsAlstar.Tests\**;HUB.Core\**;HUB.Modules.Materials\**" />
+    <Content Remove="MaterialsAlstar.Tests\**;HUB.Core\**;HUB.Modules.Materials\**" />
+    <EmbeddedResource Remove="MaterialsAlstar.Tests\**;HUB.Core\**;HUB.Modules.Materials\**" />
+    <None Remove="MaterialsAlstar.Tests\**;HUB.Core\**;HUB.Modules.Materials\**" />
   </ItemGroup>
 
 </Project>

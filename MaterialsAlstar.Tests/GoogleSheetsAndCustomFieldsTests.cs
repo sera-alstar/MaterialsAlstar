@@ -106,7 +106,7 @@ public class GoogleSheetsAndCustomFieldsTests : IDisposable
         return new AppDbContext(opts);
     }
 
-    private static void AttachHttpContext(PageModel page)
+    private static void AttachHttpContext(IMvcTestPage page)
     {
         var httpContext = new DefaultHttpContext();
         httpContext.Request.Scheme = "https";
@@ -196,8 +196,8 @@ public class GoogleSheetsAndCustomFieldsTests : IDisposable
         Assert.IsType<PageResult>(getResult);
 
         var root = FindRepoRoot();
-        var layoutHtml = File.ReadAllText(Path.Combine(root.FullName, "Pages", "Shared", "_Layout.cshtml"));
-        Assert.Contains("asp-page=\"/DeveloperDatabase\"", layoutHtml);
+        var layoutHtml = File.ReadAllText(Path.Combine(root.FullName, "Views", "Shared", "_Layout.cshtml"));
+        Assert.Contains("asp-controller=\"DeveloperDatabase\"", layoutHtml);
         Assert.Contains("@if (activePersona.IsDevAdmin)", layoutHtml);
     }
 

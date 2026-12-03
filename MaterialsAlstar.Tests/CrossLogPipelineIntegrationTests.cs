@@ -46,7 +46,7 @@ public class CrossLogPipelineIntegrationTests
         public string? RouteUrl(UrlRouteContext routeContext) => "/";
     }
 
-    private static void AttachHttpContext(PageModel page)
+    private static void AttachHttpContext(IMvcTestPage page)
     {
         var httpContext = new DefaultHttpContext();
         var actionDescriptor = new PageActionDescriptor

@@ -1,0 +1,492 @@
+@inject MaterialsAlstar.Services.IUserPersonaService PersonaService
+@inject MaterialsAlstar.Services.IDatabaseModeService DbModeService
+@inject Microsoft.AspNetCore.Antiforgery.IAntiforgery Antiforgery
+@{
+    var activePersona = PersonaService.CurrentPersona;
+    var isLiveDb = DbModeService.IsLiveMode;
+    var currentReturnUrl = Context.Request.Path + Context.Request.QueryString;
+    var antiForgeryToken = Antiforgery.GetAndStoreTokens(Context).RequestToken;
+    var activeController = ViewContext.RouteData.Values["controller"]?.ToString() ?? "ReportingDashboard";
+    var activePage = activeController.Equals("Materials", StringComparison.OrdinalIgnoreCase)
+        ? "/Index"
+        : $"/{activeController}";
+    var yardClass = activePersona.IsDevAdmin ? "yard-all"
+        : activePersona.AssignedYard switch
+        {
+            "Shep North" => "yard-shep-north",
+            "Shep South" => "yard-shep-south",
+            "Fulton" => "yard-fulton",
+            "Leduc" => "yard-leduc",
+            _ => "yard-all"
+        };
+}
+<!DOCTYPE html>
+<html lang="en" data-theme="daylight">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="request-verification-token" content="@antiForgeryToken" />
+    <title>@ViewData["Title"] - MaterialsAlstar v2</title>
+    <script>
+        (function () {
+            try {
+                var t = localStorage.getItem('alstar_theme');
+                if (t === 'control-room' || t === 'daylight') {
+                    document.documentElement.setAttribute('data-theme', t);
+                }
+            } catch (e) {}
+        })();
+    </script>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600;700&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="~/lib/bootstrap/dist/css/bootstrap.min.css" />
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" />
+    <link rel="stylesheet" href="~/css/site.css" asp-append-version="true" />
+</head>
+<body class="alstar-v2-body hubspot-body">
+    <div class="alstar-shell" id="alstarShell">
+        <!-- Desktop Collapsible Left Navigation Rail -->
+        <aside class="alstar-sidebar d-none d-lg-flex flex-column" id="alstarSidebar" aria-label="Primary Module Navigation">
+            <div class="alstar-sidebar-brand">
+                <a asp-controller="ReportingDashboard" asp-action="Index" class="alstar-brand-link text-decoration-none">
+                    <span class="alstar-brand-mark"><i class="bi bi-box-seam-fill"></i></span>
+                    <span class="alstar-brand-copy">
+                        <span class="alstar-brand-title">Materials<span class="text-amber">Alstar</span></span>
+                        <span class="alstar-brand-sub">AlstarHUB Modular MVC</span>
+                    </span>
+                </a>
+                <button type="button" class="alstar-rail-toggle" id="alstarSidebarToggle" title="Collapse / Expand Sidebar" aria-label="Toggle sidebar">
+                    <i class="bi bi-layout-sidebar-inset"></i>
+                </button>
+            </div>
+
+            <nav class="alstar-sidebar-nav flex-grow-1">
+                <div class="alstar-nav-section-label">OPERATIONS LOOP</div>
+                <a asp-controller="ReportingDashboard" asp-action="Index" class="alstar-nav-link @(activePage == "/ReportingDashboard" ? "active" : "")" title="High-Level Operations Reporting &amp; KPI Charts">
+                    <i class="bi bi-bar-chart-line-fill"></i>
+                    <span class="alstar-nav-text">Reporting Dashboard</span>
+                </a>
+                <a asp-controller="OrderingDashboard" asp-action="Index" class="alstar-nav-link @(activePage == "/OrderingDashboard" ? "active" : "")" title="Ordering Dashboard — Requests, Quotes, POs &amp; BOM">
+                    <i class="bi bi-cart-plus-fill"></i>
+                    <span class="alstar-nav-text">Ordering Dashboard</span>
+                </a>
+                <a asp-controller="OrderingLog" asp-action="Index" class="alstar-nav-link @(activePage == "/OrderingLog" ? "active" : "")" title="Receiving Log — Expected Receiving">
+                    <i class="bi bi-clock-history"></i>
+                    <span class="alstar-nav-text">Receiving Log</span>
+                </a>
+                <a asp-controller="ReceivingLog" asp-action="Index" class="alstar-nav-link @(activePage == "/ReceivingLog" ? "active" : "")" title="Inspection Log — Ready to be Received">
+                    <i class="bi bi-geo-alt-fill"></i>
+                    <span class="alstar-nav-text">Inspection Log</span>
+                </a>
+                <a asp-controller="AuditLog" asp-action="Index" class="alstar-nav-link @(activePage == "/AuditLog" ? "active" : "")" title="Audit Log — QA &amp; VISTA Handshake">
+                    <i class="bi bi-shield-check"></i>
+                    <span class="alstar-nav-text">Audit Log</span>
+                </a>
+                <a asp-controller="ErrorLog" asp-action="Index" class="alstar-nav-link @(activePage == "/ErrorLog" ? "active" : "")" title="Error &amp; OS&amp;D Log">
+                    <i class="bi bi-exclamation-triangle-fill"></i>
+                    <span class="alstar-nav-text">Error Log</span>
+                </a>
+                <a asp-controller="InventoryLog" asp-action="Index" class="alstar-nav-link @(activePage == "/InventoryLog" ? "active" : "")" title="Inventory &amp; Cart Pick List Builder">
+                    <i class="bi bi-boxes"></i>
+                    <span class="alstar-nav-text">Inventory Log</span>
+                </a>
+                <a asp-controller="KittingLog" asp-action="Index" class="alstar-nav-link @(activePage == "/KittingLog" ? "active" : "")" title="Kitting &amp; Packing Log">
+                    <i class="bi bi-box-seam-fill"></i>
+                    <span class="alstar-nav-text">Kitting Log</span>
+                </a>
+                <a asp-controller="Shipping" asp-action="Index" class="alstar-nav-link @(activePage == "/Shipping" ? "active" : "")" title="Shipping Log">
+                    <i class="bi bi-truck"></i>
+                    <span class="alstar-nav-text">Shipping Log</span>
+                </a>
+
+                <div class="alstar-nav-section-label mt-3">QUICK TOOLS</div>
+                <button type="button" class="alstar-nav-link alstar-nav-btn" onclick="window.AlstarCmd && window.AlstarCmd.open()" title="Global Command Palette (Ctrl+K)">
+                    <i class="bi bi-search"></i>
+                    <span class="alstar-nav-text">Quick Search</span>
+                    <kbd class="alstar-kbd ms-auto">Ctrl K</kbd>
+                </button>
+                <button type="button" class="alstar-nav-link alstar-nav-btn" onclick="window.AlstarCmd && window.AlstarCmd.openScanner()" title="Camera QR / Barcode Scan">
+                    <i class="bi bi-qr-code-scan"></i>
+                    <span class="alstar-nav-text">Scan QR / BOL</span>
+                </button>
+
+                @if (activePersona.IsDevAdmin)
+                {
+                    var gSyncSvc = Context.RequestServices.GetService(typeof(MaterialsAlstar.Services.GoogleSheetsSyncService)) as MaterialsAlstar.Services.GoogleSheetsSyncService;
+                    int driftPaused = gSyncSvc?.PausedDriftCount ?? 0;
+                    <div class="alstar-nav-section-label mt-3">DEVELOPER</div>
+                    <a asp-controller="Materials" asp-action="Index" class="alstar-nav-link @(activePage == "/Index" ? "active" : "")" title="Education &amp; Information Guide: Pipeline Stages, Unique IDs, Keys &amp; Stakeholders">
+                        <i class="bi bi-diagram-3-fill"></i>
+                        <span class="alstar-nav-text">Pipeline Breakdown</span>
+                    </a>
+                    <a asp-controller="DeveloperDatabase" asp-action="Index" class="alstar-nav-link @(activePage == "/DeveloperDatabase" ? "active" : "")" title="Dev Only: Edit Database Mode, Custom Fields, CSV/XML Importer &amp; Google Sheets Sync">
+                        <i class="bi bi-database-fill-gear"></i>
+                        <span class="alstar-nav-text">Database Studio</span>
+                        @if (driftPaused > 0)
+                        {
+                            <span class="badge bg-danger ms-auto" style="font-size: 0.6rem;" title="@driftPaused Google Sheet integration(s) paused for schema drift">! @driftPaused</span>
+                        }
+                        else
+                        {
+                            <span class="badge @(isLiveDb ? "bg-success" : "bg-warning text-dark") ms-auto" style="font-size: 0.6rem;">@(isLiveDb ? "LIVE" : "TEST")</span>
+                        }
+                    </a>
+                }
+            </nav>
+
+            <div class="alstar-sidebar-footer">
+                <div class="alstar-yard-indicator @yardClass">
+                    <span class="alstar-yard-dot"></span>
+                    <span class="alstar-nav-text">@(activePersona.IsGlobalViewer ? "All 4 Yards" : activePersona.AssignedYard)</span>
+                </div>
+            </div>
+        </aside>
+
+        <!-- Main Workspace Column -->
+        <div class="alstar-workspace flex-grow-1 d-flex flex-column min-vw-0">
+            <!-- Sticky Global Context Bar -->
+            <header class="alstar-topbar">
+                <div class="alstar-topbar-inner">
+                    <!-- Left: Mobile Brand + Global Client -> Job Cascading Scope -->
+                    <div class="d-flex align-items-center gap-2 min-w-0">
+                        <a asp-controller="ReportingDashboard" asp-action="Index" class="d-flex d-lg-none align-items-center gap-1 text-decoration-none me-1">
+                            <span class="alstar-brand-mark alstar-brand-mark-sm"><i class="bi bi-box-seam-fill"></i></span>
+                        </a>
+                        <form method="post" action="/scope/switch" id="globalScopeForm" class="alstar-scope-cluster d-flex align-items-center gap-1">
+                            @Html.AntiForgeryToken()
+                            <input type="hidden" name="returnUrl" value="@currentReturnUrl" />
+                            <span class="alstar-scope-icon d-none d-md-inline-flex" title="Global Client &amp; Job Scope"><i class="bi bi-building"></i></span>
+                            <select name="client" id="globalClientSelect" class="form-select form-select-sm alstar-scope-select" title="Filter by Client" aria-label="Select Client" onchange="document.getElementById('globalJobSelect').value='all'; this.form.submit();">
+                                <option value="all" selected="@(string.IsNullOrEmpty(PersonaService.ActiveClient))">All Clients</option>
+                                @foreach (var c in PersonaService.AvailableClients)
+                                {
+                                    <option value="@c" selected="@(string.Equals(PersonaService.ActiveClient, c, StringComparison.OrdinalIgnoreCase))">@c</option>
+                                }
+                            </select>
+                            <i class="bi bi-chevron-right alstar-scope-sep d-none d-sm-inline"></i>
+                            <select name="job" id="globalJobSelect" class="form-select form-select-sm alstar-scope-select" title="Filter by Job" aria-label="Select Job" onchange="this.form.submit();">
+                                <option value="all" selected="@(string.IsNullOrEmpty(PersonaService.ActiveJob))">@(string.IsNullOrEmpty(PersonaService.ActiveClient) ? "All Jobs" : $"All {PersonaService.ActiveClient}")</option>
+                                @foreach (var j in PersonaService.AvailableJobsForActiveClient)
+                                {
+                                    <option value="@j" selected="@(string.Equals(PersonaService.ActiveJob, j, StringComparison.OrdinalIgnoreCase))">@j</option>
+                                }
+                            </select>
+                        </form>
+                        <span class="alstar-yard-pill @yardClass d-none d-md-inline-flex" title="Active Yard Scope">
+                            <i class="bi @(activePersona.IsGlobalViewer ? "bi-globe2" : "bi-geo-alt-fill")"></i>
+                            <span>@(activePersona.IsDevAdmin ? "All Yards" : activePersona.IsQaRole ? "Global QA (MTR & VISTA)" : activePersona.IsUpstreamRole ? "Global (SCM/PM/Draft)" : activePersona.AssignedYard)</span>
+                        </span>
+                    </div>
+
+                    <!-- Right: Ctrl+K Trigger, Sync Status, Theme Toggle, Persona Switcher -->
+                    <div class="d-flex align-items-center gap-2">
+                        <button type="button" class="alstar-cmd-trigger" onclick="window.AlstarCmd && window.AlstarCmd.open()" title="Open Global Command Palette (Ctrl+K)">
+                            <i class="bi bi-search"></i>
+                            <span class="d-none d-xl-inline">Search Order ID, INS/INV/ERR, BOM, BOL...</span>
+                            <span class="d-none d-sm-inline d-xl-none">Search...</span>
+                            <kbd class="alstar-kbd d-none d-md-inline">Ctrl+K</kbd>
+                        </button>
+
+                        @if (activePersona.IsDevAdmin)
+                        {
+                            <a asp-controller="DeveloperDatabase" asp-action="Index" class="badge @(isLiveDb ? "bg-success-subtle text-success-emphasis border border-success-subtle" : "bg-warning-subtle text-warning-emphasis border border-warning-subtle") text-decoration-none d-none d-md-inline-flex align-items-center gap-1 py-1 px-2" title="Switch Live / Test Database or Import CSV/XML">
+                                <i class="bi @(isLiveDb ? "bi-database-check" : "bi-flask")"></i>
+                                <span>@(isLiveDb ? "LIVE DB" : "TEST DB")</span>
+                            </a>
+                        }
+
+                        <span class="alstar-sync-pill d-none d-md-inline-flex" id="alstarSyncPill" title="Yard Network &amp; Sync Status">
+                            <span class="alstar-sync-dot"></span>
+                            <span class="alstar-sync-label">Synced</span>
+                        </span>
+
+                        <button type="button" class="alstar-icon-pill" id="alstarThemeToggle" title="Switch Field Daylight / Control Room Theme" aria-label="Toggle Theme">
+                            <i class="bi bi-moon-stars-fill" id="alstarThemeIcon"></i>
+                        </button>
+
+                        <!-- Active User Persona Dropdown -->
+                        <div class="dropdown">
+                            <button class="alstar-persona-btn dropdown-toggle"
+                                    type="button"
+                                    id="userPersonaDropdown"
+                                    data-bs-toggle="dropdown"
+                                    aria-expanded="false">
+                                <span class="alstar-avatar" style="background-color: @activePersona.AvatarBg;" title="@activePersona.DisplayName">@activePersona.Initials</span>
+                                <span class="d-none d-sm-flex flex-column text-start lh-1">
+                                    <span class="alstar-persona-name">@activePersona.DisplayName</span>
+                                    <span class="alstar-persona-role">@(activePersona.IsDevAdmin ? "Dev Admin" : activePersona.IsUpstreamRole ? $"Global • {activePersona.RoleCategory}" : $"{activePersona.AssignedYard} • {activePersona.RoleCategory}")</span>
+                                </span>
+                            </button>
+                            <div class="dropdown-menu dropdown-menu-end alstar-dropdown-menu shadow-lg border-0 py-2" aria-labelledby="userPersonaDropdown" style="min-width: 310px; max-height: 75vh; overflow-y: auto;">
+                                <div class="px-3 py-2 border-bottom alstar-dropdown-header">
+                                    <div class="d-flex align-items-center gap-2">
+                                        <span class="alstar-avatar alstar-avatar-lg" style="background-color: @activePersona.AvatarBg;">@activePersona.Initials</span>
+                                        <div>
+                                            <div class="fw-bold small">@activePersona.DisplayName</div>
+                                            <div class="text-muted" style="font-size: 0.74rem;">@activePersona.RoleTitle</div>
+                                        </div>
+                                    </div>
+                                    <div class="mt-2 d-flex flex-wrap gap-1 align-items-center">
+                                        <span class="alstar-yard-pill @yardClass">
+                                            <i class="bi @(activePersona.IsGlobalViewer ? "bi-globe2" : "bi-geo-alt-fill")"></i>
+                                            @(activePersona.IsDevAdmin ? "All 4 Yards (Global Admin)" : activePersona.IsUpstreamRole ? $"Global (SCM/PM/Draft) • {activePersona.RoleCategory}" : $"{activePersona.AssignedYard} • {activePersona.RoleCategory}")
+                                        </span>
+                                        @if (activePersona.IsUpstreamRole)
+                                        {
+                                            <span class="badge bg-info-subtle text-info-emphasis border border-info-subtle" style="font-size: 0.65rem;">Upstream Ordering</span>
+                                        }
+                                        else if (activePersona.IsQaRole)
+                                        {
+                                            <span class="badge" style="font-size: 0.65rem; background-color: rgba(139, 92, 246, 0.15); color: #8b5cf6; border: 1px solid rgba(139, 92, 246, 0.3);">QA / MTR Audit</span>
+                                        }
+                                        else if (activePersona.IsYardOrDevAdmin)
+                                        {
+                                            <span class="badge bg-success-subtle text-success-emphasis border border-success-subtle" style="font-size: 0.65rem;">Custody Exit Approver</span>
+                                        }
+                                        else
+                                        {
+                                            <span class="badge bg-secondary-subtle text-secondary-emphasis border border-secondary-subtle" style="font-size: 0.65rem;">Floor Ops Only</span>
+                                        }
+                                    </div>
+                                </div>
+                                <a class="dropdown-item small py-2 d-flex align-items-center gap-2" asp-controller="ReportingDashboard" asp-action="Index">
+                                    <i class="bi bi-bar-chart-line text-muted"></i> Reporting Dashboard
+                                </a>
+                                @if (activePersona.IsDevAdmin)
+                                {
+                                    <a class="dropdown-item small py-2 d-flex align-items-center gap-2" asp-controller="Materials" asp-action="Index">
+                                        <i class="bi bi-diagram-3 text-muted"></i> Pipeline Breakdown
+                                    </a>
+                                }
+                                @if (PersonaService.IsPersonaSwitcherEnabled)
+                                {
+                                    <div class="dropdown-divider my-1"></div>
+                                    <div class="px-3 pt-1 pb-1 d-flex align-items-center justify-content-between">
+                                        <span class="text-uppercase fw-bold text-muted" style="font-size: 0.65rem; letter-spacing: 0.05em;">Switch User (Testing Only)</span>
+                                        <span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle" style="font-size: 0.62rem;">@PersonaService.AvailablePersonas.Count ROLES • DEV</span>
+                                    </div>
+                                    var devAdmin = PersonaService.AvailablePersonas.FirstOrDefault(p => p.IsDevAdmin);
+                                    if (devAdmin != null)
+                                    {
+                                        var isDevCurrent = string.Equals(devAdmin.Id, activePersona.Id, StringComparison.OrdinalIgnoreCase);
+                                        <form method="post" action="/persona/switch" class="px-2 py-0">
+                                            @Html.AntiForgeryToken()
+                                            <input type="hidden" name="personaId" value="@devAdmin.Id" />
+                                            <input type="hidden" name="returnUrl" value="@currentReturnUrl" />
+                                            <button type="submit" class="dropdown-item rounded-2 py-1 px-2 d-flex align-items-center justify-content-between @(isDevCurrent ? "active fw-semibold" : "")">
+                                                <span class="d-flex align-items-center gap-2">
+                                                    <span class="rounded-circle d-inline-flex align-items-center justify-content-center text-white fw-bold"
+                                                          style="width: 24px; height: 24px; font-size: 0.65rem; background-color: @devAdmin.AvatarBg;">@devAdmin.Initials</span>
+                                                    <span class="d-flex flex-column lh-sm text-start">
+                                                        <span style="font-size: 0.78rem;">@devAdmin.DisplayName</span>
+                                                        <span class="text-muted" style="font-size: 0.66rem;">Global Admin • All Yards</span>
+                                                    </span>
+                                                </span>
+                                                <span class="badge bg-warning text-dark" style="font-size: 0.6rem;">DEV ADMIN</span>
+                                            </button>
+                                        </form>
+                                    }
+                                    var upstreamPersonas = PersonaService.AvailablePersonas.Where(p => p.IsUpstreamRole).ToList();
+                                    if (upstreamPersonas.Any())
+                                    {
+                                        <div class="px-3 pt-2 pb-1 text-uppercase fw-bold text-info" style="font-size: 0.63rem; letter-spacing: 0.06em;">UPSTREAM (SCM / PM / DRAFTING)</div>
+                                        @foreach (var p in upstreamPersonas)
+                                        {
+                                            var isCurrent = string.Equals(p.Id, activePersona.Id, StringComparison.OrdinalIgnoreCase);
+                                            <form method="post" action="/persona/switch" class="px-2 py-0">
+                                                @Html.AntiForgeryToken()
+                                                <input type="hidden" name="personaId" value="@p.Id" />
+                                                <input type="hidden" name="returnUrl" value="@currentReturnUrl" />
+                                                <button type="submit" class="dropdown-item rounded-2 py-1 px-2 d-flex align-items-center justify-content-between @(isCurrent ? "active fw-semibold" : "")">
+                                                    <span class="d-flex align-items-center gap-2">
+                                                        <span class="rounded-circle d-inline-flex align-items-center justify-content-center text-white fw-bold"
+                                                              style="width: 22px; height: 22px; font-size: 0.62rem; background-color: @p.AvatarBg;">@p.Initials</span>
+                                                        <span class="d-flex flex-column lh-sm text-start">
+                                                            <span style="font-size: 0.77rem;">@p.DisplayName</span>
+                                                        </span>
+                                                    </span>
+                                                    <span class="d-flex align-items-center gap-1">
+                                                        <span class="badge bg-info-subtle text-info-emphasis" style="font-size: 0.6rem;">@p.RoleCategory.ToUpperInvariant()</span>
+                                                        @if (isCurrent)
+                                                        {
+                                                            <i class="bi bi-check-circle-fill text-amber small"></i>
+                                                        }
+                                                    </span>
+                                                </button>
+                                            </form>
+                                        }
+                                    }
+                                    var qaPersonas = PersonaService.AvailablePersonas.Where(p => p.IsQaRole).ToList();
+                                    if (qaPersonas.Any())
+                                    {
+                                        <div class="px-3 pt-2 pb-1 text-uppercase fw-bold" style="font-size: 0.63rem; letter-spacing: 0.06em; color: #8b5cf6;">QUALITY ASSURANCE (QA / MTR)</div>
+                                        @foreach (var p in qaPersonas)
+                                        {
+                                            var isCurrent = string.Equals(p.Id, activePersona.Id, StringComparison.OrdinalIgnoreCase);
+                                            <form method="post" action="/persona/switch" class="px-2 py-0">
+                                                @Html.AntiForgeryToken()
+                                                <input type="hidden" name="personaId" value="@p.Id" />
+                                                <input type="hidden" name="returnUrl" value="@currentReturnUrl" />
+                                                <button type="submit" class="dropdown-item rounded-2 py-1 px-2 d-flex align-items-center justify-content-between @(isCurrent ? "active fw-semibold" : "")">
+                                                    <span class="d-flex align-items-center gap-2">
+                                                        <span class="rounded-circle d-inline-flex align-items-center justify-content-center text-white fw-bold"
+                                                              style="width: 22px; height: 22px; font-size: 0.62rem; background-color: @p.AvatarBg;">@p.Initials</span>
+                                                        <span class="d-flex flex-column lh-sm text-start">
+                                                            <span style="font-size: 0.77rem;">@p.DisplayName</span>
+                                                            <span class="text-muted" style="font-size: 0.65rem;">@p.RoleTitle</span>
+                                                        </span>
+                                                    </span>
+                                                    <span class="d-flex align-items-center gap-1">
+                                                        <span class="badge" style="font-size: 0.6rem; background-color: rgba(139, 92, 246, 0.15); color: #8b5cf6;">QA AUDIT</span>
+                                                        @if (isCurrent)
+                                                        {
+                                                            <i class="bi bi-check-circle-fill text-amber small"></i>
+                                                        }
+                                                    </span>
+                                                </button>
+                                            </form>
+                                        }
+                                    }
+                                    @foreach (var yardName in PersonaService.Yards)
+                                    {
+                                        <div class="px-3 pt-2 pb-1 text-uppercase fw-bold text-muted" style="font-size: 0.63rem; letter-spacing: 0.06em;">@yardName</div>
+                                        @foreach (var p in PersonaService.AvailablePersonas.Where(x => string.Equals(x.AssignedYard, yardName, StringComparison.OrdinalIgnoreCase)))
+                                        {
+                                            var isCurrent = string.Equals(p.Id, activePersona.Id, StringComparison.OrdinalIgnoreCase);
+                                            var roleBadgeClass = p.IsYardOrDevAdmin ? "bg-success-subtle text-success-emphasis" : "bg-secondary-subtle text-secondary-emphasis";
+                                            <form method="post" action="/persona/switch" class="px-2 py-0">
+                                                @Html.AntiForgeryToken()
+                                                <input type="hidden" name="personaId" value="@p.Id" />
+                                                <input type="hidden" name="returnUrl" value="@currentReturnUrl" />
+                                                <button type="submit" class="dropdown-item rounded-2 py-1 px-2 d-flex align-items-center justify-content-between @(isCurrent ? "active fw-semibold" : "")">
+                                                    <span class="d-flex align-items-center gap-2">
+                                                        <span class="rounded-circle d-inline-flex align-items-center justify-content-center text-white fw-bold"
+                                                              style="width: 22px; height: 22px; font-size: 0.62rem; background-color: @p.AvatarBg;">@p.Initials</span>
+                                                        <span class="d-flex flex-column lh-sm text-start">
+                                                            <span style="font-size: 0.77rem;">@p.DisplayName</span>
+                                                        </span>
+                                                    </span>
+                                                    <span class="d-flex align-items-center gap-1">
+                                                        <span class="badge @roleBadgeClass" style="font-size: 0.6rem;">@p.RoleCategory.ToUpperInvariant()</span>
+                                                        @if (isCurrent)
+                                                        {
+                                                            <i class="bi bi-check-circle-fill text-amber small"></i>
+                                                        }
+                                                    </span>
+                                                </button>
+                                            </form>
+                                        }
+                                    }
+                                }
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </header>
+
+            <!-- Main Content Surface -->
+            <main role="main" class="alstar-main hs-main-content flex-grow-1">
+                @RenderBody()
+            </main>
+        </div>
+    </div>
+
+    <!-- Mobile / Tablet Thumb-Zone Bottom Navigation (<992px) -->
+    <nav class="alstar-mobile-nav d-lg-none" aria-label="Mobile Navigation">
+        <a asp-controller="ReportingDashboard" asp-action="Index" class="alstar-mob-item @(activePage == "/ReportingDashboard" ? "active" : "")">
+            <i class="bi bi-bar-chart-line-fill"></i><span>Reports</span>
+        </a>
+        <a asp-controller="OrderingDashboard" asp-action="Index" class="alstar-mob-item @(activePage == "/OrderingDashboard" ? "active" : "")">
+            <i class="bi bi-cart-plus-fill"></i><span>Orders</span>
+        </a>
+        <a asp-controller="OrderingLog" asp-action="Index" class="alstar-mob-item @(activePage == "/OrderingLog" ? "active" : "")">
+            <i class="bi bi-clock-history"></i><span>Receiving</span>
+        </a>
+        <a asp-controller="ReceivingLog" asp-action="Index" class="alstar-mob-item @(activePage == "/ReceivingLog" ? "active" : "")">
+            <i class="bi bi-geo-alt-fill"></i><span>Inspection</span>
+        </a>
+        <a asp-controller="AuditLog" asp-action="Index" class="alstar-mob-item @(activePage == "/AuditLog" ? "active" : "")">
+            <i class="bi bi-shield-check"></i><span>Audit</span>
+        </a>
+        <a asp-controller="ErrorLog" asp-action="Index" class="alstar-mob-item @(activePage == "/ErrorLog" ? "active" : "")">
+            <i class="bi bi-exclamation-triangle-fill"></i><span>Errors</span>
+        </a>
+        <a asp-controller="InventoryLog" asp-action="Index" class="alstar-mob-item @(activePage == "/InventoryLog" ? "active" : "")">
+            <i class="bi bi-boxes"></i><span>Stock</span>
+        </a>
+        <a asp-controller="KittingLog" asp-action="Index" class="alstar-mob-item @(activePage == "/KittingLog" ? "active" : "")">
+            <i class="bi bi-box-seam-fill"></i><span>Kitting</span>
+        </a>
+        <a asp-controller="Shipping" asp-action="Index" class="alstar-mob-item @(activePage == "/Shipping" ? "active" : "")">
+            <i class="bi bi-truck"></i><span>Shipping</span>
+        </a>
+        @if (activePersona.IsDevAdmin)
+        {
+            <a asp-controller="Materials" asp-action="Index" class="alstar-mob-item @(activePage == "/Index" ? "active" : "")" title="Pipeline Breakdown">
+                <i class="bi bi-diagram-3-fill"></i><span>Pipeline</span>
+            </a>
+            <a asp-controller="DeveloperDatabase" asp-action="Index" class="alstar-mob-item @(activePage == "/DeveloperDatabase" ? "active" : "")">
+                <i class="bi bi-database-fill-gear"></i><span>DB</span>
+            </a>
+        }
+    </nav>
+
+    <!-- Mobile Quick-Action / QR Scan FAB -->
+    <button type="button" class="alstar-mob-fab d-lg-none" onclick="window.AlstarCmd && window.AlstarCmd.open()" title="Quick Search &amp; QR Scan" aria-label="Quick Search and QR Scan">
+        <i class="bi bi-qr-code-scan"></i>
+    </button>
+
+    <!-- Global Ctrl+K Command Palette -->
+    <div class="alstar-cmd-backdrop" id="alstarCmdBackdrop" hidden></div>
+    <div class="alstar-cmd-palette" id="alstarCmdPalette" role="dialog" aria-modal="true" aria-label="Global Command Palette" hidden>
+        <div class="alstar-cmd-header">
+            <i class="bi bi-search text-amber"></i>
+            <input type="text" id="alstarCmdInput" class="alstar-cmd-input" placeholder="Jump to JP Key, PO #, BOM ID, Heat #, BOL #, or Control #..." autocomplete="off" />
+            <button type="button" class="btn btn-sm btn-outline-secondary alstar-cmd-scan-btn" id="alstarQrTriggerBtn" title="Scan Barcode / QR Code">
+                <i class="bi bi-qr-code-scan"></i><span class="d-none d-sm-inline ms-1">Scan</span>
+            </button>
+            <button type="button" class="alstar-cmd-close" id="alstarCmdClose" aria-label="Close"><kbd>ESC</kbd></button>
+        </div>
+        <div id="alstarQrRegion" class="alstar-qr-region" hidden>
+            <video id="alstarQrVideo" autoplay playsinline muted></video>
+            <div class="alstar-qr-status" id="alstarQrStatus">Point camera at BOL QR code or material barcode...</div>
+        </div>
+        <div class="alstar-cmd-body" id="alstarCmdResults">
+            <div class="alstar-cmd-empty">
+                <div class="fw-semibold mb-1">Type at least 2 characters to search across all 5 logs</div>
+                <div class="small text-muted">Try <code>251078C</code>, <code>AO26.BOL</code>, <code>HT-SN-01</code>, or <code>FLG2</code> • Click any <strong>Trace Heat #</strong> badge for instant ABSA/B31.3 Chain-of-Custody.</div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Global Slide-Over Inspector Drawer (Traceability, Quick-Edit, & Module Drawers) -->
+    <div class="alstar-slideover-backdrop" id="alstarSlideOverBackdrop" hidden></div>
+    <aside class="alstar-slideover" id="alstarSlideOver" role="dialog" aria-modal="true" aria-label="Inspector Drawer" hidden>
+        <div class="alstar-slideover-header">
+            <div class="min-w-0">
+                <div class="d-flex align-items-center gap-2">
+                    <span class="badge bg-warning text-dark font-mono" id="alstarSlideOverBadge" hidden></span>
+                    <h5 class="alstar-slideover-title mb-0 text-truncate" id="alstarSlideOverTitle">Inspector</h5>
+                </div>
+                <div class="alstar-slideover-sub text-truncate" id="alstarSlideOverSub"></div>
+            </div>
+            <button type="button" class="btn-close alstar-close-btn" id="alstarSlideOverClose" aria-label="Close"></button>
+        </div>
+        <div class="alstar-slideover-body" id="alstarSlideOverBody"></div>
+    </aside>
+
+    <script src="~/lib/jquery/dist/jquery.min.js"></script>
+    <script src="~/lib/bootstrap/dist/js/bootstrap.bundle.min.js"></script>
+    <script>
+        window.getAntiForgeryToken = function () {
+            var meta = document.querySelector('meta[name="request-verification-token"]');
+            if (meta && meta.content) return meta.content;
+            var input = document.querySelector('input[name="__RequestVerificationToken"]');
+            return input ? input.value : '';
+        };
+    </script>
+    <script src="~/js/site.js" asp-append-version="true"></script>
+    @await RenderSectionAsync("Scripts", required: false)
+</body>
+</html>

@@ -31,11 +31,17 @@ public class ResponsiveLayoutAndShippingButtonsTests
         return cshtml[tableStart..(tableEnd + "</table>".Length)];
     }
 
+    private static string ReadModuleView(DirectoryInfo root, string viewFile)
+    {
+        var controllerName = Path.GetFileNameWithoutExtension(viewFile);
+        return File.ReadAllText(Path.Combine(root.FullName, "HUB.Modules.Materials", "Views", controllerName, "Index.cshtml"));
+    }
+
     [Fact]
     public void ShippingLog_UsesFixedColgroupLayout_DescriptiveUniqueIconButtons_AndViewBolModal()
     {
         var root = FindRepoRoot();
-        var html = File.ReadAllText(Path.Combine(root.FullName, "Pages", "Shipping.cshtml"));
+        var html = ReadModuleView(root, "Shipping.cshtml");
         var bolTable = ExtractTableBlock(html, "bolTable");
 
         Assert.Contains("<colgroup>", bolTable);
@@ -64,7 +70,7 @@ public class ResponsiveLayoutAndShippingButtonsTests
     public void ErrorLog_UsesFixedColgroupLayout_NoMinWidthOverflow_AndErrorDetailModal()
     {
         var root = FindRepoRoot();
-        var html = File.ReadAllText(Path.Combine(root.FullName, "Pages", "ErrorLog.cshtml"));
+        var html = ReadModuleView(root, "ErrorLog.cshtml");
         var errorTable = ExtractTableBlock(html, "errorLogTable");
 
         Assert.Contains("<colgroup>", errorTable);
@@ -91,7 +97,7 @@ public class ResponsiveLayoutAndShippingButtonsTests
     public void OperationalPages_HaveColgroupFixedTables_AndNoModalsInsideTables(string pageFile, string tableMarker)
     {
         var root = FindRepoRoot();
-        var html = File.ReadAllText(Path.Combine(root.FullName, "Pages", pageFile));
+        var html = ReadModuleView(root, pageFile);
         var tableHtml = ExtractTableBlock(html, tableMarker);
 
         Assert.Contains("<colgroup>", tableHtml);
@@ -106,7 +112,7 @@ public class ResponsiveLayoutAndShippingButtonsTests
     public void InventoryLog_DefinesLedgerDetailModalOutsideTables()
     {
         var root = FindRepoRoot();
-        var html = File.ReadAllText(Path.Combine(root.FullName, "Pages", "InventoryLog.cshtml"));
+        var html = ReadModuleView(root, "InventoryLog.cshtml");
         var ledgerTable = ExtractTableBlock(html, "ledgerTable");
 
         Assert.Contains("id=\"invLedgerDetailModal\"", html);
