@@ -26,11 +26,20 @@
                 </p>
             </div>
             <div class="d-flex flex-wrap align-items-center gap-2">
-                <a asp-controller="ReportingDashboard" asp-action="Index" class="btn btn-warning fw-bold text-dark shadow-sm d-flex align-items-center gap-2 px-3">
-                    <i class="bi bi-box-seam-fill"></i>
-                    <span>Enter Materials &amp; Logistics</span>
-                    <i class="bi bi-arrow-right"></i>
-                </a>
+                @if (Model.CurrentPersona.CanAccessHubModule("materials"))
+                {
+                    <a asp-controller="ReportingDashboard" asp-action="Index" class="btn btn-warning fw-bold text-dark shadow-sm d-flex align-items-center gap-2 px-3">
+                        <i class="bi bi-box-seam-fill"></i>
+                        <span>Enter Materials &amp; Logistics</span>
+                        <i class="bi bi-arrow-right"></i>
+                    </a>
+                }
+                else
+                {
+                    <span class="badge bg-primary-subtle text-primary-emphasis border border-primary-subtle py-2 px-3">
+                        <i class="bi bi-shield-check me-1"></i>Assigned Department: @Model.CurrentPersona.HubDepartmentBadge
+                    </span>
+                }
             </div>
         </div>
     </section>
@@ -66,14 +75,14 @@
         <div class="hub-section-heading">
             <div>
                 <h2 class="h5 fw-bold mb-0"><i class="bi bi-grid-3x3-gap-fill text-amber me-2"></i>Departmental Modules Launcher</h2>
-                <div class="small text-muted">Active RCL modules are auto-discovered via <code>IModuleRegistry</code> (`HUB.Core`) and transform navigation when opened.</div>
+                <div class="small text-muted">Modules displayed below are filtered strictly to your active role &amp; department permissions.</div>
             </div>
             <span class="badge bg-secondary-subtle text-secondary-emphasis border">
-                @Model.ModuleCards.Count(m => m.IsInstalledAndActive) Active RCL • @Model.ModuleCards.Count(m => !m.IsInstalledAndActive) Sibling Host Previews
+                @Model.ModuleCards.Count Authorized @(Model.ModuleCards.Count == 1 ? "Module" : "Modules") • @Model.CurrentPersona.HubDepartmentBadge
             </span>
         </div>
 
-        <div class="hub-modules-grid">
+        <div class="hub-modules-grid @(Model.ModuleCards.Count == 1 ? "hub-modules-single" : "")">
             @foreach (var mod in Model.ModuleCards)
             {
                 if (mod.IsInstalledAndActive)
@@ -97,7 +106,15 @@
                                     Open Module <i class="bi bi-arrow-right ms-1"></i>
                                 </a>
                             </div>
-                            <p class="small text-muted mb-3">@mod.Description</p>
+                            <p class="small text-muted mb-2">@mod.Description</p>
+                            @if (!string.IsNullOrWhiteSpace(mod.AllowedRolesSummary))
+                            {
+                                <div class="mb-3">
+                                    <span class="badge bg-body-secondary text-secondary-emphasis border" style="font-size: 0.65rem;">
+                                        <i class="bi bi-person-check me-1"></i>@mod.AllowedRolesSummary
+                                    </span>
+                                </div>
+                            }
                         </div>
 
                         <div>
@@ -134,6 +151,14 @@
                                 </div>
                             </div>
                             <p class="small text-muted mb-2">@mod.Description</p>
+                            @if (!string.IsNullOrWhiteSpace(mod.AllowedRolesSummary))
+                            {
+                                <div class="mb-2">
+                                    <span class="badge bg-body-secondary text-secondary-emphasis border" style="font-size: 0.64rem;">
+                                        <i class="bi bi-person-check me-1"></i>@mod.AllowedRolesSummary
+                                    </span>
+                                </div>
+                            }
                         </div>
                         <div class="d-flex justify-content-between align-items-center pt-2 border-top small text-muted">
                             <code style="font-size: 0.7rem;">@mod.PrimaryMetricText</code>
@@ -154,30 +179,47 @@
             </div>
         </div>
 
-        <div class="hub-widgets-grid">
-            @foreach (var w in Model.Widgets)
-            {
-                <a asp-controller="@(w.Definition.Controller ?? "ReportingDashboard")"
-                   asp-action="@(w.Definition.Action ?? "Index")"
-                   class="hub-widget-card"
-                   style="border-left: 4px solid @w.AccentColor;">
-                    <div class="d-flex justify-content-between align-items-start gap-2">
-                        <div>
-                            <div class="text-uppercase fw-bold text-muted" style="font-size: 0.68rem;">@w.ModuleDisplayName</div>
-                            <div class="fw-bold">@w.Definition.Title</div>
+        @if (Model.Widgets.Any())
+        {
+            <div class="hub-widgets-grid">
+                @foreach (var w in Model.Widgets)
+                {
+                    <a asp-controller="@(w.Definition.Controller ?? "ReportingDashboard")"
+                       asp-action="@(w.Definition.Action ?? "Index")"
+                       class="hub-widget-card"
+                       style="border-left: 4px solid @w.AccentColor;">
+                        <div class="d-flex justify-content-between align-items-start gap-2">
+                            <div>
+                                <div class="text-uppercase fw-bold text-muted" style="font-size: 0.68rem;">@w.ModuleDisplayName</div>
+                                <div class="fw-bold">@w.Definition.Title</div>
+                            </div>
+                            <span class="badge rounded-pill fs-6 fw-bold" style="background: rgba(148, 163, 184, 0.15); color: @w.AccentColor;">
+                                @w.MetricValue
+                            </span>
                         </div>
-                        <span class="badge rounded-pill fs-6 fw-bold" style="background: rgba(148, 163, 184, 0.15); color: @w.AccentColor;">
-                            @w.MetricValue
-                        </span>
+                        <div class="small text-muted">@w.Definition.Description</div>
+                        <div class="d-flex justify-content-between align-items-center small pt-2 border-top">
+                            <span class="text-muted">@w.MetricSubtext</span>
+                            <span class="fw-semibold text-primary">Open <i class="bi bi-chevron-right"></i></span>
+                        </div>
+                    </a>
+                }
+            </div>
+        }
+        else
+        {
+            <div class="hub-module-card hub-module-preview">
+                <div class="d-flex align-items-center gap-3">
+                    <span class="hub-module-icon" style="background: rgba(148, 163, 184, 0.16); color: var(--accent-amber);">
+                        <i class="bi bi-speedometer2"></i>
+                    </span>
+                    <div>
+                        <div class="fw-bold">KPI Widgets Scoped to @(Model.ModuleCards.FirstOrDefault()?.DisplayName ?? Model.CurrentPersona.HubDepartmentBadge)</div>
+                        <div class="small text-muted">Materials &amp; Logistics operational widgets are hidden for this role and will populate here when your department RCL is mounted.</div>
                     </div>
-                    <div class="small text-muted">@w.Definition.Description</div>
-                    <div class="d-flex justify-content-between align-items-center small pt-2 border-top">
-                        <span class="text-muted">@w.MetricSubtext</span>
-                        <span class="fw-semibold text-primary">Open <i class="bi bi-chevron-right"></i></span>
-                    </div>
-                </a>
-            }
-        </div>
+                </div>
+            </div>
+        }
     </section>
 </div>
 

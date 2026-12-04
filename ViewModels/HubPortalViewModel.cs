@@ -16,6 +16,7 @@ public sealed class HubModuleCardVm
     public string? EntryController { get; set; }
     public string? EntryAction { get; set; }
     public string PrimaryMetricText { get; set; } = string.Empty;
+    public string AllowedRolesSummary { get; set; } = string.Empty;
     public List<NavigationMenuItem> TopLinks { get; set; } = new();
 }
 

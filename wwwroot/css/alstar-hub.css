@@ -166,6 +166,14 @@
     border-color: var(--accent-amber, #f59e0b);
 }
 
+.hub-modules-grid.hub-modules-single {
+    grid-template-columns: minmax(0, 1fr);
+}
+
+.hub-modules-grid.hub-modules-single .hub-module-card.hub-module-featured {
+    grid-column: span 1;
+}
+
 .hub-module-card.hub-module-active:hover {
     transform: translateY(-2px);
     box-shadow: 0 10px 24px rgba(15, 23, 42, 0.09);

@@ -458,4 +458,77 @@ public class SharedContractSmokeTests
             if (Directory.Exists(tempDir)) Directory.Delete(tempDir, recursive: true);
         }
     }
+
+    [Fact]
+    public async Task AlstarHub_HubHomeController_FiltersModulesAndWidgetsByUserRole()
+    {
+        var options = new DbContextOptionsBuilder<AppDbContext>()
+            .UseInMemoryDatabase($"HubHomeRoleScope_{Guid.NewGuid()}")
+            .Options;
+
+        await using var db = new AppDbContext(options);
+        DbInitializer.Initialize(db);
+
+        var registry = new ModuleRegistry();
+        registry.RegisterModule(new MaterialsModule());
+
+        var tempDir = Path.Combine(Path.GetTempPath(), $"AlstarHubRoleScope_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            var modeSvc = new DatabaseModeService(tempDir);
+
+            async Task<HubPortalViewModel> RenderForAsync(string personaId)
+            {
+                var persona = new UserPersonaService(personaId);
+                var controller = new HubHomeController(registry, persona, modeSvc, db);
+                var res = Assert.IsType<ViewResult>(await controller.Index());
+                return Assert.IsType<HubPortalViewModel>(res.Model);
+            }
+
+            // 1. Dev Admin sees all 5 modules (Materials + IT + Administration + Estimating + Shop Fab) and 6 widgets
+            var devVm = await RenderForAsync("dev-admin");
+            Assert.Equal(
+                new[] { "materials", "ithelpdesk", "administration", "estimating", "fabrication" },
+                devVm.ModuleCards.Select(m => m.ModuleId).ToArray());
+            Assert.Equal(6, devVm.Widgets.Count);
+
+            // 2. Materials Admin, Unloader, Receiver, Kitter, SCM, PM, Drafting & QA see ONLY Materials & Logistics
+            foreach (var matPersonaId in new[] { "shep-north", "shep-north-unloader", "shep-north-receiver", "shep-north-kitter", "scm-lead", "pm-lead", "drafting-lead", "qa-lead" })
+            {
+                var matVm = await RenderForAsync(matPersonaId);
+                var single = Assert.Single(matVm.ModuleCards);
+                Assert.Equal("materials", single.ModuleId);
+                Assert.Equal(6, matVm.Widgets.Count);
+            }
+
+            // 3. HR & Payroll see ONLY Administration & Governance and 0 Materials widgets
+            foreach (var adminDeptId in new[] { "hr-specialist", "payroll-specialist" })
+            {
+                var adminVm = await RenderForAsync(adminDeptId);
+                var single = Assert.Single(adminVm.ModuleCards);
+                Assert.Equal("administration", single.ModuleId);
+                Assert.Empty(adminVm.Widgets);
+            }
+
+            // 4. Estimating & Accounts Payable see ONLY Estimating & Proposals and 0 Materials widgets
+            foreach (var estDeptId in new[] { "estimating-lead", "accounts-payable" })
+            {
+                var estVm = await RenderForAsync(estDeptId);
+                var single = Assert.Single(estVm.ModuleCards);
+                Assert.Equal("estimating", single.ModuleId);
+                Assert.Empty(estVm.Widgets);
+            }
+
+            // 5. Shop Fabrication sees ONLY Shop Fabrication and 0 Materials widgets
+            var fabVm = await RenderForAsync("shop-fab");
+            var fabOnly = Assert.Single(fabVm.ModuleCards);
+            Assert.Equal("fabrication", fabOnly.ModuleId);
+            Assert.Empty(fabVm.Widgets);
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir)) Directory.Delete(tempDir, recursive: true);
+        }
+    }
 }

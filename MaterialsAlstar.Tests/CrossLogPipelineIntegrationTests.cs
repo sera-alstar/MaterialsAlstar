@@ -1126,9 +1126,13 @@ public class CrossLogPipelineIntegrationTests
         await using var db = new AppDbContext(options);
         var env = new StubWebHostEnvironment();
 
-        // Confirm exact 21 personas exist: 1 DevAdmin + 3 Upstream (SCM, PM, Drafting) + 1 QA Lead + 4 Yards x (Admin, Unloader, Receiver, Kitter)
+        // Confirm 21 Materials personas (1 DevAdmin + 3 Upstream + 1 QA Lead + 4 Yards x 4) plus 5 non-Materials HUB department test personas
         var devAdmin = new UserPersonaService("dev-admin");
-        Assert.Equal(21, devAdmin.AvailablePersonas.Count);
+        Assert.Equal(21, devAdmin.AvailablePersonas.Count(p => !p.IsHubDepartmentOnlyRole));
+        Assert.Equal(5, devAdmin.AvailablePersonas.Count(p => p.IsHubDepartmentOnlyRole));
+        Assert.Equal(26, devAdmin.AvailablePersonas.Count);
+        Assert.All(devAdmin.AvailablePersonas.Where(p => p.IsHubDepartmentOnlyRole),
+            p => Assert.False(new UserPersonaService(p.Id).CanPerformFloorOps("Shep North")));
         var qa = devAdmin.AvailablePersonas.Single(p => p.IsQaRole);
         Assert.Equal("qa-lead", qa.Id);
         Assert.False(new UserPersonaService(qa.Id).CanPerformFloorOps("Shep North"));

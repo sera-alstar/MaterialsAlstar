@@ -342,9 +342,10 @@ public class MaterialsModule : IHUBModule
                 return Results.Forbid();
             }
 
+            UserPersona? resolved = null;
             if (UserPersonaService.IsValidPersonaId(personaId))
             {
-                var resolved = UserPersonaService.ResolvePersona(personaId);
+                resolved = UserPersonaService.ResolvePersona(personaId);
                 http.Response.Cookies.Append(
                     UserPersonaService.PersonaCookieName,
                     resolved.Id,
@@ -360,6 +361,13 @@ public class MaterialsModule : IHUBModule
             var target = UrlSafetyHelper.IsSafeLocalReturnUrl(returnUrl)
                 ? returnUrl!.Trim()
                 : "/";
+            if (resolved != null &&
+                !resolved.CanAccessHubModule("materials") &&
+                !string.Equals(target, "/", StringComparison.Ordinal) &&
+                !target.StartsWith("/Hub", StringComparison.OrdinalIgnoreCase))
+            {
+                target = "/";
+            }
             return Results.LocalRedirect(target);
         });
 

@@ -14,11 +14,19 @@
         : $"/{activeController}";
     var enabledModules = ModuleRegistry.Modules
         .Where(m => ModuleRegistry.IsModuleEnabled(m.ModuleId) &&
+                    activePersona.CanAccessHubModule(m.ModuleId) &&
                     (string.IsNullOrWhiteSpace(m.RequiredRole) ||
                      !string.Equals(m.RequiredRole, "DevAdmin", StringComparison.OrdinalIgnoreCase) ||
                      activePersona.IsDevAdmin))
         .ToList();
-    var yardClass = activePersona.IsDevAdmin ? "yard-all"
+    var authorizedPreviewModules = new (string ModuleId, string DisplayName, string IconClass)[]
+    {
+        ("ithelpdesk", "Information Technology", "bi-headset"),
+        ("administration", "Administration & Governance", "bi-shield-lock-fill"),
+        ("estimating", "Estimating & Proposals", "bi-calculator-fill"),
+        ("fabrication", "Shop Fabrication", "bi-tools")
+    }.Where(pm => activePersona.CanAccessHubModule(pm.ModuleId)).ToList();
+    var yardClass = activePersona.IsDevAdmin || activePersona.IsHubDepartmentOnlyRole ? "yard-all"
         : activePersona.AssignedYard switch
         {
             "Shep North" => "yard-shep-north",
@@ -96,7 +104,14 @@
                                 <span class="fw-bold text-warning"><i class="bi bi-broadcast-pin me-1"></i>HRIS Live Feed</span>
                                 <span class="hub-hris-live-pill">LIVE</span>
                             </div>
-                            <div class="opacity-75">Select <strong>Materials &amp; Logistics</strong> to transform into the Yard &amp; QC contextual sidebar.</div>
+                            @if (activePersona.CanAccessHubModule("materials"))
+                            {
+                                <div class="opacity-75">Select <strong>Materials &amp; Logistics</strong> to transform into the Yard &amp; QC contextual sidebar.</div>
+                            }
+                            else
+                            {
+                                <div class="opacity-75">Dashboard scoped to <strong>@activePersona.HubDepartmentBadge</strong>.</div>
+                            }
                         </div>
                     </div>
                     <div class="alstar-nav-section-label mt-2">HUB PORTAL</div>
@@ -113,7 +128,7 @@
                         <span class="alstar-nav-text">KPI Widgets</span>
                     </a>
 
-                    <div class="alstar-nav-section-label mt-3">ACTIVE MODULES</div>
+                    <div class="alstar-nav-section-label mt-3">AUTHORIZED MODULES</div>
                     @foreach (var mod in enabledModules)
                     {
                         var first = mod.GetMenuItems().FirstOrDefault(m => string.IsNullOrWhiteSpace(m.RequiredRole) || activePersona.IsDevAdmin);
@@ -124,6 +139,16 @@
                             <i class="bi @mod.IconClass text-amber"></i>
                             <span class="alstar-nav-text">@mod.DisplayName</span>
                             <span class="badge bg-success ms-auto" style="font-size: 0.58rem;">OPEN</span>
+                        </a>
+                    }
+                    @foreach (var pmod in authorizedPreviewModules)
+                    {
+                        <a href="/#hubModulesDirectory"
+                           class="alstar-nav-link"
+                           title="@pmod.DisplayName (Department Host Module)">
+                            <i class="bi @pmod.IconClass text-info"></i>
+                            <span class="alstar-nav-text">@pmod.DisplayName</span>
+                            <span class="badge bg-secondary ms-auto" style="font-size: 0.58rem;">PREVIEW</span>
                         </a>
                     }
                 }
@@ -208,9 +233,9 @@
             </nav>
 
             <div class="alstar-sidebar-footer">
-                <div class="alstar-yard-indicator @yardClass" title="Active Yard Scope: @(activePersona.IsGlobalViewer ? "All 4 Yards" : activePersona.AssignedYard)">
+                <div class="alstar-yard-indicator @yardClass" title="Active Scope: @(activePersona.IsHubDepartmentOnlyRole ? activePersona.HubDepartmentBadge : activePersona.IsGlobalViewer ? "All 4 Yards" : activePersona.AssignedYard)">
                     <span class="alstar-yard-dot"></span>
-                    <span class="alstar-nav-text">@(activePersona.IsGlobalViewer ? "All 4 Yards" : activePersona.AssignedYard)</span>
+                    <span class="alstar-nav-text">@(activePersona.IsHubDepartmentOnlyRole ? activePersona.HubDepartmentBadge : activePersona.IsGlobalViewer ? "All 4 Yards" : activePersona.AssignedYard)</span>
                 </div>
             </div>
         </aside>
@@ -235,7 +260,7 @@
                                 <span>Modules</span>
                             </button>
                             <div class="dropdown-menu shadow-lg border-0 py-2" aria-labelledby="hubModulesFlyoutBtn" style="min-width: 280px;">
-                                <div class="px-3 py-1 text-uppercase fw-bold text-muted" style="font-size: 0.65rem;">AlstarHUB Active Modules</div>
+                                <div class="px-3 py-1 text-uppercase fw-bold text-muted" style="font-size: 0.65rem;">Authorized AlstarHUB Modules</div>
                                 @foreach (var mod in enabledModules)
                                 {
                                     var modItems = mod.GetMenuItems()
@@ -253,9 +278,16 @@
                                         </a>
                                     }
                                 }
+                                @foreach (var pmod in authorizedPreviewModules)
+                                {
+                                    <a class="dropdown-item fw-semibold small py-2 d-flex align-items-center justify-content-between" href="/#hubModulesDirectory">
+                                        <span><i class="bi @pmod.IconClass text-info me-2"></i>@pmod.DisplayName</span>
+                                        <span class="badge bg-secondary-subtle text-secondary-emphasis border">Preview</span>
+                                    </a>
+                                }
                                 <div class="dropdown-divider my-1"></div>
                                 <a class="dropdown-item small py-2 fw-semibold" asp-controller="HubHome" asp-action="Index">
-                                    <i class="bi bi-grid-3x3-gap me-2 text-amber"></i>View All HUB Modules &amp; Widgets
+                                    <i class="bi bi-grid-3x3-gap me-2 text-amber"></i>View Authorized HUB Modules
                                 </a>
                             </div>
                         </div>
@@ -332,7 +364,7 @@
                                 <span class="alstar-avatar" style="background-color: @activePersona.AvatarBg;" title="@activePersona.DisplayName">@activePersona.Initials</span>
                                 <span class="d-none d-sm-flex flex-column text-start lh-1">
                                     <span class="alstar-persona-name">@activePersona.DisplayName</span>
-                                    <span class="alstar-persona-role">@(activePersona.IsDevAdmin ? "Dev Admin" : activePersona.IsUpstreamRole ? $"Global • {activePersona.RoleCategory}" : $"{activePersona.AssignedYard} • {activePersona.RoleCategory}")</span>
+                                    <span class="alstar-persona-role">@(activePersona.IsDevAdmin ? "Dev & IT Admin" : activePersona.IsHubDepartmentOnlyRole ? activePersona.HubDepartmentBadge : activePersona.IsUpstreamRole ? $"Global • {activePersona.RoleCategory}" : activePersona.IsQaRole ? "Global • QA" : $"{activePersona.AssignedYard} • {activePersona.RoleCategory}")</span>
                                 </span>
                             </button>
                             <div class="dropdown-menu dropdown-menu-end alstar-dropdown-menu shadow-lg border-0 py-2" aria-labelledby="userPersonaDropdown" style="min-width: 310px; max-height: 75vh; overflow-y: auto;">
@@ -346,10 +378,14 @@
                                     </div>
                                     <div class="mt-2 d-flex flex-wrap gap-1 align-items-center">
                                         <span class="alstar-yard-pill @yardClass">
-                                            <i class="bi @(activePersona.IsGlobalViewer ? "bi-globe2" : "bi-geo-alt-fill")"></i>
-                                            @(activePersona.IsDevAdmin ? "All 4 Yards (Global Admin)" : activePersona.IsUpstreamRole ? $"Global (SCM/PM/Draft) • {activePersona.RoleCategory}" : $"{activePersona.AssignedYard} • {activePersona.RoleCategory}")
+                                            <i class="bi @(activePersona.IsGlobalViewer || activePersona.IsHubDepartmentOnlyRole ? "bi-globe2" : "bi-geo-alt-fill")"></i>
+                                            @(activePersona.IsDevAdmin ? "All 4 Yards (Global Admin)" : activePersona.IsHubDepartmentOnlyRole ? $"AlstarHUB • {activePersona.HubDepartmentBadge}" : activePersona.IsUpstreamRole ? $"Global (SCM/PM/Draft) • {activePersona.RoleCategory}" : activePersona.IsQaRole ? "Global QA (MTR & VISTA)" : $"{activePersona.AssignedYard} • {activePersona.RoleCategory}")
                                         </span>
-                                        @if (activePersona.IsUpstreamRole)
+                                        @if (activePersona.IsHubDepartmentOnlyRole)
+                                        {
+                                            <span class="badge bg-primary-subtle text-primary-emphasis border border-primary-subtle" style="font-size: 0.65rem;">Department Portal Access</span>
+                                        }
+                                        else if (activePersona.IsUpstreamRole)
                                         {
                                             <span class="badge bg-info-subtle text-info-emphasis border border-info-subtle" style="font-size: 0.65rem;">Upstream Ordering</span>
                                         }
@@ -367,9 +403,12 @@
                                         }
                                     </div>
                                 </div>
-                                <a class="dropdown-item small py-2 d-flex align-items-center gap-2" asp-controller="ReportingDashboard" asp-action="Index">
-                                    <i class="bi bi-bar-chart-line text-muted"></i> Reporting Dashboard
-                                </a>
+                                @if (activePersona.CanAccessHubModule("materials"))
+                                {
+                                    <a class="dropdown-item small py-2 d-flex align-items-center gap-2" asp-controller="ReportingDashboard" asp-action="Index">
+                                        <i class="bi bi-bar-chart-line text-muted"></i> Reporting Dashboard
+                                    </a>
+                                }
                                 @if (activePersona.IsDevAdmin)
                                 {
                                     <a class="dropdown-item small py-2 d-flex align-items-center gap-2" asp-controller="Materials" asp-action="Index">
@@ -397,7 +436,7 @@
                                                           style="width: 24px; height: 24px; font-size: 0.65rem; background-color: @devAdmin.AvatarBg;">@devAdmin.Initials</span>
                                                     <span class="d-flex flex-column lh-sm text-start">
                                                         <span style="font-size: 0.78rem;">@devAdmin.DisplayName</span>
-                                                        <span class="text-muted" style="font-size: 0.66rem;">Global Admin • All Yards</span>
+                                                        <span class="text-muted" style="font-size: 0.66rem;">Global Dev &amp; IT • All 5 Modules</span>
                                                     </span>
                                                 </span>
                                                 <span class="badge bg-warning text-dark" style="font-size: 0.6rem;">DEV ADMIN</span>
@@ -495,6 +534,43 @@
                                             </form>
                                         }
                                     }
+                                    var hubDeptPersonas = PersonaService.AvailablePersonas.Where(p => p.IsHubDepartmentOnlyRole).ToList();
+                                    if (hubDeptPersonas.Any())
+                                    {
+                                        <div class="px-3 pt-2 pb-1 text-uppercase fw-bold text-primary" style="font-size: 0.63rem; letter-spacing: 0.06em;">ALSTARHUB DEPARTMENT ROLES (PORTAL TEST)</div>
+                                        @foreach (var p in hubDeptPersonas)
+                                        {
+                                            var isCurrent = string.Equals(p.Id, activePersona.Id, StringComparison.OrdinalIgnoreCase);
+                                            var deptBadgeLabel = p.RoleCategory switch
+                                            {
+                                                "AccountsPayable" => "AP",
+                                                "Fabrication" => "FAB TEAM",
+                                                _ => p.RoleCategory.ToUpperInvariant()
+                                            };
+                                            <form method="post" action="/persona/switch" class="px-2 py-0">
+                                                @Html.AntiForgeryToken()
+                                                <input type="hidden" name="personaId" value="@p.Id" />
+                                                <input type="hidden" name="returnUrl" value="@currentReturnUrl" />
+                                                <button type="submit" class="dropdown-item rounded-2 py-1 px-2 d-flex align-items-center justify-content-between @(isCurrent ? "active fw-semibold" : "")">
+                                                    <span class="d-flex align-items-center gap-2">
+                                                        <span class="rounded-circle d-inline-flex align-items-center justify-content-center text-white fw-bold"
+                                                              style="width: 22px; height: 22px; font-size: 0.62rem; background-color: @p.AvatarBg;">@p.Initials</span>
+                                                        <span class="d-flex flex-column lh-sm text-start">
+                                                            <span style="font-size: 0.77rem;">@p.DisplayName</span>
+                                                            <span class="text-muted" style="font-size: 0.64rem;">@p.HubDepartmentBadge</span>
+                                                        </span>
+                                                    </span>
+                                                    <span class="d-flex align-items-center gap-1">
+                                                        <span class="badge bg-primary-subtle text-primary-emphasis" style="font-size: 0.6rem;">@deptBadgeLabel</span>
+                                                        @if (isCurrent)
+                                                        {
+                                                            <i class="bi bi-check-circle-fill text-amber small"></i>
+                                                        }
+                                                    </span>
+                                                </button>
+                                            </form>
+                                        }
+                                    }
                                 }
                             </div>
                         </div>
@@ -514,33 +590,36 @@
         <a asp-controller="HubHome" asp-action="Index" class="alstar-mob-item @(isHubHome ? "active" : "")" title="AlstarHUB Home">
             <i class="bi bi-grid-3x3-gap-fill"></i><span>HUB</span>
         </a>
-        <a asp-controller="ReportingDashboard" asp-action="Index" class="alstar-mob-item @(activePage == "/ReportingDashboard" ? "active" : "")">
-            <i class="bi bi-bar-chart-line-fill"></i><span>Reports</span>
-        </a>
-        <a asp-controller="OrderingDashboard" asp-action="Index" class="alstar-mob-item @(activePage == "/OrderingDashboard" ? "active" : "")">
-            <i class="bi bi-cart-plus-fill"></i><span>Orders</span>
-        </a>
-        <a asp-controller="OrderingLog" asp-action="Index" class="alstar-mob-item @(activePage == "/OrderingLog" ? "active" : "")">
-            <i class="bi bi-clock-history"></i><span>Receiving</span>
-        </a>
-        <a asp-controller="ReceivingLog" asp-action="Index" class="alstar-mob-item @(activePage == "/ReceivingLog" ? "active" : "")">
-            <i class="bi bi-geo-alt-fill"></i><span>Inspection</span>
-        </a>
-        <a asp-controller="AuditLog" asp-action="Index" class="alstar-mob-item @(activePage == "/AuditLog" ? "active" : "")">
-            <i class="bi bi-shield-check"></i><span>Audit</span>
-        </a>
-        <a asp-controller="ErrorLog" asp-action="Index" class="alstar-mob-item @(activePage == "/ErrorLog" ? "active" : "")">
-            <i class="bi bi-exclamation-triangle-fill"></i><span>Errors</span>
-        </a>
-        <a asp-controller="InventoryLog" asp-action="Index" class="alstar-mob-item @(activePage == "/InventoryLog" ? "active" : "")">
-            <i class="bi bi-boxes"></i><span>Stock</span>
-        </a>
-        <a asp-controller="KittingLog" asp-action="Index" class="alstar-mob-item @(activePage == "/KittingLog" ? "active" : "")">
-            <i class="bi bi-box-seam-fill"></i><span>Kitting</span>
-        </a>
-        <a asp-controller="Shipping" asp-action="Index" class="alstar-mob-item @(activePage == "/Shipping" ? "active" : "")">
-            <i class="bi bi-truck"></i><span>Shipping</span>
-        </a>
+        @if (activePersona.CanAccessHubModule("materials"))
+        {
+            <a asp-controller="ReportingDashboard" asp-action="Index" class="alstar-mob-item @(activePage == "/ReportingDashboard" ? "active" : "")">
+                <i class="bi bi-bar-chart-line-fill"></i><span>Reports</span>
+            </a>
+            <a asp-controller="OrderingDashboard" asp-action="Index" class="alstar-mob-item @(activePage == "/OrderingDashboard" ? "active" : "")">
+                <i class="bi bi-cart-plus-fill"></i><span>Orders</span>
+            </a>
+            <a asp-controller="OrderingLog" asp-action="Index" class="alstar-mob-item @(activePage == "/OrderingLog" ? "active" : "")">
+                <i class="bi bi-clock-history"></i><span>Receiving</span>
+            </a>
+            <a asp-controller="ReceivingLog" asp-action="Index" class="alstar-mob-item @(activePage == "/ReceivingLog" ? "active" : "")">
+                <i class="bi bi-geo-alt-fill"></i><span>Inspection</span>
+            </a>
+            <a asp-controller="AuditLog" asp-action="Index" class="alstar-mob-item @(activePage == "/AuditLog" ? "active" : "")">
+                <i class="bi bi-shield-check"></i><span>Audit</span>
+            </a>
+            <a asp-controller="ErrorLog" asp-action="Index" class="alstar-mob-item @(activePage == "/ErrorLog" ? "active" : "")">
+                <i class="bi bi-exclamation-triangle-fill"></i><span>Errors</span>
+            </a>
+            <a asp-controller="InventoryLog" asp-action="Index" class="alstar-mob-item @(activePage == "/InventoryLog" ? "active" : "")">
+                <i class="bi bi-boxes"></i><span>Stock</span>
+            </a>
+            <a asp-controller="KittingLog" asp-action="Index" class="alstar-mob-item @(activePage == "/KittingLog" ? "active" : "")">
+                <i class="bi bi-box-seam-fill"></i><span>Kitting</span>
+            </a>
+            <a asp-controller="Shipping" asp-action="Index" class="alstar-mob-item @(activePage == "/Shipping" ? "active" : "")">
+                <i class="bi bi-truck"></i><span>Shipping</span>
+            </a>
+        }
         @if (activePersona.IsDevAdmin)
         {
             <a asp-controller="Materials" asp-action="Index" class="alstar-mob-item @(activePage == "/Index" ? "active" : "")" title="Pipeline Breakdown">
@@ -591,7 +670,14 @@
                 <div class="opacity-90">Gatehouse &amp; shop terminals #101/#102 synchronized across Shep North/South, Fulton, and Leduc.</div>
             </div>
             <div class="pt-2 border-top border-secondary border-opacity-25 opacity-75" style="font-size: 0.68rem;">
-                Select <strong>Materials &amp; Logistics</strong> to switch into the Yard &amp; QC operations sidebar.
+                @if (activePersona.CanAccessHubModule("materials"))
+                {
+                    <span>Select <strong>Materials &amp; Logistics</strong> to switch into the Yard &amp; QC operations sidebar.</span>
+                }
+                else
+                {
+                    <span>Portal modules &amp; announcements scoped to <strong>@activePersona.HubDepartmentBadge</strong>.</span>
+                }
             </div>
         </div>
     }

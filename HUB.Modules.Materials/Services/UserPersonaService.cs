@@ -17,16 +17,51 @@ public class UserPersona
     public string RoleTitle { get; init; } = "Dev Admin — Global Overview";
     public string AvatarBg { get; init; } = "#ff7a59";
     public string? AssignedYard { get; init; }
-    public string RoleCategory { get; init; } = "DevAdmin"; // "DevAdmin", "SCM", "PM", "Drafting", "Admin", "Unloader", "Receiver", "Kitter"
+    public string RoleCategory { get; init; } = "DevAdmin"; // "DevAdmin", "IT", "SCM", "PM", "Drafting", "QA", "Admin", "Unloader", "Receiver", "Kitter", "HR", "Payroll", "Estimating", "AccountsPayable", "Fabrication"
 
     public bool IsDevAdmin => string.Equals(RoleCategory, "DevAdmin", StringComparison.OrdinalIgnoreCase);
     public bool IsUpstreamRole => string.Equals(RoleCategory, "SCM", StringComparison.OrdinalIgnoreCase)
         || string.Equals(RoleCategory, "PM", StringComparison.OrdinalIgnoreCase)
         || string.Equals(RoleCategory, "Drafting", StringComparison.OrdinalIgnoreCase);
     public bool IsQaRole => string.Equals(RoleCategory, "QA", StringComparison.OrdinalIgnoreCase);
+    public bool IsHubDepartmentOnlyRole => string.Equals(RoleCategory, "HR", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(RoleCategory, "Payroll", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(RoleCategory, "Estimating", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(RoleCategory, "AccountsPayable", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(RoleCategory, "Fabrication", StringComparison.OrdinalIgnoreCase);
     public bool IsGlobalViewer => IsDevAdmin || IsUpstreamRole || IsQaRole;
     public bool IsYardOrDevAdmin => IsDevAdmin || string.Equals(RoleCategory, "Admin", StringComparison.OrdinalIgnoreCase);
-    public bool IsFloorWorker => !IsYardOrDevAdmin && !IsUpstreamRole && !IsQaRole;
+    public bool IsFloorWorker => !IsYardOrDevAdmin && !IsUpstreamRole && !IsQaRole && !IsHubDepartmentOnlyRole;
+
+    public string HubDepartmentBadge => RoleCategory.ToUpperInvariant() switch
+    {
+        "DEVADMIN" or "IT" => "Dev & IT (All Modules)",
+        "HR" or "PAYROLL" => "HR & Payroll",
+        "ESTIMATING" or "ACCOUNTSPAYABLE" => "Estimating & AP",
+        "FABRICATION" => "Shop Fabrication",
+        _ => "Materials & Logistics"
+    };
+
+    public bool CanAccessHubModule(string? moduleId)
+    {
+        if (string.IsNullOrWhiteSpace(moduleId)) return false;
+        if (IsDevAdmin || string.Equals(RoleCategory, "IT", StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        return moduleId.Trim().ToLowerInvariant() switch
+        {
+            "materials" => !IsHubDepartmentOnlyRole,
+            "ithelpdesk" => false, // IT falls under Devs
+            "administration" => string.Equals(RoleCategory, "HR", StringComparison.OrdinalIgnoreCase)
+                                || string.Equals(RoleCategory, "Payroll", StringComparison.OrdinalIgnoreCase),
+            "estimating" => string.Equals(RoleCategory, "Estimating", StringComparison.OrdinalIgnoreCase)
+                            || string.Equals(RoleCategory, "AccountsPayable", StringComparison.OrdinalIgnoreCase),
+            "fabrication" => string.Equals(RoleCategory, "Fabrication", StringComparison.OrdinalIgnoreCase),
+            _ => false
+        };
+    }
 }
 
 public interface IUserPersonaService
@@ -37,6 +72,7 @@ public interface IUserPersonaService
     bool IsPersonaSwitcherEnabled { get; }
     bool CanAccessYard(string? yardName);
     bool CanAccessError(string? yardName, string? originYard);
+    bool CanAccessHubModule(string? moduleId);
     bool CanManageScmOrders { get; }
 
     /// <summary>
@@ -326,6 +362,58 @@ public class UserPersonaService : IUserPersonaService
             AvatarBg = "#b45309",
             AssignedYard = "Leduc",
             RoleCategory = "Kitter"
+        },
+
+        // Non-Materials AlstarHUB Department Test Personas (HR, Payroll, Estimating, AP, Shop Fabrication)
+        new UserPersona
+        {
+            Id = "hr-specialist",
+            DisplayName = "Claire Bennett",
+            Initials = "CB",
+            RoleTitle = "HR Specialist — Human Resources",
+            AvatarBg = "#ec4899",
+            AssignedYard = null,
+            RoleCategory = "HR"
+        },
+        new UserPersona
+        {
+            Id = "payroll-specialist",
+            DisplayName = "Noah Patel",
+            Initials = "NP",
+            RoleTitle = "Payroll Specialist — Payroll & Timeclock",
+            AvatarBg = "#a855f7",
+            AssignedYard = null,
+            RoleCategory = "Payroll"
+        },
+        new UserPersona
+        {
+            Id = "estimating-lead",
+            DisplayName = "Lucas Grant",
+            Initials = "LG",
+            RoleTitle = "Estimator — Bids & Proposals",
+            AvatarBg = "#10b981",
+            AssignedYard = null,
+            RoleCategory = "Estimating"
+        },
+        new UserPersona
+        {
+            Id = "accounts-payable",
+            DisplayName = "Sofia Alvarez",
+            Initials = "SA",
+            RoleTitle = "Accounts Payable — Vendor Invoicing & AP",
+            AvatarBg = "#059669",
+            AssignedYard = null,
+            RoleCategory = "AccountsPayable"
+        },
+        new UserPersona
+        {
+            Id = "shop-fab",
+            DisplayName = "Travis Miller",
+            Initials = "TM",
+            RoleTitle = "Shop Fabrication Lead — Pipe & Spool Fab",
+            AvatarBg = "#3b82f6",
+            AssignedYard = null,
+            RoleCategory = "Fabrication"
         }
     };
 
@@ -560,10 +648,12 @@ public class UserPersonaService : IUserPersonaService
         return string.Equals(persona.AssignedYard, effectiveYard, StringComparison.OrdinalIgnoreCase);
     }
 
+    public bool CanAccessHubModule(string? moduleId) => CurrentPersona.CanAccessHubModule(moduleId);
+
     public bool CanPerformFloorOps(string? yardName)
     {
         var persona = CurrentPersona;
-        if (persona.IsUpstreamRole || persona.IsQaRole)
+        if (persona.IsUpstreamRole || persona.IsQaRole || persona.IsHubDepartmentOnlyRole)
         {
             return false;
         }

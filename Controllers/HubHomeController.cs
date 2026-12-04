@@ -115,6 +115,7 @@ public class HubHomeController : Controller
         foreach (var module in _registry.Modules)
         {
             if (!_registry.IsModuleEnabled(module.ModuleId)) continue;
+            if (!persona.CanAccessHubModule(module.ModuleId)) continue;
             if (!string.IsNullOrWhiteSpace(module.RequiredRole) &&
                 string.Equals(module.RequiredRole, "DevAdmin", StringComparison.OrdinalIgnoreCase) &&
                 !persona.IsDevAdmin)
@@ -142,12 +143,13 @@ public class HubHomeController : Controller
                 EntryController = firstEntry?.Controller ?? "ReportingDashboard",
                 EntryAction = firstEntry?.Action ?? "Index",
                 PrimaryMetricText = $"{activeOrdersCount} Expected • {recQueueCount} Inspection Queue • {readyBolsCount} Ready BOLs",
+                AllowedRolesSummary = "Materials Admin, Unloader, Receiver, Kitter, SCM/PM/Drafting, QA & Dev",
                 TopLinks = menuItems
             });
         }
 
-        // 2. Ecosystem preview cards matching AlstarHUB_Module_Developer_Guide.md
-        vm.ModuleCards.AddRange(new[]
+        // 2. Ecosystem preview cards matching AlstarHUB_Module_Developer_Guide.md, filtered to authorized role
+        var previewModules = new[]
         {
             new HubModuleCardVm
             {
@@ -158,29 +160,32 @@ public class HubHomeController : Controller
                 AccentColor = "#0ea5e9",
                 IsInstalledAndActive = false,
                 StatusBadge = "AlstarHUB Host Module",
-                PrimaryMetricText = "HUB.Modules.ITHelpdesk • ithelpdesk_*"
+                PrimaryMetricText = "HUB.Modules.ITHelpdesk • ithelpdesk_*",
+                AllowedRolesSummary = "Dev & IT"
             },
             new HubModuleCardVm
             {
                 ModuleId = "administration",
                 DisplayName = "Administration & Governance",
                 IconClass = "bi-shield-lock-fill",
-                Description = "Google SSO (@alstargroup.ca), role-based access governance, dynamic module enable/disable states, SMTP & HRIS notices.",
+                Description = "Google SSO (@alstargroup.ca), role-based access governance, dynamic module enable/disable states, SMTP, HR & Payroll notices.",
                 AccentColor = "#8b5cf6",
                 IsInstalledAndActive = false,
                 StatusBadge = "AlstarHUB Host Module",
-                PrimaryMetricText = "HUB.Modules.Administration • admin_*"
+                PrimaryMetricText = "HUB.Modules.Administration • admin_*",
+                AllowedRolesSummary = "HR, Payroll & Dev"
             },
             new HubModuleCardVm
             {
                 ModuleId = "estimating",
                 DisplayName = "Estimating & Proposals",
                 IconClass = "bi-calculator-fill",
-                Description = "Client RFQs, material takeoffs, bid quotes, and shared core_projects handoffs into SCM & Fabrication.",
+                Description = "Client RFQs, material takeoffs, bid quotes, vendor Accounts Payable invoicing, and shared core_projects handoffs.",
                 AccentColor = "#10b981",
                 IsInstalledAndActive = false,
                 StatusBadge = "AlstarHUB Host Module",
-                PrimaryMetricText = "HUB.Modules.Estimating • estimating_*"
+                PrimaryMetricText = "HUB.Modules.Estimating • estimating_*",
+                AllowedRolesSummary = "Estimating, Accounts Payable & Dev"
             },
             new HubModuleCardVm
             {
@@ -191,13 +196,15 @@ public class HubHomeController : Controller
                 AccentColor = "#3b82f6",
                 IsInstalledAndActive = false,
                 StatusBadge = "AlstarHUB Host Module",
-                PrimaryMetricText = "HUB.Modules.Fabrication • fabrication_*"
+                PrimaryMetricText = "HUB.Modules.Fabrication • fabrication_*",
+                AllowedRolesSummary = "Shop Fabrication & Dev"
             }
-        });
+        };
+        vm.ModuleCards.AddRange(previewModules.Where(m => persona.CanAccessHubModule(m.ModuleId)));
 
-        // 3. Dynamically populate live KPI widgets from enabled IHUBModules
+        // 3. Dynamically populate live KPI widgets from enabled & role-authorized IHUBModules
         var widgets = _registry.Modules
-            .Where(m => _registry.IsModuleEnabled(m.ModuleId))
+            .Where(m => _registry.IsModuleEnabled(m.ModuleId) && persona.CanAccessHubModule(m.ModuleId))
             .SelectMany(m => m.GetDashboardWidgets()
                 .Where(w => w.EnabledByDefault &&
                             (string.IsNullOrWhiteSpace(w.RequiredRole) ||

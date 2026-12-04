@@ -68,6 +68,26 @@ app.Use(async (context, next) =>
 app.UseRouting();
 app.UseAuthentication();
 app.UseAuthorization();
+app.Use(async (context, next) =>
+{
+    var path = context.Request.Path.Value?.TrimEnd('/');
+    if (!string.IsNullOrEmpty(path) && legacyModuleRoots.Contains(path))
+    {
+        var personaSvc = context.RequestServices.GetService<MaterialsAlstar.Services.IUserPersonaService>();
+        if (personaSvc != null && !personaSvc.CanAccessHubModule("materials"))
+        {
+            if (HttpMethods.IsGet(context.Request.Method) || HttpMethods.IsHead(context.Request.Method))
+            {
+                context.Response.Redirect("/");
+                return;
+            }
+            context.Response.StatusCode = StatusCodes.Status403Forbidden;
+            return;
+        }
+    }
+
+    await next();
+});
 app.UseAntiforgery();
 
 app.MapStaticAssets();
