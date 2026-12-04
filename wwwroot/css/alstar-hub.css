@@ -53,10 +53,82 @@
     border: 1px solid rgba(255, 255, 255, 0.12);
     color: #e2e8f0;
     font-size: 0.72rem;
+    cursor: pointer;
+    transition: background-color 0.14s ease, border-color 0.14s ease;
 }
 
-.alstar-sidebar-collapsed .hub-hris-sidebar-box {
+.hub-hris-sidebar-box:hover,
+.hub-hris-sidebar-box:focus-visible {
+    border-color: rgba(245, 158, 11, 0.45);
+    background: rgba(245, 158, 11, 0.12);
+    outline: none;
+}
+
+.hub-hris-collapsed-icon {
     display: none;
+}
+
+.hub-hris-live-pill {
+    font-size: 0.58rem;
+    font-weight: 700;
+    padding: 0.08rem 0.38rem;
+    border-radius: 999px;
+    background: rgba(16, 185, 129, 0.18);
+    color: #34d399;
+    border: 1px solid rgba(16, 185, 129, 0.35);
+}
+
+.alstar-shell.sidebar-collapsed .hub-hris-sidebar-box {
+    width: 42px;
+    height: 40px;
+    margin: 0.15rem auto 0.45rem;
+    padding: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.alstar-shell.sidebar-collapsed .hub-hris-expanded-content {
+    display: none !important;
+}
+
+.alstar-shell.sidebar-collapsed .hub-hris-collapsed-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    position: relative;
+    color: #fbbf24;
+    font-size: 1.12rem;
+}
+
+.hub-hris-live-dot {
+    position: absolute;
+    top: -2px;
+    right: -4px;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: #10b981;
+    box-shadow: 0 0 0 2px #0f172a;
+}
+
+.hub-hris-flyout {
+    position: fixed;
+    z-index: 1090;
+    width: 328px;
+    max-width: calc(100vw - 88px);
+    background: #0f172a;
+    color: #f8fafc;
+    border: 1px solid rgba(245, 158, 11, 0.45);
+    border-radius: 10px;
+    padding: 0.8rem 0.9rem;
+    box-shadow: 0 14px 32px rgba(2, 6, 23, 0.45);
+    font-size: 0.75rem;
+}
+
+.hub-hris-flyout-item {
+    padding: 0.45rem 0;
+    border-top: 1px solid rgba(148, 163, 184, 0.16);
 }
 
 .hub-section-heading {
@@ -202,6 +274,22 @@
     background: rgba(245, 158, 11, 0.16);
     border: 1px solid rgba(245, 158, 11, 0.38);
     text-decoration: none;
+}
+
+.alstar-hub-back-link i {
+    font-size: 15px;
+    width: 18px;
+    text-align: center;
+    flex-shrink: 0;
+}
+
+.alstar-shell.sidebar-collapsed .alstar-hub-back-link {
+    width: 42px;
+    height: 40px;
+    margin: 0 auto 0.45rem;
+    padding: 0;
+    justify-content: center;
+    gap: 0;
 }
 
 .alstar-hub-back-link:hover {
