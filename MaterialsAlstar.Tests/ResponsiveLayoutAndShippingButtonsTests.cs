@@ -173,4 +173,26 @@ public class ResponsiveLayoutAndShippingButtonsTests
         Assert.Contains("initHrisSidebarFlyout();", siteJs);
         Assert.Contains("function initHrisSidebarFlyout()", siteJs);
     }
+
+    [Fact]
+    public void ExpandedSidebar_FitsLongModuleTitlesWithinColumnConfines_WithoutNowrapClipping()
+    {
+        var root = FindRepoRoot();
+        var siteCss = File.ReadAllText(Path.Combine(root.FullName, "wwwroot", "css", "site.css"));
+
+        Assert.Contains("--sidebar-width: 272px;", siteCss);
+
+        var navLinkStart = siteCss.IndexOf(".alstar-nav-link {", StringComparison.Ordinal);
+        var navLinkEnd = siteCss.IndexOf(".alstar-nav-btn {", navLinkStart, StringComparison.Ordinal);
+        Assert.True(navLinkStart > 0 && navLinkEnd > navLinkStart);
+        var navLinkBlock = siteCss[navLinkStart..navLinkEnd];
+        Assert.Contains("white-space: normal;", navLinkBlock);
+        Assert.Contains("max-width: 100%;", navLinkBlock);
+        Assert.DoesNotContain("white-space: nowrap;", navLinkBlock);
+
+        Assert.Contains(".alstar-nav-text {", siteCss);
+        Assert.Contains("overflow-wrap: break-word;", siteCss);
+        Assert.Contains(".alstar-nav-link .badge", siteCss);
+        Assert.Contains("flex-shrink: 0;", siteCss);
+    }
 }
