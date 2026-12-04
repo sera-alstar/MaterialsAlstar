@@ -1,15 +1,23 @@
 @inject MaterialsAlstar.Services.IUserPersonaService PersonaService
 @inject MaterialsAlstar.Services.IDatabaseModeService DbModeService
+@inject HUB.Core.Interfaces.IModuleRegistry ModuleRegistry
 @inject Microsoft.AspNetCore.Antiforgery.IAntiforgery Antiforgery
 @{
     var activePersona = PersonaService.CurrentPersona;
     var isLiveDb = DbModeService.IsLiveMode;
     var currentReturnUrl = Context.Request.Path + Context.Request.QueryString;
     var antiForgeryToken = Antiforgery.GetAndStoreTokens(Context).RequestToken;
-    var activeController = ViewContext.RouteData.Values["controller"]?.ToString() ?? "ReportingDashboard";
+    var activeController = ViewContext.RouteData.Values["controller"]?.ToString() ?? "HubHome";
+    bool isHubHome = activeController.Equals("HubHome", StringComparison.OrdinalIgnoreCase);
     var activePage = activeController.Equals("Materials", StringComparison.OrdinalIgnoreCase)
         ? "/Index"
         : $"/{activeController}";
+    var enabledModules = ModuleRegistry.Modules
+        .Where(m => ModuleRegistry.IsModuleEnabled(m.ModuleId) &&
+                    (string.IsNullOrWhiteSpace(m.RequiredRole) ||
+                     !string.Equals(m.RequiredRole, "DevAdmin", StringComparison.OrdinalIgnoreCase) ||
+                     activePersona.IsDevAdmin))
+        .ToList();
     var yardClass = activePersona.IsDevAdmin ? "yard-all"
         : activePersona.AssignedYard switch
         {
@@ -43,95 +51,150 @@
     <link rel="stylesheet" href="~/lib/bootstrap/dist/css/bootstrap.min.css" />
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" />
     <link rel="stylesheet" href="~/css/site.css" asp-append-version="true" />
+    <link rel="stylesheet" href="~/css/alstar-hub.css" asp-append-version="true" />
 </head>
 <body class="alstar-v2-body hubspot-body">
     <div class="alstar-shell" id="alstarShell">
-        <!-- Desktop Collapsible Left Navigation Rail -->
+        <!-- Desktop Collapsible Contextual Navigation Rail (AlstarHUB Portal vs Active Module) -->
         <aside class="alstar-sidebar d-none d-lg-flex flex-column" id="alstarSidebar" aria-label="Primary Module Navigation">
             <div class="alstar-sidebar-brand">
-                <a asp-controller="ReportingDashboard" asp-action="Index" class="alstar-brand-link text-decoration-none">
-                    <span class="alstar-brand-mark"><i class="bi bi-box-seam-fill"></i></span>
-                    <span class="alstar-brand-copy">
-                        <span class="alstar-brand-title">Materials<span class="text-amber">Alstar</span></span>
-                        <span class="alstar-brand-sub">AlstarHUB Modular MVC</span>
-                    </span>
-                </a>
+                @if (isHubHome)
+                {
+                    <a asp-controller="HubHome" asp-action="Index" class="alstar-brand-link text-decoration-none">
+                        <span class="alstar-brand-mark"><i class="bi bi-grid-3x3-gap-fill"></i></span>
+                        <span class="alstar-brand-copy">
+                            <span class="alstar-brand-title">Alstar<span class="text-amber">HUB</span></span>
+                            <span class="alstar-brand-sub">Enterprise Portal v2.4</span>
+                        </span>
+                    </a>
+                }
+                else
+                {
+                    <a asp-controller="ReportingDashboard" asp-action="Index" class="alstar-brand-link text-decoration-none">
+                        <span class="alstar-brand-mark"><i class="bi bi-box-seam-fill"></i></span>
+                        <span class="alstar-brand-copy">
+                            <span class="alstar-brand-title">Materials<span class="text-amber">Alstar</span></span>
+                            <span class="alstar-brand-sub">Materials Module • HUB</span>
+                        </span>
+                    </a>
+                }
                 <button type="button" class="alstar-rail-toggle" id="alstarSidebarToggle" title="Collapse / Expand Sidebar" aria-label="Toggle sidebar">
                     <i class="bi bi-layout-sidebar-inset"></i>
                 </button>
             </div>
 
             <nav class="alstar-sidebar-nav flex-grow-1">
-                <div class="alstar-nav-section-label">OPERATIONS LOOP</div>
-                <a asp-controller="ReportingDashboard" asp-action="Index" class="alstar-nav-link @(activePage == "/ReportingDashboard" ? "active" : "")" title="High-Level Operations Reporting &amp; KPI Charts">
-                    <i class="bi bi-bar-chart-line-fill"></i>
-                    <span class="alstar-nav-text">Reporting Dashboard</span>
-                </a>
-                <a asp-controller="OrderingDashboard" asp-action="Index" class="alstar-nav-link @(activePage == "/OrderingDashboard" ? "active" : "")" title="Ordering Dashboard — Requests, Quotes, POs &amp; BOM">
-                    <i class="bi bi-cart-plus-fill"></i>
-                    <span class="alstar-nav-text">Ordering Dashboard</span>
-                </a>
-                <a asp-controller="OrderingLog" asp-action="Index" class="alstar-nav-link @(activePage == "/OrderingLog" ? "active" : "")" title="Receiving Log — Expected Receiving">
-                    <i class="bi bi-clock-history"></i>
-                    <span class="alstar-nav-text">Receiving Log</span>
-                </a>
-                <a asp-controller="ReceivingLog" asp-action="Index" class="alstar-nav-link @(activePage == "/ReceivingLog" ? "active" : "")" title="Inspection Log — Ready to be Received">
-                    <i class="bi bi-geo-alt-fill"></i>
-                    <span class="alstar-nav-text">Inspection Log</span>
-                </a>
-                <a asp-controller="AuditLog" asp-action="Index" class="alstar-nav-link @(activePage == "/AuditLog" ? "active" : "")" title="Audit Log — QA &amp; VISTA Handshake">
-                    <i class="bi bi-shield-check"></i>
-                    <span class="alstar-nav-text">Audit Log</span>
-                </a>
-                <a asp-controller="ErrorLog" asp-action="Index" class="alstar-nav-link @(activePage == "/ErrorLog" ? "active" : "")" title="Error &amp; OS&amp;D Log">
-                    <i class="bi bi-exclamation-triangle-fill"></i>
-                    <span class="alstar-nav-text">Error Log</span>
-                </a>
-                <a asp-controller="InventoryLog" asp-action="Index" class="alstar-nav-link @(activePage == "/InventoryLog" ? "active" : "")" title="Inventory &amp; Cart Pick List Builder">
-                    <i class="bi bi-boxes"></i>
-                    <span class="alstar-nav-text">Inventory Log</span>
-                </a>
-                <a asp-controller="KittingLog" asp-action="Index" class="alstar-nav-link @(activePage == "/KittingLog" ? "active" : "")" title="Kitting &amp; Packing Log">
-                    <i class="bi bi-box-seam-fill"></i>
-                    <span class="alstar-nav-text">Kitting Log</span>
-                </a>
-                <a asp-controller="Shipping" asp-action="Index" class="alstar-nav-link @(activePage == "/Shipping" ? "active" : "")" title="Shipping Log">
-                    <i class="bi bi-truck"></i>
-                    <span class="alstar-nav-text">Shipping Log</span>
-                </a>
-
-                <div class="alstar-nav-section-label mt-3">QUICK TOOLS</div>
-                <button type="button" class="alstar-nav-link alstar-nav-btn" onclick="window.AlstarCmd && window.AlstarCmd.open()" title="Global Command Palette (Ctrl+K)">
-                    <i class="bi bi-search"></i>
-                    <span class="alstar-nav-text">Quick Search</span>
-                    <kbd class="alstar-kbd ms-auto">Ctrl K</kbd>
-                </button>
-                <button type="button" class="alstar-nav-link alstar-nav-btn" onclick="window.AlstarCmd && window.AlstarCmd.openScanner()" title="Camera QR / Barcode Scan">
-                    <i class="bi bi-qr-code-scan"></i>
-                    <span class="alstar-nav-text">Scan QR / BOL</span>
-                </button>
-
-                @if (activePersona.IsDevAdmin)
+                @if (isHubHome)
                 {
-                    var gSyncSvc = Context.RequestServices.GetService(typeof(MaterialsAlstar.Services.GoogleSheetsSyncService)) as MaterialsAlstar.Services.GoogleSheetsSyncService;
-                    int driftPaused = gSyncSvc?.PausedDriftCount ?? 0;
-                    <div class="alstar-nav-section-label mt-3">DEVELOPER</div>
-                    <a asp-controller="Materials" asp-action="Index" class="alstar-nav-link @(activePage == "/Index" ? "active" : "")" title="Education &amp; Information Guide: Pipeline Stages, Unique IDs, Keys &amp; Stakeholders">
-                        <i class="bi bi-diagram-3-fill"></i>
-                        <span class="alstar-nav-text">Pipeline Breakdown</span>
+                    <div class="hub-hris-sidebar-box">
+                        <div class="fw-bold text-warning mb-1"><i class="bi bi-broadcast-pin me-1"></i>HRIS Live Feed</div>
+                        <div class="opacity-75">Select <strong>Materials &amp; Logistics</strong> to transform into the Yard &amp; QC contextual sidebar.</div>
+                    </div>
+                    <div class="alstar-nav-section-label mt-2">HUB PORTAL</div>
+                    <a asp-controller="HubHome" asp-action="Index" class="alstar-nav-link active" title="Employee Dashboard &amp; Module Launcher">
+                        <i class="bi bi-speedometer2"></i>
+                        <span class="alstar-nav-text">Employee Dashboard</span>
                     </a>
-                    <a asp-controller="DeveloperDatabase" asp-action="Index" class="alstar-nav-link @(activePage == "/DeveloperDatabase" ? "active" : "")" title="Dev Only: Edit Database Mode, Custom Fields, CSV/XML Importer &amp; Google Sheets Sync">
-                        <i class="bi bi-database-fill-gear"></i>
-                        <span class="alstar-nav-text">Database Studio</span>
-                        @if (driftPaused > 0)
-                        {
-                            <span class="badge bg-danger ms-auto" style="font-size: 0.6rem;" title="@driftPaused Google Sheet integration(s) paused for schema drift">! @driftPaused</span>
-                        }
-                        else
-                        {
-                            <span class="badge @(isLiveDb ? "bg-success" : "bg-warning text-dark") ms-auto" style="font-size: 0.6rem;">@(isLiveDb ? "LIVE" : "TEST")</span>
-                        }
+                    <a href="#hubModulesDirectory" class="alstar-nav-link" title="All Departmental Modules">
+                        <i class="bi bi-grid-3x3-gap-fill"></i>
+                        <span class="alstar-nav-text">Modules Directory</span>
                     </a>
+                    <a href="#hubWidgetsGrid" class="alstar-nav-link" title="Active Module KPI Widgets">
+                        <i class="bi bi-kanban-fill"></i>
+                        <span class="alstar-nav-text">KPI Widgets</span>
+                    </a>
+
+                    <div class="alstar-nav-section-label mt-3">ACTIVE MODULES</div>
+                    @foreach (var mod in enabledModules)
+                    {
+                        var first = mod.GetMenuItems().FirstOrDefault(m => string.IsNullOrWhiteSpace(m.RequiredRole) || activePersona.IsDevAdmin);
+                        <a asp-controller="@(first?.Controller ?? "ReportingDashboard")"
+                           asp-action="@(first?.Action ?? "Index")"
+                           class="alstar-nav-link"
+                           title="Enter @mod.DisplayName">
+                            <i class="bi @mod.IconClass text-amber"></i>
+                            <span class="alstar-nav-text">@mod.DisplayName</span>
+                            <span class="badge bg-success ms-auto" style="font-size: 0.58rem;">OPEN</span>
+                        </a>
+                    }
+                }
+                else
+                {
+                    <a asp-controller="HubHome" asp-action="Index" class="alstar-hub-back-link" title="Back to AlstarHUB Employee Dashboard">
+                        <i class="bi bi-grid-3x3-gap-fill text-warning"></i>
+                        <span class="alstar-nav-text">AlstarHUB Portal</span>
+                    </a>
+                    <div class="alstar-nav-section-label">OPERATIONS LOOP</div>
+                    <a asp-controller="ReportingDashboard" asp-action="Index" class="alstar-nav-link @(activePage == "/ReportingDashboard" ? "active" : "")" title="High-Level Operations Reporting &amp; KPI Charts">
+                        <i class="bi bi-bar-chart-line-fill"></i>
+                        <span class="alstar-nav-text">Reporting Dashboard</span>
+                    </a>
+                    <a asp-controller="OrderingDashboard" asp-action="Index" class="alstar-nav-link @(activePage == "/OrderingDashboard" ? "active" : "")" title="Ordering Dashboard — Requests, Quotes, POs &amp; BOM">
+                        <i class="bi bi-cart-plus-fill"></i>
+                        <span class="alstar-nav-text">Ordering Dashboard</span>
+                    </a>
+                    <a asp-controller="OrderingLog" asp-action="Index" class="alstar-nav-link @(activePage == "/OrderingLog" ? "active" : "")" title="Receiving Log — Expected Receiving">
+                        <i class="bi bi-clock-history"></i>
+                        <span class="alstar-nav-text">Receiving Log</span>
+                    </a>
+                    <a asp-controller="ReceivingLog" asp-action="Index" class="alstar-nav-link @(activePage == "/ReceivingLog" ? "active" : "")" title="Inspection Log — Ready to be Received">
+                        <i class="bi bi-geo-alt-fill"></i>
+                        <span class="alstar-nav-text">Inspection Log</span>
+                    </a>
+                    <a asp-controller="AuditLog" asp-action="Index" class="alstar-nav-link @(activePage == "/AuditLog" ? "active" : "")" title="Audit Log — QA &amp; VISTA Handshake">
+                        <i class="bi bi-shield-check"></i>
+                        <span class="alstar-nav-text">Audit Log</span>
+                    </a>
+                    <a asp-controller="ErrorLog" asp-action="Index" class="alstar-nav-link @(activePage == "/ErrorLog" ? "active" : "")" title="Error &amp; OS&amp;D Log">
+                        <i class="bi bi-exclamation-triangle-fill"></i>
+                        <span class="alstar-nav-text">Error Log</span>
+                    </a>
+                    <a asp-controller="InventoryLog" asp-action="Index" class="alstar-nav-link @(activePage == "/InventoryLog" ? "active" : "")" title="Inventory &amp; Cart Pick List Builder">
+                        <i class="bi bi-boxes"></i>
+                        <span class="alstar-nav-text">Inventory Log</span>
+                    </a>
+                    <a asp-controller="KittingLog" asp-action="Index" class="alstar-nav-link @(activePage == "/KittingLog" ? "active" : "")" title="Kitting &amp; Packing Log">
+                        <i class="bi bi-box-seam-fill"></i>
+                        <span class="alstar-nav-text">Kitting Log</span>
+                    </a>
+                    <a asp-controller="Shipping" asp-action="Index" class="alstar-nav-link @(activePage == "/Shipping" ? "active" : "")" title="Shipping Log">
+                        <i class="bi bi-truck"></i>
+                        <span class="alstar-nav-text">Shipping Log</span>
+                    </a>
+
+                    <div class="alstar-nav-section-label mt-3">QUICK TOOLS</div>
+                    <button type="button" class="alstar-nav-link alstar-nav-btn" onclick="window.AlstarCmd && window.AlstarCmd.open()" title="Global Command Palette (Ctrl+K)">
+                        <i class="bi bi-search"></i>
+                        <span class="alstar-nav-text">Quick Search</span>
+                        <kbd class="alstar-kbd ms-auto">Ctrl K</kbd>
+                    </button>
+                    <button type="button" class="alstar-nav-link alstar-nav-btn" onclick="window.AlstarCmd && window.AlstarCmd.openScanner()" title="Camera QR / Barcode Scan">
+                        <i class="bi bi-qr-code-scan"></i>
+                        <span class="alstar-nav-text">Scan QR / BOL</span>
+                    </button>
+
+                    @if (activePersona.IsDevAdmin)
+                    {
+                        var gSyncSvc = Context.RequestServices.GetService(typeof(MaterialsAlstar.Services.GoogleSheetsSyncService)) as MaterialsAlstar.Services.GoogleSheetsSyncService;
+                        int driftPaused = gSyncSvc?.PausedDriftCount ?? 0;
+                        <div class="alstar-nav-section-label mt-3">DEVELOPER</div>
+                        <a asp-controller="Materials" asp-action="Index" class="alstar-nav-link @(activePage == "/Index" ? "active" : "")" title="Education &amp; Information Guide: Pipeline Stages, Unique IDs, Keys &amp; Stakeholders">
+                            <i class="bi bi-diagram-3-fill"></i>
+                            <span class="alstar-nav-text">Pipeline Breakdown</span>
+                        </a>
+                        <a asp-controller="DeveloperDatabase" asp-action="Index" class="alstar-nav-link @(activePage == "/DeveloperDatabase" ? "active" : "")" title="Dev Only: Edit Database Mode, Custom Fields, CSV/XML Importer &amp; Google Sheets Sync">
+                            <i class="bi bi-database-fill-gear"></i>
+                            <span class="alstar-nav-text">Database Studio</span>
+                            @if (driftPaused > 0)
+                            {
+                                <span class="badge bg-danger ms-auto" style="font-size: 0.6rem;" title="@driftPaused Google Sheet integration(s) paused for schema drift">! @driftPaused</span>
+                            }
+                            else
+                            {
+                                <span class="badge @(isLiveDb ? "bg-success" : "bg-warning text-dark") ms-auto" style="font-size: 0.6rem;">@(isLiveDb ? "LIVE" : "TEST")</span>
+                            }
+                        </a>
+                    }
                 }
             </nav>
 
@@ -145,38 +208,83 @@
 
         <!-- Main Workspace Column -->
         <div class="alstar-workspace flex-grow-1 d-flex flex-column min-vw-0">
-            <!-- Sticky Global Context Bar -->
+            <!-- Sticky Tier-1 AlstarHUB & Module Context Bar -->
             <header class="alstar-topbar">
                 <div class="alstar-topbar-inner">
-                    <!-- Left: Mobile Brand + Global Client -> Job Cascading Scope -->
+                    <!-- Left: HUB Home, Modules Flyout, and Client -> Job Scope (when inside a module) -->
                     <div class="d-flex align-items-center gap-2 min-w-0">
-                        <a asp-controller="ReportingDashboard" asp-action="Index" class="d-flex d-lg-none align-items-center gap-1 text-decoration-none me-1">
-                            <span class="alstar-brand-mark alstar-brand-mark-sm"><i class="bi bi-box-seam-fill"></i></span>
+                        <a asp-controller="HubHome" asp-action="Index" class="d-flex d-lg-none align-items-center gap-1 text-decoration-none me-1" title="AlstarHUB Portal">
+                            <span class="alstar-brand-mark alstar-brand-mark-sm"><i class="bi bi-grid-3x3-gap-fill"></i></span>
                         </a>
-                        <form method="post" action="/scope/switch" id="globalScopeForm" class="alstar-scope-cluster d-flex align-items-center gap-1">
-                            @Html.AntiForgeryToken()
-                            <input type="hidden" name="returnUrl" value="@currentReturnUrl" />
-                            <span class="alstar-scope-icon d-none d-md-inline-flex" title="Global Client &amp; Job Scope"><i class="bi bi-building"></i></span>
-                            <select name="client" id="globalClientSelect" class="form-select form-select-sm alstar-scope-select" title="Filter by Client" aria-label="Select Client" onchange="document.getElementById('globalJobSelect').value='all'; this.form.submit();">
-                                <option value="all" selected="@(string.IsNullOrEmpty(PersonaService.ActiveClient))">All Clients</option>
-                                @foreach (var c in PersonaService.AvailableClients)
+                        <a asp-controller="HubHome" asp-action="Index" class="alstar-hub-pill @(isHubHome ? "active" : "") d-none d-md-inline-flex" title="AlstarHUB Employee Dashboard">
+                            <i class="bi bi-grid-3x3-gap-fill text-amber"></i>
+                            <span>AlstarHUB</span>
+                        </a>
+                        <div class="dropdown">
+                            <button class="alstar-hub-pill dropdown-toggle" type="button" id="hubModulesFlyoutBtn" data-bs-toggle="dropdown" aria-expanded="false">
+                                <i class="bi bi-layers-fill text-primary"></i>
+                                <span>Modules</span>
+                            </button>
+                            <div class="dropdown-menu shadow-lg border-0 py-2" aria-labelledby="hubModulesFlyoutBtn" style="min-width: 280px;">
+                                <div class="px-3 py-1 text-uppercase fw-bold text-muted" style="font-size: 0.65rem;">AlstarHUB Active Modules</div>
+                                @foreach (var mod in enabledModules)
                                 {
-                                    <option value="@c" selected="@(string.Equals(PersonaService.ActiveClient, c, StringComparison.OrdinalIgnoreCase))">@c</option>
+                                    var modItems = mod.GetMenuItems()
+                                        .Where(i => string.IsNullOrWhiteSpace(i.RequiredRole) || activePersona.IsDevAdmin)
+                                        .Take(5);
+                                    var entry = modItems.FirstOrDefault();
+                                    <a class="dropdown-item fw-bold small py-2 d-flex align-items-center justify-content-between" asp-controller="@(entry?.Controller ?? "ReportingDashboard")" asp-action="@(entry?.Action ?? "Index")">
+                                        <span><i class="bi @mod.IconClass text-amber me-2"></i>@mod.DisplayName</span>
+                                        <span class="badge bg-success-subtle text-success-emphasis">Open</span>
+                                    </a>
+                                    @foreach (var item in modItems)
+                                    {
+                                        <a class="dropdown-item small py-1 ps-4 text-muted" asp-controller="@item.Controller" asp-action="@item.Action">
+                                            <i class="bi @item.Icon me-2"></i>@item.Title
+                                        </a>
+                                    }
                                 }
-                            </select>
-                            <i class="bi bi-chevron-right alstar-scope-sep d-none d-sm-inline"></i>
-                            <select name="job" id="globalJobSelect" class="form-select form-select-sm alstar-scope-select" title="Filter by Job" aria-label="Select Job" onchange="this.form.submit();">
-                                <option value="all" selected="@(string.IsNullOrEmpty(PersonaService.ActiveJob))">@(string.IsNullOrEmpty(PersonaService.ActiveClient) ? "All Jobs" : $"All {PersonaService.ActiveClient}")</option>
-                                @foreach (var j in PersonaService.AvailableJobsForActiveClient)
-                                {
-                                    <option value="@j" selected="@(string.Equals(PersonaService.ActiveJob, j, StringComparison.OrdinalIgnoreCase))">@j</option>
-                                }
-                            </select>
-                        </form>
-                        <span class="alstar-yard-pill @yardClass d-none d-md-inline-flex" title="Active Yard Scope">
-                            <i class="bi @(activePersona.IsGlobalViewer ? "bi-globe2" : "bi-geo-alt-fill")"></i>
-                            <span>@(activePersona.IsDevAdmin ? "All Yards" : activePersona.IsQaRole ? "Global QA (MTR & VISTA)" : activePersona.IsUpstreamRole ? "Global (SCM/PM/Draft)" : activePersona.AssignedYard)</span>
-                        </span>
+                                <div class="dropdown-divider my-1"></div>
+                                <a class="dropdown-item small py-2 fw-semibold" asp-controller="HubHome" asp-action="Index">
+                                    <i class="bi bi-grid-3x3-gap me-2 text-amber"></i>View All HUB Modules &amp; Widgets
+                                </a>
+                            </div>
+                        </div>
+
+                        @if (!isHubHome)
+                        {
+                            <form method="post" action="/scope/switch" id="globalScopeForm" class="alstar-scope-cluster d-flex align-items-center gap-1">
+                                @Html.AntiForgeryToken()
+                                <input type="hidden" name="returnUrl" value="@currentReturnUrl" />
+                                <span class="alstar-scope-icon d-none d-md-inline-flex" title="Global Client &amp; Job Scope"><i class="bi bi-building"></i></span>
+                                <select name="client" id="globalClientSelect" class="form-select form-select-sm alstar-scope-select" title="Filter by Client" aria-label="Select Client" onchange="document.getElementById('globalJobSelect').value='all'; this.form.submit();">
+                                    <option value="all" selected="@(string.IsNullOrEmpty(PersonaService.ActiveClient))">All Clients</option>
+                                    @foreach (var c in PersonaService.AvailableClients)
+                                    {
+                                        <option value="@c" selected="@(string.Equals(PersonaService.ActiveClient, c, StringComparison.OrdinalIgnoreCase))">@c</option>
+                                    }
+                                </select>
+                                <i class="bi bi-chevron-right alstar-scope-sep d-none d-sm-inline"></i>
+                                <select name="job" id="globalJobSelect" class="form-select form-select-sm alstar-scope-select" title="Filter by Job" aria-label="Select Job" onchange="this.form.submit();">
+                                    <option value="all" selected="@(string.IsNullOrEmpty(PersonaService.ActiveJob))">@(string.IsNullOrEmpty(PersonaService.ActiveClient) ? "All Jobs" : $"All {PersonaService.ActiveClient}")</option>
+                                    @foreach (var j in PersonaService.AvailableJobsForActiveClient)
+                                    {
+                                        <option value="@j" selected="@(string.Equals(PersonaService.ActiveJob, j, StringComparison.OrdinalIgnoreCase))">@j</option>
+                                    }
+                                </select>
+                            </form>
+                            <span class="alstar-yard-pill @yardClass d-none d-md-inline-flex" title="Active Yard Scope">
+                                <i class="bi @(activePersona.IsGlobalViewer ? "bi-globe2" : "bi-geo-alt-fill")"></i>
+                                <span>@(activePersona.IsDevAdmin ? "All Yards" : activePersona.IsQaRole ? "Global QA (MTR & VISTA)" : activePersona.IsUpstreamRole ? "Global (SCM/PM/Draft)" : activePersona.AssignedYard)</span>
+                            </span>
+                        }
+                        else
+                        {
+                            <span class="hub-timeclock-pill d-none d-md-inline-flex" title="Timeclock Terminal Status">
+                                <i class="bi bi-clock-fill"></i>
+                                <span>Clocked In • @(string.IsNullOrWhiteSpace(activePersona.AssignedYard) ? "HQ #101" : $"{activePersona.AssignedYard} #102")</span>
+                            </span>
+                        }
                     </div>
 
                     <!-- Right: Ctrl+K Trigger, Sync Status, Theme Toggle, Persona Switcher -->
@@ -394,6 +502,9 @@
 
     <!-- Mobile / Tablet Thumb-Zone Bottom Navigation (<992px) -->
     <nav class="alstar-mobile-nav d-lg-none" aria-label="Mobile Navigation">
+        <a asp-controller="HubHome" asp-action="Index" class="alstar-mob-item @(isHubHome ? "active" : "")" title="AlstarHUB Home">
+            <i class="bi bi-grid-3x3-gap-fill"></i><span>HUB</span>
+        </a>
         <a asp-controller="ReportingDashboard" asp-action="Index" class="alstar-mob-item @(activePage == "/ReportingDashboard" ? "active" : "")">
             <i class="bi bi-bar-chart-line-fill"></i><span>Reports</span>
         </a>

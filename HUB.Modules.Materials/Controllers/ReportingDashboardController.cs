@@ -26,7 +26,6 @@ public class ReportingDashboardController : Controller
         _personaService = personaService ?? new UserPersonaService();
     }
 
-    [HttpGet("/")]
     [HttpGet("")]
     [HttpGet("Index")]
     public async Task<IActionResult> Index(string YardFilter = "all")

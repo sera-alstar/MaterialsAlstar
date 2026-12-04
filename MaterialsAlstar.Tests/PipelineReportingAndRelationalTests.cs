@@ -385,12 +385,16 @@ public class PipelineReportingAndRelationalTests
         var indexCshtml = File.ReadAllText(Path.Combine(root.FullName, "HUB.Modules.Materials", "Views", "Materials", "Index.cshtml"));
         var layoutHtml = File.ReadAllText(Path.Combine(root.FullName, "Views", "Shared", "_Layout.cshtml"));
 
-        Assert.Contains("{controller=ReportingDashboard}/{action=Index}", programCs);
-        Assert.Contains("[HttpGet(\"/\")]", repCtrlCs);
+        Assert.Contains("{controller=HubHome}/{action=Index}", programCs);
+        Assert.Contains("[Route(\"ReportingDashboard\")]", repCtrlCs);
+        Assert.DoesNotContain("[HttpGet(\"/\")]", repCtrlCs);
         Assert.Contains("[HttpGet(\"/PipelineBreakdown\")]", matCtrlCs);
         Assert.DoesNotContain("[HttpGet(\"/\")]", matCtrlCs);
         Assert.Contains("Pipeline Breakdown", indexCshtml);
         Assert.Contains("EDUCATION &amp; ARCHITECTURE REFERENCE", indexCshtml);
+
+        var modMenu = new HUB.Modules.Materials.MaterialsModule().GetMenuItems().ToList();
+        Assert.Equal("ReportingDashboard", modMenu[0].Controller);
 
         var opsIdx = layoutHtml.IndexOf("OPERATIONS LOOP", StringComparison.Ordinal);
         var reportsIdx = layoutHtml.IndexOf("Reporting Dashboard", opsIdx, StringComparison.Ordinal);

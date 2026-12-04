@@ -415,4 +415,47 @@ public class SharedContractSmokeTests
             if (Directory.Exists(tempDir)) Directory.Delete(tempDir, recursive: true);
         }
     }
+
+    [Fact]
+    public async Task AlstarHub_HubHomeController_DiscoversMaterialsModuleAndHydratesWidgets()
+    {
+        var options = new DbContextOptionsBuilder<AppDbContext>()
+            .UseInMemoryDatabase($"HubHomeSmoke_{Guid.NewGuid()}")
+            .Options;
+
+        await using var db = new AppDbContext(options);
+        DbInitializer.Initialize(db);
+
+        var registry = new ModuleRegistry();
+        registry.RegisterModule(new MaterialsModule());
+
+        var tempDir = Path.Combine(Path.GetTempPath(), $"AlstarHubHomeTest_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            var modeSvc = new DatabaseModeService(tempDir);
+            var persona = new UserPersonaService("dev-admin");
+            var controller = new HubHomeController(registry, persona, modeSvc, db);
+
+            var res = Assert.IsType<ViewResult>(await controller.Index());
+            var vm = Assert.IsType<HubPortalViewModel>(res.Model);
+
+            Assert.Contains(vm.ModuleCards, m =>
+                m.ModuleId == "materials" &&
+                m.IsInstalledAndActive &&
+                m.EntryController == "ReportingDashboard" &&
+                m.EntryAction == "Index");
+            Assert.Equal(5, vm.ModuleCards.Count); // 1 active RCL + 4 sibling AlstarHUB module previews
+            Assert.Equal(6, vm.Widgets.Count);
+            Assert.All(vm.Widgets, w => Assert.StartsWith("materials_", w.Definition.WidgetId));
+
+            var tcRes = Assert.IsType<JsonResult>(controller.TimeclockStatus());
+            var tcStatus = Assert.IsType<TimeclockUserStatus>(tcRes.Value);
+            Assert.Equal("Clocked In", tcStatus.Status);
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir)) Directory.Delete(tempDir, recursive: true);
+        }
+    }
 }

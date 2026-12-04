@@ -74,7 +74,7 @@ app.MapStaticAssets();
 app.MapDiscoveredModules();
 app.MapControllerRoute(
     name: "default",
-    pattern: "{controller=ReportingDashboard}/{action=Index}/{id?}")
+    pattern: "{controller=HubHome}/{action=Index}/{id?}")
     .WithStaticAssets();
 
 app.Run();
