@@ -2,7 +2,6 @@
 
 - **Repository:** https://github.com/sera-alstar/MaterialsAlstar/blob/Redesign_v2_MVC
 - **Active Branch:** `Redesign_v2_MVC`
-- **HEAD Commit:** `5b4c9e6` (2026-12-05)
 - **Database Rule:** Strictly **MySQL (`MySql.EntityFrameworkCore`)** + InMemory test fallback — Zero SQLite.
 
 ## 1. `HUB.Core` Contracts & Extensions

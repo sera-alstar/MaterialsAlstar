@@ -87,6 +87,7 @@ try {
 
         $nextHashes[$doc.key] = $hash
         $updatedCount++
+        Start-Sleep -Milliseconds 1200
     }
 
     ($nextHashes | ConvertTo-Json -Depth 4) | Set-Content -Path $hashesPath -Encoding UTF8
