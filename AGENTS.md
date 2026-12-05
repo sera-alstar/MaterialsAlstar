@@ -55,3 +55,8 @@ To prevent multi-worker conflicts and preserve RCL decoupling, workers **MUST NO
 - **Exclude structural steel** (handled by a separate receiving team).
 - Relational cross-log key: **`JpKey`** (`JobNumber + PoNumber`, e.g., `251078C0435`).
 - Enforce **`CanApproveDepartmentExit`** (Yard Admin / Dev Admin) before out-of-department custody exits, and **`CanApproveQaAudit`** (QA Lead / Dev Admin) before releasing pressurized materials to VISTA.
+
+## 9. Live Engineering Journal & NotebookLM Auto-Sync
+- When shipping major features, refactors, or architectural milestones, append a cross-referenced `Entry #NN` to `docs/ENGINEERING_JOURNAL_AND_PLAYBOOK.md` (`Builds on Entry #...`, `Refines Entry #...`) and write informative git commit messages.
+- `.githooks/pre-push` runs `scripts/sync-notebooklm-docs.ps1 -TempOutput -Graceful` automatically on `git push` to refresh changed Google Docs (`[01]`–`[05]`) for NotebookLM without dirtying the working tree.
+

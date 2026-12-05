@@ -636,12 +636,21 @@ public class SharedContractSmokeTests
             Assert.Contains("## Consequences", adr);
         }
 
-        // 4. Verify NotebookLM sync manifest and generated source bundles exist cleanly
+        // 4. Verify NotebookLM sync manifest, ecosystem journal, LF pre-push hook, and 5 generated source bundles
+        var journalPath = Path.Combine(root, "docs", "ENGINEERING_JOURNAL_AND_PLAYBOOK.md");
+        Assert.True(File.Exists(journalPath), "Missing docs/ENGINEERING_JOURNAL_AND_PLAYBOOK.md");
+
+        var hookPath = Path.Combine(root, ".githooks", "pre-push");
+        Assert.True(File.Exists(hookPath), "Missing .githooks/pre-push");
+        var hookText = File.ReadAllText(hookPath);
+        Assert.DoesNotContain("\r\n", hookText);
+        Assert.Contains("sync-notebooklm-docs.ps1", hookText);
+
         var nlmManifestPath = Path.Combine(root, "docs", "notebooklm", "notebooklm-sync.json");
         Assert.True(File.Exists(nlmManifestPath), "Missing docs/notebooklm/notebooklm-sync.json");
         var nlmManifestJson = System.Text.Json.JsonDocument.Parse(File.ReadAllText(nlmManifestPath));
         var nlmDocs = nlmManifestJson.RootElement.GetProperty("documents").EnumerateArray().ToList();
-        Assert.Equal(4, nlmDocs.Count);
+        Assert.Equal(5, nlmDocs.Count);
         foreach (var entry in nlmDocs)
         {
             var localRel = entry.GetProperty("localPath").GetString()!;

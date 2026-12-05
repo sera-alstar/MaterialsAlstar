@@ -4,13 +4,17 @@
 
 $ErrorActionPreference = "Stop"
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
-$outPath = Join-Path $repoRoot $OutputDir
+$outPath = if ([System.IO.Path]::IsPathRooted($OutputDir)) {
+    $OutputDir
+} else {
+    Join-Path $repoRoot $OutputDir
+}
 New-Item -ItemType Directory -Force -Path $outPath | Out-Null
 
 $repoBaseUrl = "https://github.com/sera-alstar/MaterialsAlstar/blob/Redesign_v2_MVC"
-$generatedAt = (Get-Date).ToString("yyyy-MM-dd HH:mm zzz")
 $gitBranch = (git -C $repoRoot branch --show-current).Trim()
 $gitCommit = (git -C $repoRoot rev-parse --short HEAD).Trim()
+$gitCommitDate = (git -C $repoRoot log -1 --format="%cs").Trim()
 
 function Clean-ForGdocs {
     param([string]$Text)
@@ -88,8 +92,8 @@ $sb1 = New-Object System.Text.StringBuilder
 [void]$sb1.AppendLine("# MaterialsAlstar [01] — Architecture, AlstarHUB Spec & ADRs")
 [void]$sb1.AppendLine("")
 [void]$sb1.AppendLine("- **Repository:** $repoBaseUrl")
-[void]$sb1.AppendLine("- **Active Branch:** ``$gitBranch`` (Commit ``$gitCommit``)")
-[void]$sb1.AppendLine("- **Generated:** $generatedAt")
+[void]$sb1.AppendLine("- **Active Branch:** ``$gitBranch``")
+[void]$sb1.AppendLine("- **HEAD Commit:** ``$gitCommit`` ($gitCommitDate)")
 [void]$sb1.AppendLine("")
 [void]$sb1.AppendLine("## 1. Solution Structure & Project Responsibilities")
 [void]$sb1.AppendLine("")
@@ -127,8 +131,8 @@ $sb2 = New-Object System.Text.StringBuilder
 [void]$sb2.AppendLine("# MaterialsAlstar [02] — MVC Controllers, Services & Workflows")
 [void]$sb2.AppendLine("")
 [void]$sb2.AppendLine("- **Repository:** $repoBaseUrl")
-[void]$sb2.AppendLine("- **Active Branch:** ``$gitBranch`` (Commit ``$gitCommit``)")
-[void]$sb2.AppendLine("- **Generated:** $generatedAt")
+[void]$sb2.AppendLine("- **Active Branch:** ``$gitBranch``")
+[void]$sb2.AppendLine("- **HEAD Commit:** ``$gitCommit`` ($gitCommitDate)")
 [void]$sb2.AppendLine("")
 [void]$sb2.AppendLine("## 1. End-to-End Materials & Logistics Lifecycle")
 [void]$sb2.AppendLine("")
@@ -195,8 +199,8 @@ $sb3 = New-Object System.Text.StringBuilder
 [void]$sb3.AppendLine("# MaterialsAlstar [03] — Domain Data Models, HUB.Core & MySQL Schema")
 [void]$sb3.AppendLine("")
 [void]$sb3.AppendLine("- **Repository:** $repoBaseUrl")
-[void]$sb3.AppendLine("- **Active Branch:** ``$gitBranch`` (Commit ``$gitCommit``)")
-[void]$sb3.AppendLine("- **Generated:** $generatedAt")
+[void]$sb3.AppendLine("- **Active Branch:** ``$gitBranch``")
+[void]$sb3.AppendLine("- **HEAD Commit:** ``$gitCommit`` ($gitCommitDate)")
 [void]$sb3.AppendLine("- **Database Rule:** Strictly **MySQL (``MySql.EntityFrameworkCore``)** + InMemory test fallback — Zero SQLite.")
 [void]$sb3.AppendLine("")
 [void]$sb3.AppendLine("## 1. ``HUB.Core`` Contracts & Extensions")
@@ -237,8 +241,8 @@ $sb4 = New-Object System.Text.StringBuilder
 [void]$sb4.AppendLine("# MaterialsAlstar [04] — Agent Rules & Engineering Skills")
 [void]$sb4.AppendLine("")
 [void]$sb4.AppendLine("- **Repository:** $repoBaseUrl")
-[void]$sb4.AppendLine("- **Active Branch:** ``$gitBranch`` (Commit ``$gitCommit``)")
-[void]$sb4.AppendLine("- **Generated:** $generatedAt")
+[void]$sb4.AppendLine("- **Active Branch:** ``$gitBranch``")
+[void]$sb4.AppendLine("- **HEAD Commit:** ``$gitCommit`` ($gitCommitDate)")
 [void]$sb4.AppendLine("")
 [void]$sb4.AppendLine("## 1. Global Agent & Swarm Rules (``AGENTS.md``)")
 [void]$sb4.AppendLine("")
@@ -258,4 +262,24 @@ foreach ($sd in $skillDirs) {
 }
 [System.IO.File]::WriteAllText((Join-Path $outPath "04-Agent-Rules-and-Skills.md"), $sb4.ToString(), [System.Text.UTF8Encoding]::new($false))
 
-Get-ChildItem -Path $outPath -Filter "*.md" | Select-Object Name, Length
+# ==============================================================================
+# BUNDLE 05: Ecosystem Playbook, Shortcomings, Startup Guide & Live Git Journal
+# ==============================================================================
+$sb5 = New-Object System.Text.StringBuilder
+[void]$sb5.AppendLine("# MaterialsAlstar [05] — AlstarHUB Ecosystem, Startup Playbook & Live Dev Journal")
+[void]$sb5.AppendLine("")
+[void]$sb5.AppendLine("- **Repository:** $repoBaseUrl")
+[void]$sb5.AppendLine("- **Active Branch:** ``$gitBranch``")
+[void]$sb5.AppendLine("- **HEAD Commit:** ``$gitCommit`` ($gitCommitDate)")
+[void]$sb5.AppendLine("")
+[void]$sb5.AppendLine((Clean-ForGdocs (Get-RepoFileText "docs/ENGINEERING_JOURNAL_AND_PLAYBOOK.md")))
+[void]$sb5.AppendLine("")
+[void]$sb5.AppendLine("## 5. Complete Chronological Git Push & Commit Ledger (Auto-Updated on Push)")
+[void]$sb5.AppendLine("")
+[void]$sb5.AppendLine("Below is every commit pushed onto the active integration lineage (``$gitBranch``), compiled automatically from repository commit messages so architectural decisions, fixes, and feature rollouts remain permanently traceable.")
+[void]$sb5.AppendLine("")
+$gitLedger = git -C $repoRoot log --reverse --date=short --pretty=format:"### %ad — Commit %h (%an)%n**%s**%n%b%n" | Out-String
+[void]$sb5.AppendLine((Clean-ForGdocs $gitLedger))
+[System.IO.File]::WriteAllText((Join-Path $outPath "05-Development-Journey-Playbook-and-Ecosystem.md"), $sb5.ToString(), [System.Text.UTF8Encoding]::new($false))
+
+Get-ChildItem -Path $outPath -Filter "*.md" | Sort-Object Name | Select-Object Name, Length

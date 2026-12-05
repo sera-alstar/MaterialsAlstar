@@ -1,8 +1,8 @@
 # MaterialsAlstar [03] — Domain Data Models, HUB.Core & MySQL Schema
 
 - **Repository:** https://github.com/sera-alstar/MaterialsAlstar/blob/Redesign_v2_MVC
-- **Active Branch:** `Redesign_v2_MVC` (Commit `2a2998b`)
-- **Generated:** 2026-12-05 00:57 -06:00
+- **Active Branch:** `Redesign_v2_MVC`
+- **HEAD Commit:** `5b4c9e6` (2026-12-05)
 - **Database Rule:** Strictly **MySQL (`MySql.EntityFrameworkCore`)** + InMemory test fallback — Zero SQLite.
 
 ## 1. `HUB.Core` Contracts & Extensions
