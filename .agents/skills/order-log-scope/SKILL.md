@@ -1,27 +1,43 @@
 ---
 name: order-log-scope
-description: Scope rules, owned files, and data contracts exclusively for the order-log swarm worker.
+description: >-
+  Scope rules, owned MVC/RCL files, data contracts, and verification gate
+  for the order-log module worker (Expected Receiving). Use when editing OrderingLog
+  workflows, ExpectedOrder models, or arrival window logic.
 ---
 
-# Order Log Agent Scope (`order-log`)
+# Order Log Module Scope (`order-log`)
 
-## Owned Files (Read/Write)
-- `Pages/OrderingLog.cshtml`
-- `Pages/OrderingLog.cshtml.cs`
-- `Models/ExpectedOrder.cs` (additive changes only — keep existing properties intact)
-- `Services/OrderingLogService.cs` (create if adding new import/business logic)
-- `wwwroot/css/ordering-log.css` (optional scoped styles)
+## Owned Files (Read & Write)
+- `HUB.Modules.Materials/Controllers/OrderingLogController.cs`
+- `HUB.Modules.Materials/Views/OrderingLog/Index.cshtml`
+- `HUB.Modules.Materials/ViewModels/OrderingLogViewModel.cs`
+- `HUB.Modules.Materials/Models/ExpectedOrder.cs` (additive changes only — keep existing properties intact)
+- `HUB.Modules.Materials/Services/OrderingMockDataSeeder.cs`
+- `wwwroot/css/ordering-log.css`
+- `MaterialsAlstar.Tests/OrderingLogTests.cs`
 
 ## Allowed Read-Only Contract Files
-- `Models/ReceivingLogEntry.cs` (used when `OnPostAcceptShipmentAsync` / `OnPostCreateNewShipmentAsync` creates a yard arrival entry)
-- `Data/AppDbContext.cs` (read-only check of `DbSet` names)
-- First 25 lines only of `Data/Imports/MML - Expected Receiving.csv` and `Data/Imports/251078 MMT - Unreceived Report.csv`
+- `HUB.Modules.Materials/Models/ReceivingLogEntry.cs` (target record created by `AcceptShipment` / `CreateNewShipment`)
+- `HUB.Modules.Materials/Data/AppDbContext.cs` (`ExpectedOrders`, `ReceivingLogs` DbSets)
+- `HUB.Modules.Materials/Services/UniqueIdService.cs` & `UrlSafetyHelper.cs`
+- First 25 lines only (`StartLine: 1, EndLine: 25`) of `Data/Imports/MML - Expected Receiving.csv` and `Data/Imports/251078 MMT - Unreceived Report.csv`
 
 ## Off-Limits Files
-- All other `Pages/*` (`Index`, `ReceivingLog`, `ErrorLog`, `Shipping`, `Shared/_Layout.cshtml`)
-- Coordinator-owned files (`Program.cs`, `Data/AppDbContext.cs`, `Data/DbInitializer.cs`, `Services/ShipmentImportService.cs`, `wwwroot/css/site.css`)
+- All other `HUB.Modules.Materials/Views/*/Index.cshtml` and `Controllers/*Controller.cs`
+- Coordinator-owned files (`Program.cs`, `HUB.Core/**`, `HUB.Modules.Materials/MaterialsModule.cs`, `Data/AppDbContext.cs`, `Data/DbInitializer.cs`, `Services/ShipmentImportService.cs`, `Views/Shared/_Layout.cshtml`, `wwwroot/css/site.css`, `wwwroot/js/site.js`)
 
-## Key Existing Capabilities
-- 3-business-day arrival window (Yesterday, Today, Tomorrow; Mon–Fri only), Past Due (>1 business day), Future/Next Week tabs.
-- `JpKey` search across all open orders (`251078` only, structural steel excluded).
-- `OnPostAcceptShipmentAsync` (creates verified `ReceivingLogEntry` with `Status = "Landed - Pending Inspection"`) and `OnPostCreateNewShipmentAsync` (creates unscheduled `ReceivingLogEntry` with `Status = "Pending Admin Verification"`, `IsAdminVerified = false`).
+## Key Capabilities & Domain Rules
+- 3-business-day arrival window (Yesterday, Today, Tomorrow; Mon–Fri only), Past Due (>1 business day), Future/Next Week tabs, scoped to non-structural items (`!o.IsStructural`) and `MatchesClientJobScope`.
+- Cross-log relational key: `JpKey` (`JobNumber + PoNumber`, e.g. `251078C0435`).
+- `AcceptShipment`: creates verified `ReceivingLogEntry` (`Status = "Landed - Pending Inspection"`, `IsAdminVerified = true`).
+- `CreateNewShipment`: creates unscheduled `ReceivingLogEntry` (`Status = "Pending Admin Verification"`, `IsAdminVerified = false`).
+
+## Red Flags
+- Reading full CSV files (`EndLine > 30`) or dropping/renaming `ExpectedOrder` properties.
+- Allowing floor actions without `CanPerformFloorOps(yardName)` or trusting raw imported CSV fields without sanitization.
+
+## Verification Gate
+```powershell
+dotnet test MaterialsAlstar.Tests/MaterialsAlstar.Tests.csproj --no-build --filter FullyQualifiedName~OrderingLogTests
+```

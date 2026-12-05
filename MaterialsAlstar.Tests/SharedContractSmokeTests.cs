@@ -531,4 +531,108 @@ public class SharedContractSmokeTests
             if (Directory.Exists(tempDir)) Directory.Delete(tempDir, recursive: true);
         }
     }
+
+    [Fact]
+    public void WorkspaceCustomizations_SkillsAgentsMdAndAdrs_HaveValidFrontmatterAndMvcPaths()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir != null && !File.Exists(Path.Combine(dir.FullName, "AGENTS.md")))
+        {
+            dir = dir.Parent;
+        }
+        Assert.NotNull(dir);
+        var root = dir!.FullName;
+
+        // 1. Verify AGENTS.md size, rules format, MVC branch/module paths, and MySQL invariant
+        var agentsPath = Path.Combine(root, "AGENTS.md");
+        var agentsBytes = File.ReadAllBytes(agentsPath);
+        Assert.InRange(agentsBytes.Length, 1000, 23_999);
+        var agentsText = File.ReadAllText(agentsPath);
+        Assert.False(agentsText.TrimStart().StartsWith("---", StringComparison.Ordinal), "AGENTS.md must not contain YAML frontmatter.");
+        Assert.Contains("Redesign_v2_MVC", agentsText);
+        Assert.Contains("HUB.Modules.Materials", agentsText);
+        Assert.Contains("Zero SQLite", agentsText);
+
+        // 2. Verify all 17 expected skills (10 MVC module scopes + 7 Priority 1 workflow skills)
+        var scopeSkills = new[]
+        {
+            "order-log-scope",
+            "ordering-dashboard-scope",
+            "receiving-log-scope",
+            "audit-log-scope",
+            "error-log-scope",
+            "inventory-log-scope",
+            "kitting-log-scope",
+            "shipping-log-scope",
+            "reporting-dashboard-scope",
+            "hub-portal-scope"
+        };
+        var workflowSkills = new[]
+        {
+            "test-driven-development",
+            "frontend-ui-engineering",
+            "deprecation-and-migration",
+            "security-and-hardening",
+            "code-review-and-quality",
+            "debugging-and-error-recovery",
+            "documentation-and-adrs"
+        };
+
+        var skillsRoot = Path.Combine(root, ".agents", "skills");
+        foreach (var skillName in scopeSkills.Concat(workflowSkills))
+        {
+            var skillFile = Path.Combine(skillsRoot, skillName, "SKILL.md");
+            Assert.True(File.Exists(skillFile), $"Missing expected SKILL.md for '{skillName}'.");
+            var content = File.ReadAllText(skillFile);
+            Assert.StartsWith("---", content.TrimStart());
+            Assert.Contains($"name: {skillName}", content);
+            Assert.Contains("description:", content);
+        }
+
+        // Scope skills must point Owned Files to MVC/RCL paths (not legacy Razor Pages/)
+        foreach (var scopeName in scopeSkills)
+        {
+            var content = File.ReadAllText(Path.Combine(skillsRoot, scopeName, "SKILL.md"));
+            var ownedStart = content.IndexOf("## Owned Files", StringComparison.Ordinal);
+            var nextSection = content.IndexOf("## Allowed Read-Only", ownedStart, StringComparison.Ordinal);
+            Assert.True(ownedStart > 0 && nextSection > ownedStart, $"Invalid Owned Files section in {scopeName}.");
+            var ownedBlock = content[ownedStart..nextSection];
+            Assert.DoesNotContain("Pages/", ownedBlock);
+        }
+
+        // Verify all 8 excluded Priority 3 skills were omitted cleanly
+        foreach (var excluded in new[]
+        {
+            "git-workflow-and-versioning",
+            "idea-refine",
+            "spec-driven-development",
+            "source-driven-development",
+            "code-simplification",
+            "ci-cd-and-automation",
+            "observability-and-instrumentation",
+            "shipping-and-launch"
+        })
+        {
+            Assert.False(Directory.Exists(Path.Combine(skillsRoot, excluded)), $"Excluded Priority 3 skill '{excluded}' should not exist.");
+        }
+
+        // 3. Verify all 4 baseline ADRs exist with required architecture record sections
+        var adrDir = Path.Combine(root, "docs", "adr");
+        foreach (var adrFile in new[]
+        {
+            "ADR-001-modular-rcl-architecture.md",
+            "ADR-002-mysql-provider-and-zero-sqlite.md",
+            "ADR-003-module-prefixed-snake-case-tables.md",
+            "ADR-004-rbac-module-visibility-and-custody-gates.md"
+        })
+        {
+            var adrPath = Path.Combine(adrDir, adrFile);
+            Assert.True(File.Exists(adrPath), $"Missing baseline ADR: {adrFile}");
+            var adr = File.ReadAllText(adrPath);
+            Assert.Contains("## Status", adr);
+            Assert.Contains("## Context", adr);
+            Assert.Contains("## Decision", adr);
+            Assert.Contains("## Consequences", adr);
+        }
+    }
 }
