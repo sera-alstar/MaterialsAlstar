@@ -1,0 +1,34 @@
+{
+  "branch": "Redesign_v2_MVC",
+  "owner": "aaron.victoria@alstargroup.ca",
+  "documents": [
+    {
+      "key": "01-architecture",
+      "title": "MaterialsAlstar [01] - Architecture, AlstarHUB Spec & ADRs",
+      "localPath": "docs/notebooklm/01-Architecture-and-ADRs.md",
+      "documentId": "1mgCOEn05ahhaB_Qz0viuJN9kwBSHcph6ZDhEMO_duDE",
+      "url": "https://docs.google.com/document/d/1mgCOEn05ahhaB_Qz0viuJN9kwBSHcph6ZDhEMO_duDE/edit"
+    },
+    {
+      "key": "02-workflows",
+      "title": "MaterialsAlstar [02] - MVC Controllers, Services & Workflows",
+      "localPath": "docs/notebooklm/02-MVC-Controllers-and-Workflows.md",
+      "documentId": "1j86pbaWfNr3K49tAuvhTo4BZrv_uvRKD_bxB4I1_xO4",
+      "url": "https://docs.google.com/document/d/1j86pbaWfNr3K49tAuvhTo4BZrv_uvRKD_bxB4I1_xO4/edit"
+    },
+    {
+      "key": "03-models",
+      "title": "MaterialsAlstar [03] - Domain Data Models & MySQL Schema",
+      "localPath": "docs/notebooklm/03-Data-Models-and-Schema.md",
+      "documentId": "1ddXY-8VF8YCJ3Gkvx5MQy2408ePb50iErG-5s5nfSr4",
+      "url": "https://docs.google.com/document/d/1ddXY-8VF8YCJ3Gkvx5MQy2408ePb50iErG-5s5nfSr4/edit"
+    },
+    {
+      "key": "04-skills",
+      "title": "MaterialsAlstar [04] - Agent Rules & Engineering Skills",
+      "localPath": "docs/notebooklm/04-Agent-Rules-and-Skills.md",
+      "documentId": "1N69ZPx3r1IyIvB-FqdWOXoF5ddY_9ndlqX2vUTnXvsI",
+      "url": "https://docs.google.com/document/d/1N69ZPx3r1IyIvB-FqdWOXoF5ddY_9ndlqX2vUTnXvsI/edit"
+    }
+  ]
+}

@@ -575,7 +575,8 @@ public class SharedContractSmokeTests
             "security-and-hardening",
             "code-review-and-quality",
             "debugging-and-error-recovery",
-            "documentation-and-adrs"
+            "documentation-and-adrs",
+            "notebooklm-sync"
         };
 
         var skillsRoot = Path.Combine(root, ".agents", "skills");
@@ -633,6 +634,24 @@ public class SharedContractSmokeTests
             Assert.Contains("## Context", adr);
             Assert.Contains("## Decision", adr);
             Assert.Contains("## Consequences", adr);
+        }
+
+        // 4. Verify NotebookLM sync manifest and generated source bundles exist cleanly
+        var nlmManifestPath = Path.Combine(root, "docs", "notebooklm", "notebooklm-sync.json");
+        Assert.True(File.Exists(nlmManifestPath), "Missing docs/notebooklm/notebooklm-sync.json");
+        var nlmManifestJson = System.Text.Json.JsonDocument.Parse(File.ReadAllText(nlmManifestPath));
+        var nlmDocs = nlmManifestJson.RootElement.GetProperty("documents").EnumerateArray().ToList();
+        Assert.Equal(4, nlmDocs.Count);
+        foreach (var entry in nlmDocs)
+        {
+            var localRel = entry.GetProperty("localPath").GetString()!;
+            var docId = entry.GetProperty("documentId").GetString()!;
+            var docUrl = entry.GetProperty("url").GetString()!;
+            Assert.False(string.IsNullOrWhiteSpace(docId));
+            Assert.StartsWith("https://docs.google.com/document/d/", docUrl);
+            var localFull = Path.Combine(root, localRel);
+            Assert.True(File.Exists(localFull), $"Missing NotebookLM bundle: {localRel}");
+            Assert.DoesNotContain("file:///", File.ReadAllText(localFull));
         }
     }
 }
