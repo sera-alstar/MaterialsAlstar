@@ -214,9 +214,10 @@ public class MaterialsModule : IHUBModule
             var accessor = sp.GetService<IHttpContextAccessor>();
             var env = sp.GetService<IWebHostEnvironment>();
             var hubDb = sp.GetService<HubDbContext>();
+            var modeService = sp.GetService<IDatabaseModeService>();
             return accessor != null && env != null
-                ? new UserPersonaService(accessor, env, hubDb)
-                : new UserPersonaService();
+                ? new UserPersonaService(accessor, env, hubDb, modeService)
+                : new UserPersonaService(hubDb: hubDb, modeService: modeService);
         });
         services.TryAddScoped<IErrorLogService, ErrorLogService>();
         services.TryAddScoped<ShippingService>();
@@ -296,6 +297,7 @@ public class MaterialsModule : IHUBModule
                 var hubDb = scope.ServiceProvider.GetRequiredService<HubDbContext>();
                 EnsureHubTablesCreated(hubDb);
                 HubDbInitializer.Initialize(hubDb);
+                HubDbInitializer.EnsureProtectedDevUser(hubDb);
             }
             else
             {
@@ -401,6 +403,7 @@ public class MaterialsModule : IHUBModule
         endpoints.MapPost("/persona/switch", (
             HttpContext http,
             IWebHostEnvironment env,
+            IUserPersonaService personaService,
             [FromForm] string personaId,
             [FromForm] string? returnUrl) =>
         {
@@ -410,9 +413,16 @@ public class MaterialsModule : IHUBModule
             }
 
             UserPersona? resolved = null;
-            if (UserPersonaService.IsValidPersonaId(personaId))
+            var svcConcrete = personaService as UserPersonaService;
+            bool isValid = svcConcrete != null
+                ? svcConcrete.IsEffectivePersonaId(personaId)
+                : personaService.AvailablePersonas.Any(p => string.Equals(p.Id, personaId?.Trim(), StringComparison.OrdinalIgnoreCase));
+
+            if (isValid)
             {
-                resolved = UserPersonaService.ResolvePersona(personaId);
+                resolved = svcConcrete != null
+                    ? svcConcrete.ResolveEffectivePersona(personaId)
+                    : UserPersonaService.ResolvePersona(personaId);
                 http.Response.Cookies.Append(
                     UserPersonaService.PersonaCookieName,
                     resolved.Id,

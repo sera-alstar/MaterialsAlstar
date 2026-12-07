@@ -95,9 +95,36 @@ public class DeveloperDatabaseController : Controller
             : DatabaseMode.Live;
 
         _modeService.SetMode(parsed);
+        if (parsed == DatabaseMode.Live)
+        {
+            using var hubLiveDb = CreateExplicitHubLiveContext();
+            _persistence.LoadIntoHubLiveContext(hubLiveDb);
+
+            if (HttpContext?.Request.Cookies.TryGetValue(UserPersonaService.PersonaCookieName, out var activeCookie) == true &&
+                !string.IsNullOrWhiteSpace(activeCookie))
+            {
+                var cleanKey = activeCookie.Trim().ToLowerInvariant();
+                bool validLiveUser = hubLiveDb.HubUsers.AsNoTracking()
+                    .Any(u => u.IsActive && u.UserKey.ToLower() == cleanKey);
+                if (!validLiveUser)
+                {
+                    Response?.Cookies.Append(
+                        UserPersonaService.PersonaCookieName,
+                        HubDbInitializer.ProtectedDevUserKey,
+                        new CookieOptions
+                        {
+                            HttpOnly = true,
+                            Secure = Request?.IsHttps ?? false,
+                            SameSite = SameSiteMode.Lax,
+                            Expires = DateTimeOffset.UtcNow.AddDays(30)
+                        });
+                }
+            }
+        }
+
         SafeSetTempData("SuccessMessage", parsed == DatabaseMode.Live
-            ? "Switched to LIVE Database mode (blank by default / populated via CSV & XML imports)."
-            : "Switched to TEST Database mode (full 25-job, 4-yard Mock Data active).");
+            ? "Switched to LIVE Database mode (blank operational data + protected Dev Admin account; mock users hidden)."
+            : "Switched to TEST Database mode (full 25-job, 4-yard Mock Data & 27 test roles active).");
 
         return RedirectToAction(nameof(Index), new { ActiveTableKey });
     }
@@ -114,8 +141,10 @@ public class DeveloperDatabaseController : Controller
         await _persistence.ClearLiveDatabaseAsync(liveDb, tableKey, hubLiveDb);
 
         SafeSetTempData("SuccessMessage", string.IsNullOrWhiteSpace(tableKey) || tableKey == "all"
-            ? "Live Database wiped completely blank across all Global & Module tables."
-            : $"Cleared all rows from Live table '{tableKey}'.");
+            ? "Live Database wiped blank across operational tables and Global Jobs (protected Dev Admin account retained)."
+            : string.Equals(tableKey, "HubUsers", StringComparison.OrdinalIgnoreCase)
+                ? "Cleared non-protected Global Users from Live HubUsers table (protected Dev Admin account retained)."
+                : $"Cleared all rows from Live table '{tableKey}'.");
 
         return RedirectToAction(nameof(Index), new
         {
@@ -156,7 +185,16 @@ public class DeveloperDatabaseController : Controller
                 if (_hubContext != null)
                 {
                     var hu = await _hubContext.HubUsers.FindAsync(id);
-                    if (hu != null) { _hubContext.HubUsers.Remove(hu); deletedHub = true; }
+                    if (hu != null)
+                    {
+                        if (HubDbInitializer.IsProtectedDevUser(hu))
+                        {
+                            SafeSetTempData("ErrorMessage", "Protected Dev Admin account (Aaron Victoria) cannot be deleted.");
+                            return RedirectToAction(nameof(Index), new { ActiveTableKey = tableKey, ActiveTab = "explorer" });
+                        }
+                        _hubContext.HubUsers.Remove(hu);
+                        deletedHub = true;
+                    }
                 }
                 break;
             case "ExpectedOrders":
@@ -250,6 +288,19 @@ public class DeveloperDatabaseController : Controller
         if (entity == null)
         {
             return NotFound(new { success = false, message = $"Row #{req.Id} not found in {req.TableKey}." });
+        }
+
+        if (entity is HUB.Core.Models.HubUserRecord protectedTarget &&
+            HubDbInitializer.IsProtectedDevUser(protectedTarget))
+        {
+            if (string.Equals(req.FieldName, nameof(HUB.Core.Models.HubUserRecord.UserKey), StringComparison.OrdinalIgnoreCase) ||
+                (string.Equals(req.FieldName, nameof(HUB.Core.Models.HubUserRecord.RoleCategory), StringComparison.OrdinalIgnoreCase) &&
+                 !string.Equals(req.Value?.Trim(), "DevAdmin", StringComparison.OrdinalIgnoreCase)) ||
+                (string.Equals(req.FieldName, nameof(HUB.Core.Models.HubUserRecord.IsActive), StringComparison.OrdinalIgnoreCase) &&
+                 string.Equals(req.Value?.Trim(), "false", StringComparison.OrdinalIgnoreCase)))
+            {
+                return BadRequest(new { success = false, message = "Protected Dev Admin UserKey, DevAdmin role, and Active status cannot be modified or disabled." });
+            }
         }
 
         var fieldMeta = _schemaCatalog.FindField(req.TableKey, req.FieldName);

@@ -472,38 +472,54 @@
                                 }
                                 @if (PersonaService.IsPersonaSwitcherEnabled)
                                 {
+                                    var effectiveList = PersonaService.AvailablePersonas;
+                                    var renderedIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                                     <div class="dropdown-divider my-1"></div>
                                     <div class="px-3 pt-1 pb-1 d-flex align-items-center justify-content-between">
-                                        <span class="text-uppercase fw-bold text-muted" style="font-size: 0.65rem; letter-spacing: 0.05em;">Switch User (Testing Only)</span>
-                                        <span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle" style="font-size: 0.62rem;">@PersonaService.AvailablePersonas.Count ROLES • DEV</span>
+                                        <span class="text-uppercase fw-bold text-muted" style="font-size: 0.65rem; letter-spacing: 0.05em;">@(isLiveDb ? "Switch User (Live DB)" : "Switch User (Testing Only)")</span>
+                                        <span class="badge @(isLiveDb ? "bg-success-subtle text-success-emphasis border border-success-subtle" : "bg-warning-subtle text-warning-emphasis border border-warning-subtle")" style="font-size: 0.62rem;">@effectiveList.Count @(isLiveDb ? (effectiveList.Count == 1 ? "USER • LIVE" : "USERS • LIVE") : "ROLES • TEST")</span>
                                     </div>
-                                    var devAdmin = PersonaService.AvailablePersonas.FirstOrDefault(p => p.IsDevAdmin);
-                                    if (devAdmin != null)
+                                    var devAndItPersonas = effectiveList.Where(p => p.IsDevAdmin || p.IsItRole).ToList();
+                                    foreach (var p in devAndItPersonas)
                                     {
-                                        var isDevCurrent = string.Equals(devAdmin.Id, activePersona.Id, StringComparison.OrdinalIgnoreCase);
+                                        renderedIds.Add(p.Id);
+                                        var isDevCurrent = string.Equals(p.Id, activePersona.Id, StringComparison.OrdinalIgnoreCase);
                                         <form method="post" action="/persona/switch" class="px-2 py-0">
                                             @Html.AntiForgeryToken()
-                                            <input type="hidden" name="personaId" value="@devAdmin.Id" />
+                                            <input type="hidden" name="personaId" value="@p.Id" />
                                             <input type="hidden" name="returnUrl" value="@currentReturnUrl" />
                                             <button type="submit" class="dropdown-item rounded-2 py-1 px-2 d-flex align-items-center justify-content-between @(isDevCurrent ? "active fw-semibold" : "")">
                                                 <span class="d-flex align-items-center gap-2">
                                                     <span class="rounded-circle d-inline-flex align-items-center justify-content-center text-white fw-bold"
-                                                          style="width: 24px; height: 24px; font-size: 0.65rem; background-color: @devAdmin.AvatarBg;">@devAdmin.Initials</span>
+                                                          style="width: 24px; height: 24px; font-size: 0.65rem; background-color: @p.AvatarBg;">@p.Initials</span>
                                                     <span class="d-flex flex-column lh-sm text-start">
-                                                        <span style="font-size: 0.78rem;">@devAdmin.DisplayName</span>
-                                                        <span class="text-muted" style="font-size: 0.66rem;">Global Dev &amp; IT • All 5 Modules</span>
+                                                        <span style="font-size: 0.78rem;">@p.DisplayName</span>
+                                                        <span class="text-muted" style="font-size: 0.66rem;">@(p.IsDevAdmin ? "Global Dev & IT • Protected" : p.RoleTitle)</span>
                                                     </span>
                                                 </span>
-                                                <span class="badge bg-warning text-dark" style="font-size: 0.6rem;">DEV ADMIN</span>
+                                                <span class="d-flex align-items-center gap-1">
+                                                    <span class="badge @(p.IsDevAdmin ? "bg-warning text-dark" : "bg-info-subtle text-info-emphasis")" style="font-size: 0.6rem;">@(p.IsDevAdmin ? "DEV ADMIN" : "IT")</span>
+                                                    @if (isDevCurrent)
+                                                    {
+                                                        <i class="bi bi-check-circle-fill text-amber small"></i>
+                                                    }
+                                                </span>
                                             </button>
                                         </form>
                                     }
-                                    var upstreamPersonas = PersonaService.AvailablePersonas.Where(p => p.IsUpstreamRole).ToList();
+                                    if (isLiveDb && effectiveList.Count == 1)
+                                    {
+                                        <div class="px-3 py-1 text-muted" style="font-size: 0.68rem;">
+                                            <i class="bi bi-shield-lock me-1 text-success"></i>Mock test users are hidden in Live DB mode. Add real employees in <a href="/HubUsers" class="text-decoration-none">Global User Log</a>.
+                                        </div>
+                                    }
+                                    var upstreamPersonas = effectiveList.Where(p => !renderedIds.Contains(p.Id) && p.IsUpstreamRole).ToList();
                                     if (upstreamPersonas.Any())
                                     {
                                         <div class="px-3 pt-2 pb-1 text-uppercase fw-bold text-info" style="font-size: 0.63rem; letter-spacing: 0.06em;">UPSTREAM (SCM / PM / DRAFTING)</div>
                                         @foreach (var p in upstreamPersonas)
                                         {
+                                            renderedIds.Add(p.Id);
                                             var isCurrent = string.Equals(p.Id, activePersona.Id, StringComparison.OrdinalIgnoreCase);
                                             <form method="post" action="/persona/switch" class="px-2 py-0">
                                                 @Html.AntiForgeryToken()
@@ -528,12 +544,13 @@
                                             </form>
                                         }
                                     }
-                                    var qaPersonas = PersonaService.AvailablePersonas.Where(p => p.IsQaRole).ToList();
+                                    var qaPersonas = effectiveList.Where(p => !renderedIds.Contains(p.Id) && p.IsQaRole).ToList();
                                     if (qaPersonas.Any())
                                     {
                                         <div class="px-3 pt-2 pb-1 text-uppercase fw-bold" style="font-size: 0.63rem; letter-spacing: 0.06em; color: #8b5cf6;">QUALITY ASSURANCE (QA / MTR)</div>
                                         @foreach (var p in qaPersonas)
                                         {
+                                            renderedIds.Add(p.Id);
                                             var isCurrent = string.Equals(p.Id, activePersona.Id, StringComparison.OrdinalIgnoreCase);
                                             <form method="post" action="/persona/switch" class="px-2 py-0">
                                                 @Html.AntiForgeryToken()
@@ -561,40 +578,46 @@
                                     }
                                     @foreach (var yardName in PersonaService.Yards)
                                     {
-                                        <div class="px-3 pt-2 pb-1 text-uppercase fw-bold text-muted" style="font-size: 0.63rem; letter-spacing: 0.06em;">@yardName</div>
-                                        @foreach (var p in PersonaService.AvailablePersonas.Where(x => string.Equals(x.AssignedYard, yardName, StringComparison.OrdinalIgnoreCase)))
+                                        var yardPersonas = effectiveList.Where(x => !renderedIds.Contains(x.Id) && string.Equals(x.AssignedYard, yardName, StringComparison.OrdinalIgnoreCase)).ToList();
+                                        if (yardPersonas.Any())
                                         {
-                                            var isCurrent = string.Equals(p.Id, activePersona.Id, StringComparison.OrdinalIgnoreCase);
-                                            var roleBadgeClass = p.IsYardOrDevAdmin ? "bg-success-subtle text-success-emphasis" : "bg-secondary-subtle text-secondary-emphasis";
-                                            <form method="post" action="/persona/switch" class="px-2 py-0">
-                                                @Html.AntiForgeryToken()
-                                                <input type="hidden" name="personaId" value="@p.Id" />
-                                                <input type="hidden" name="returnUrl" value="@currentReturnUrl" />
-                                                <button type="submit" class="dropdown-item rounded-2 py-1 px-2 d-flex align-items-center justify-content-between @(isCurrent ? "active fw-semibold" : "")">
-                                                    <span class="d-flex align-items-center gap-2">
-                                                        <span class="rounded-circle d-inline-flex align-items-center justify-content-center text-white fw-bold"
-                                                              style="width: 22px; height: 22px; font-size: 0.62rem; background-color: @p.AvatarBg;">@p.Initials</span>
-                                                        <span class="d-flex flex-column lh-sm text-start">
-                                                            <span style="font-size: 0.77rem;">@p.DisplayName</span>
+                                            <div class="px-3 pt-2 pb-1 text-uppercase fw-bold text-muted" style="font-size: 0.63rem; letter-spacing: 0.06em;">@yardName</div>
+                                            @foreach (var p in yardPersonas)
+                                            {
+                                                renderedIds.Add(p.Id);
+                                                var isCurrent = string.Equals(p.Id, activePersona.Id, StringComparison.OrdinalIgnoreCase);
+                                                var roleBadgeClass = p.IsYardOrDevAdmin ? "bg-success-subtle text-success-emphasis" : "bg-secondary-subtle text-secondary-emphasis";
+                                                <form method="post" action="/persona/switch" class="px-2 py-0">
+                                                    @Html.AntiForgeryToken()
+                                                    <input type="hidden" name="personaId" value="@p.Id" />
+                                                    <input type="hidden" name="returnUrl" value="@currentReturnUrl" />
+                                                    <button type="submit" class="dropdown-item rounded-2 py-1 px-2 d-flex align-items-center justify-content-between @(isCurrent ? "active fw-semibold" : "")">
+                                                        <span class="d-flex align-items-center gap-2">
+                                                            <span class="rounded-circle d-inline-flex align-items-center justify-content-center text-white fw-bold"
+                                                                  style="width: 22px; height: 22px; font-size: 0.62rem; background-color: @p.AvatarBg;">@p.Initials</span>
+                                                            <span class="d-flex flex-column lh-sm text-start">
+                                                                <span style="font-size: 0.77rem;">@p.DisplayName</span>
+                                                            </span>
                                                         </span>
-                                                    </span>
-                                                    <span class="d-flex align-items-center gap-1">
-                                                        <span class="badge @roleBadgeClass" style="font-size: 0.6rem;">@p.RoleCategory.ToUpperInvariant()</span>
-                                                        @if (isCurrent)
-                                                        {
-                                                            <i class="bi bi-check-circle-fill text-amber small"></i>
-                                                        }
-                                                    </span>
-                                                </button>
-                                            </form>
+                                                        <span class="d-flex align-items-center gap-1">
+                                                            <span class="badge @roleBadgeClass" style="font-size: 0.6rem;">@p.RoleCategory.ToUpperInvariant()</span>
+                                                            @if (isCurrent)
+                                                            {
+                                                                <i class="bi bi-check-circle-fill text-amber small"></i>
+                                                            }
+                                                        </span>
+                                                    </button>
+                                                </form>
+                                            }
                                         }
                                     }
-                                    var hubDeptPersonas = PersonaService.AvailablePersonas.Where(p => p.IsHubDepartmentOnlyRole).ToList();
+                                    var hubDeptPersonas = effectiveList.Where(p => !renderedIds.Contains(p.Id) && p.IsHubDepartmentOnlyRole).ToList();
                                     if (hubDeptPersonas.Any())
                                     {
-                                        <div class="px-3 pt-2 pb-1 text-uppercase fw-bold text-primary" style="font-size: 0.63rem; letter-spacing: 0.06em;">ALSTARHUB DEPARTMENT ROLES (PORTAL TEST)</div>
+                                        <div class="px-3 pt-2 pb-1 text-uppercase fw-bold text-primary" style="font-size: 0.63rem; letter-spacing: 0.06em;">@(isLiveDb ? "ALSTARHUB DEPARTMENT USERS" : "ALSTARHUB DEPARTMENT ROLES (PORTAL TEST)")</div>
                                         @foreach (var p in hubDeptPersonas)
                                         {
+                                            renderedIds.Add(p.Id);
                                             var isCurrent = string.Equals(p.Id, activePersona.Id, StringComparison.OrdinalIgnoreCase);
                                             var deptBadgeLabel = p.RoleCategory switch
                                             {
@@ -617,6 +640,38 @@
                                                     </span>
                                                     <span class="d-flex align-items-center gap-1">
                                                         <span class="badge bg-primary-subtle text-primary-emphasis" style="font-size: 0.6rem;">@deptBadgeLabel</span>
+                                                        @if (isCurrent)
+                                                        {
+                                                            <i class="bi bi-check-circle-fill text-amber small"></i>
+                                                        }
+                                                    </span>
+                                                </button>
+                                            </form>
+                                        }
+                                    }
+                                    var remainingPersonas = effectiveList.Where(p => !renderedIds.Contains(p.Id)).ToList();
+                                    if (remainingPersonas.Any())
+                                    {
+                                        <div class="px-3 pt-2 pb-1 text-uppercase fw-bold text-secondary" style="font-size: 0.63rem; letter-spacing: 0.06em;">OTHER ACTIVE USERS</div>
+                                        @foreach (var p in remainingPersonas)
+                                        {
+                                            renderedIds.Add(p.Id);
+                                            var isCurrent = string.Equals(p.Id, activePersona.Id, StringComparison.OrdinalIgnoreCase);
+                                            <form method="post" action="/persona/switch" class="px-2 py-0">
+                                                @Html.AntiForgeryToken()
+                                                <input type="hidden" name="personaId" value="@p.Id" />
+                                                <input type="hidden" name="returnUrl" value="@currentReturnUrl" />
+                                                <button type="submit" class="dropdown-item rounded-2 py-1 px-2 d-flex align-items-center justify-content-between @(isCurrent ? "active fw-semibold" : "")">
+                                                    <span class="d-flex align-items-center gap-2">
+                                                        <span class="rounded-circle d-inline-flex align-items-center justify-content-center text-white fw-bold"
+                                                              style="width: 22px; height: 22px; font-size: 0.62rem; background-color: @p.AvatarBg;">@p.Initials</span>
+                                                        <span class="d-flex flex-column lh-sm text-start">
+                                                            <span style="font-size: 0.77rem;">@p.DisplayName</span>
+                                                            <span class="text-muted" style="font-size: 0.64rem;">@p.RoleTitle</span>
+                                                        </span>
+                                                    </span>
+                                                    <span class="d-flex align-items-center gap-1">
+                                                        <span class="badge bg-secondary-subtle text-secondary-emphasis" style="font-size: 0.6rem;">@p.RoleCategory.ToUpperInvariant()</span>
                                                         @if (isCurrent)
                                                         {
                                                             <i class="bi bi-check-circle-fill text-amber small"></i>

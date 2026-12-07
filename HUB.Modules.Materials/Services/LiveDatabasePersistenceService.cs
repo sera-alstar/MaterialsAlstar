@@ -149,15 +149,23 @@ public sealed class LiveDatabasePersistenceService
             snapshot = ReadSnapshotUnsafe();
         }
 
-        if (snapshot == null) return;
-        if (hubLiveDb.HubJobs.Any() || hubLiveDb.HubUsers.Any()) return;
-
-        if (snapshot.HubJobs.Count > 0) hubLiveDb.HubJobs.AddRange(snapshot.HubJobs);
-        if (snapshot.HubUsers.Count > 0) hubLiveDb.HubUsers.AddRange(snapshot.HubUsers);
-
-        if (snapshot.HubJobs.Count > 0 || snapshot.HubUsers.Count > 0)
+        bool restoredFromSnapshot = false;
+        if (snapshot != null && !hubLiveDb.HubJobs.Any() && !hubLiveDb.HubUsers.Any())
         {
-            hubLiveDb.SaveChanges();
+            if (snapshot.HubJobs.Count > 0) hubLiveDb.HubJobs.AddRange(snapshot.HubJobs);
+            if (snapshot.HubUsers.Count > 0) hubLiveDb.HubUsers.AddRange(snapshot.HubUsers);
+
+            if (snapshot.HubJobs.Count > 0 || snapshot.HubUsers.Count > 0)
+            {
+                hubLiveDb.SaveChanges();
+                restoredFromSnapshot = true;
+            }
+        }
+
+        bool ensuredDev = HubDbInitializer.EnsureProtectedDevUser(hubLiveDb);
+        if (ensuredDev || (!restoredFromSnapshot && !SnapshotExists))
+        {
+            SaveFromHubLiveContextAsync(hubLiveDb).GetAwaiter().GetResult();
         }
     }
 
@@ -240,8 +248,17 @@ public sealed class LiveDatabasePersistenceService
             if (hubLiveDb != null)
             {
                 hubLiveDb.HubJobs.RemoveRange(await hubLiveDb.HubJobs.ToListAsync());
-                hubLiveDb.HubUsers.RemoveRange(await hubLiveDb.HubUsers.ToListAsync());
+                var deletableUsers = (await hubLiveDb.HubUsers.ToListAsync())
+                    .Where(u => !HubDbInitializer.IsProtectedDevUser(u))
+                    .ToList();
+                if (deletableUsers.Count > 0)
+                {
+                    hubLiveDb.HubUsers.RemoveRange(deletableUsers);
+                }
                 await hubLiveDb.SaveChangesAsync();
+                await HubDbInitializer.EnsureProtectedDevUserAsync(hubLiveDb);
+                await SaveFromLiveContextAsync(liveDb, hubLiveDb);
+                return;
             }
 
             lock (_ioLock)
@@ -267,7 +284,15 @@ public sealed class LiveDatabasePersistenceService
             case "hubusers":
                 if (hubLiveDb != null)
                 {
-                    hubLiveDb.HubUsers.RemoveRange(await hubLiveDb.HubUsers.ToListAsync());
+                    var deletableUsers = (await hubLiveDb.HubUsers.ToListAsync())
+                        .Where(u => !HubDbInitializer.IsProtectedDevUser(u))
+                        .ToList();
+                    if (deletableUsers.Count > 0)
+                    {
+                        hubLiveDb.HubUsers.RemoveRange(deletableUsers);
+                    }
+                    await hubLiveDb.SaveChangesAsync();
+                    await HubDbInitializer.EnsureProtectedDevUserAsync(hubLiveDb);
                     touchedHub = true;
                 }
                 break;

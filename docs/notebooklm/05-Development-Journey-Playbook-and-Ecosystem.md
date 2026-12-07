@@ -2,7 +2,7 @@
 
 - **Repository:** https://github.com/sera-alstar/MaterialsAlstar/blob/Redesign_v2_MVC
 - **Active Branch:** `Redesign_v2_MVC`
-- **HEAD Commit:** `27c29d9` (2026-12-05)
+- **HEAD Commit:** `e9ad6d9` (2026-12-06)
 
 # AlstarHUB Ecosystem Vision, Project Startup Playbook & Engineering Journal
 
@@ -607,3 +607,7 @@ Error log shipment log
 
 ### 2026-12-05 — Commit 27c29d9 (Aaron Victoria)
 **Keep NotebookLM Bundles 01-04 hash-stable so pre-push only syncs changed docs**
+
+
+### 2026-12-06 — Commit e9ad6d9 (Aaron Victoria)
+**Entry #11 (ADR-005): Global AlstarHUB Job & User Logs, Promoted Data Studio, 6-Digit Job # Validation & Smart CSV Rejection**

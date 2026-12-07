@@ -3,6 +3,7 @@ using System.Text.RegularExpressions;
 using HUB.Core.Data;
 using HUB.Core.Models;
 using HUB.Core.Services;
+using MaterialsAlstar.Data;
 using MaterialsAlstar.Services;
 using MaterialsAlstar.ViewModels;
 using Microsoft.AspNetCore.Mvc;
@@ -189,9 +190,16 @@ public class HubUsersController : Controller
             return RedirectToAction(nameof(Index));
         }
 
-        string userKey = string.IsNullOrWhiteSpace(input.UserKey)
+        string userKey = HubDbInitializer.IsProtectedDevUser(existing)
             ? existing.UserKey
-            : BuildUserKey(input.UserKey, displayName);
+            : (string.IsNullOrWhiteSpace(input.UserKey)
+                ? existing.UserKey
+                : BuildUserKey(input.UserKey, displayName));
+
+        if (HubDbInitializer.IsProtectedDevUser(existing))
+        {
+            roleCategory = "DevAdmin";
+        }
 
         bool conflict = await _hubContext.HubUsers.AnyAsync(u =>
             u.Id != existing.Id &&
@@ -219,11 +227,11 @@ public class HubUsersController : Controller
             ? null
             : UserPersonaService.NormalizeYardName(input.AssignedYard) ?? input.AssignedYard.Trim();
         existing.AllowedModulesCsv = NormalizeAllowedModulesCsv(input.SelectedModules, input.AllowedModulesCsv, roleCategory);
-        existing.CanManageScmOrders = input.CanManageScmOrders;
-        existing.CanApproveDepartmentExit = input.CanApproveDepartmentExit;
-        existing.CanApproveQaAudit = input.CanApproveQaAudit;
-        existing.CanApproveMaterialsAdminAudit = input.CanApproveMaterialsAdminAudit;
-        existing.IsActive = input.IsActive;
+        existing.CanManageScmOrders = HubDbInitializer.IsProtectedDevUser(existing) || input.CanManageScmOrders;
+        existing.CanApproveDepartmentExit = HubDbInitializer.IsProtectedDevUser(existing) || input.CanApproveDepartmentExit;
+        existing.CanApproveQaAudit = HubDbInitializer.IsProtectedDevUser(existing) || input.CanApproveQaAudit;
+        existing.CanApproveMaterialsAdminAudit = HubDbInitializer.IsProtectedDevUser(existing) || input.CanApproveMaterialsAdminAudit;
+        existing.IsActive = HubDbInitializer.IsProtectedDevUser(existing) || input.IsActive;
         existing.AvatarBg = NormalizeAvatarColor(input.AvatarBg);
         existing.Notes = JobNumberNormalizer.CleanOptionalText(input.Notes);
 
@@ -246,6 +254,12 @@ public class HubUsersController : Controller
         if (user == null)
         {
             TempData["HubUsersError"] = "Global User record not found.";
+            return RedirectToAction(nameof(Index));
+        }
+
+        if (HubDbInitializer.IsProtectedDevUser(user))
+        {
+            TempData["HubUsersError"] = "The primary Dev Admin account (Aaron Victoria) is protected and cannot be disabled.";
             return RedirectToAction(nameof(Index));
         }
 

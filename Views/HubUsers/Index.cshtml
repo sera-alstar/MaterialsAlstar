@@ -283,13 +283,22 @@
                                             data-notes="@u.Notes">
                                         <i class="bi bi-pencil"></i> Edit
                                     </button>
-                                    <form method="post" asp-action="ToggleActive" class="d-inline">
-                                        @Html.AntiForgeryToken()
-                                        <input type="hidden" name="id" value="@u.Id" />
-                                        <button type="submit" class="btn btn-outline-secondary btn-sm py-0 px-2">
-                                            @(u.IsActive ? "Disable" : "Enable")
-                                        </button>
-                                    </form>
+                                    @if (string.Equals(u.UserKey, "dev-admin", StringComparison.OrdinalIgnoreCase))
+                                    {
+                                        <span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle ms-1" title="Protected System Dev Admin account">
+                                            <i class="bi bi-shield-lock-fill me-1"></i>Protected
+                                        </span>
+                                    }
+                                    else
+                                    {
+                                        <form method="post" asp-action="ToggleActive" class="d-inline">
+                                            @Html.AntiForgeryToken()
+                                            <input type="hidden" name="id" value="@u.Id" />
+                                            <button type="submit" class="btn btn-outline-secondary btn-sm py-0 px-2">
+                                                @(u.IsActive ? "Disable" : "Enable")
+                                            </button>
+                                        </form>
+                                    }
                                 </td>
                             </tr>
                         }

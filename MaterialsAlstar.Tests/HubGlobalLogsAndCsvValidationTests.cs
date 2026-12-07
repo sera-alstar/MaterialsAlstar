@@ -8,11 +8,13 @@ using MaterialsAlstar.Data;
 using MaterialsAlstar.Models;
 using MaterialsAlstar.Services;
 using MaterialsAlstar.ViewModels;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.ViewFeatures;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.FileProviders;
 using Xunit;
 
 namespace MaterialsAlstar.Tests;
@@ -408,5 +410,173 @@ public sealed class HubGlobalLogsAndCsvValidationTests : IDisposable
             AttachHttpContext(studioAllowed);
             Assert.IsType<ViewResult>(await studioAllowed.Index("HubJobs"));
         }
+    }
+
+    private sealed class StubWebHostEnv : IWebHostEnvironment
+    {
+        public string ApplicationName { get; set; } = "MaterialsAlstar";
+        public IFileProvider ContentRootFileProvider { get; set; } = new NullFileProvider();
+        public string ContentRootPath { get; set; } = Directory.GetCurrentDirectory();
+        public string EnvironmentName { get; set; } = "Development";
+        public IFileProvider WebRootFileProvider { get; set; } = new NullFileProvider();
+        public string WebRootPath { get; set; } = Directory.GetCurrentDirectory();
+    }
+
+    [Fact]
+    public async Task LiveMode_SeedsProtectedDevUser_HidesMockPersonas_AndIgnoresStaleMockCookie()
+    {
+        var liveModeSvc = new DatabaseModeService(_tempDir, DatabaseMode.Live);
+        var persistence = new LiveDatabasePersistenceService(liveModeSvc);
+
+        await using var hubLiveDb = CreateHubDb($"LivePersonaHub_{Guid.NewGuid():N}");
+        persistence.LoadIntoHubLiveContext(hubLiveDb);
+
+        // 1. Live DB immediately contains Aaron Victoria (dev-admin) and persists it in live_database.json
+        var devRecord = await hubLiveDb.HubUsers.SingleAsync();
+        Assert.Equal(HubDbInitializer.ProtectedDevUserKey, devRecord.UserKey);
+        Assert.Equal("Aaron Victoria", devRecord.DisplayName);
+        Assert.Equal("DevAdmin", devRecord.RoleCategory);
+        Assert.True(devRecord.IsActive);
+        Assert.True(persistence.SnapshotExists);
+
+        // 2. In Live DB mode, mock personas (Marcus Vance, Cole Mercer, scm-lead, hr-specialist) are completely hidden
+        var httpContext = new DefaultHttpContext();
+        httpContext.Request.Headers.Cookie = $"{UserPersonaService.PersonaCookieName}=shep-north-kitter";
+        var httpAccessor = new HttpContextAccessor { HttpContext = httpContext };
+        var personaSvc = new UserPersonaService(httpAccessor, new StubWebHostEnv(), hubLiveDb, liveModeSvc);
+
+        var livePersonas = personaSvc.AvailablePersonas;
+        var onlyUser = Assert.Single(livePersonas);
+        Assert.Equal("dev-admin", onlyUser.Id);
+        Assert.DoesNotContain(livePersonas, p => p.Id == "shep-north-kitter" || p.DisplayName == "Marcus Vance");
+
+        // Stale mock cookie falls back safely to protected dev-admin in Live mode
+        Assert.False(personaSvc.IsEffectivePersonaId("shep-north-kitter"));
+        Assert.Equal("dev-admin", personaSvc.CurrentPersona.Id);
+
+        // 3. Adding a real Live employee surfaces them cleanly alongside dev-admin
+        hubLiveDb.HubUsers.Add(new HubUserRecord
+        {
+            UserKey = "alex-live-kitter",
+            EmployeeCode = "ALS-2001",
+            DisplayName = "Alex Live",
+            Email = "alex.live@alstargroup.ca",
+            Initials = "AL",
+            RoleTitle = "Yard Kitter",
+            RoleCategory = "Kitter",
+            Department = "Materials & Logistics",
+            AssignedYard = "Leduc",
+            IsActive = true
+        });
+        await hubLiveDb.SaveChangesAsync();
+
+        Assert.Equal(2, personaSvc.AvailablePersonas.Count);
+        Assert.True(personaSvc.IsEffectivePersonaId("alex-live-kitter"));
+        Assert.Equal("Alex Live", personaSvc.ResolveEffectivePersona("alex-live-kitter").DisplayName);
+
+        // 4. Switching to Test DB mode restores full 27 mock test roles
+        liveModeSvc.SetMode(DatabaseMode.Test);
+        Assert.True(personaSvc.AvailablePersonas.Count >= 27);
+        Assert.Contains(personaSvc.AvailablePersonas, p => p.Id == "shep-north-kitter");
+    }
+
+    [Fact]
+    public async Task ProtectedDevUser_SurvivesClearLiveDatabase_DeleteRow_UpdateCell_AndToggleActive()
+    {
+        var liveModeSvc = new DatabaseModeService(_tempDir, DatabaseMode.Live);
+        var persistence = new LiveDatabasePersistenceService(liveModeSvc);
+        var catalog = new DatabaseSchemaCatalog(liveModeSvc, Path.Combine(_tempDir, "custom_prot.json"));
+        var engine = new SpreadsheetImportEngine(new MemoryCache(new MemoryCacheOptions()), catalog);
+
+        await using var liveAppDb = CreateAppDb($"LiveClearApp_{Guid.NewGuid():N}");
+        await using var hubLiveDb = CreateHubDb($"LiveClearHub_{Guid.NewGuid():N}");
+
+        persistence.LoadIntoLiveContext(liveAppDb);
+        persistence.LoadIntoHubLiveContext(hubLiveDb);
+
+        liveAppDb.ExpectedOrders.Add(new ExpectedOrder
+        {
+            JobNumber = "251078",
+            OrderSuffix = "C",
+            PoNumber = "0435",
+            VendorName = "Comco Pipe",
+            LoadType = "Pipe",
+            DestinationYard = "Shep North"
+        });
+        await liveAppDb.SaveChangesAsync();
+
+        hubLiveDb.HubJobs.Add(new HubJobRecord { JobNumber = "251078", ClientName = "CNRL" });
+        hubLiveDb.HubUsers.Add(new HubUserRecord
+        {
+            UserKey = "temp-live-user",
+            DisplayName = "Temp User",
+            Email = "temp@alstargroup.ca",
+            RoleCategory = "Unloader",
+            IsActive = true
+        });
+        await hubLiveDb.SaveChangesAsync();
+        await persistence.SaveFromLiveContextAsync(liveAppDb, hubLiveDb);
+
+        // 1. Wipe entire Live DB ("all") -> operational data and non-protected HubUsers/HubJobs are wiped, dev-admin remains!
+        await persistence.ClearLiveDatabaseAsync(liveAppDb, "all", hubLiveDb);
+        Assert.Equal(0, await liveAppDb.ExpectedOrders.CountAsync());
+        Assert.Equal(0, await hubLiveDb.HubJobs.CountAsync());
+        var survivingAfterAll = await hubLiveDb.HubUsers.SingleAsync();
+        Assert.Equal(HubDbInitializer.ProtectedDevUserKey, survivingAfterAll.UserKey);
+        Assert.True(survivingAfterAll.IsActive);
+
+        // Verify persisted snapshot also retains dev-admin on fresh reload
+        await using (var reloadedHub = CreateHubDb($"ReloadHub_{Guid.NewGuid():N}"))
+        {
+            persistence.LoadIntoHubLiveContext(reloadedHub);
+            var reloadedDev = await reloadedHub.HubUsers.SingleAsync();
+            Assert.Equal(HubDbInitializer.ProtectedDevUserKey, reloadedDev.UserKey);
+        }
+
+        // 2. Wipe specifically HubUsers -> dev-admin still survives while temp user is deleted
+        hubLiveDb.HubUsers.Add(new HubUserRecord
+        {
+            UserKey = "another-temp",
+            DisplayName = "Another Temp",
+            Email = "another@alstargroup.ca",
+            RoleCategory = "Receiver",
+            IsActive = true
+        });
+        await hubLiveDb.SaveChangesAsync();
+        await persistence.ClearLiveDatabaseAsync(liveAppDb, "HubUsers", hubLiveDb);
+        Assert.Equal(HubDbInitializer.ProtectedDevUserKey, (await hubLiveDb.HubUsers.SingleAsync()).UserKey);
+
+        // 3. Data Studio DeleteRow & UpdateCell block deleting or disabling/demoting dev-admin
+        var studioCtrl = new DeveloperDatabaseController(
+            liveAppDb, liveModeSvc, persistence, catalog, engine,
+            new UserPersonaService("dev-admin"), hubContext: hubLiveDb);
+        AttachHttpContext(studioCtrl);
+
+        await studioCtrl.DeleteRow("HubUsers", survivingAfterAll.Id);
+        Assert.Single(await hubLiveDb.HubUsers.ToListAsync());
+
+        var disableCellRes = await studioCtrl.UpdateCell(new DeveloperDatabaseController.UpdateCellRequest
+        {
+            TableKey = "HubUsers",
+            Id = survivingAfterAll.Id,
+            FieldName = "IsActive",
+            Value = "false"
+        });
+        Assert.IsType<BadRequestObjectResult>(disableCellRes);
+
+        var demoteCellRes = await studioCtrl.UpdateCell(new DeveloperDatabaseController.UpdateCellRequest
+        {
+            TableKey = "HubUsers",
+            Id = survivingAfterAll.Id,
+            FieldName = "RoleCategory",
+            Value = "Unloader"
+        });
+        Assert.IsType<BadRequestObjectResult>(demoteCellRes);
+
+        // 4. Global User Log ToggleActive cannot disable dev-admin
+        var usersCtrl = new HubUsersController(hubLiveDb, new UserPersonaService("hr-specialist"), liveModeSvc);
+        AttachHttpContext(usersCtrl);
+        await usersCtrl.ToggleActive(survivingAfterAll.Id);
+        Assert.True((await hubLiveDb.HubUsers.SingleAsync()).IsActive);
     }
 }

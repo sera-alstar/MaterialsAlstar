@@ -102,7 +102,7 @@
                         </button>
                     </form>
 
-                    <form method="post" asp-controller="DeveloperDatabase" asp-action="ClearLiveDatabase" class="d-inline" onsubmit="return confirm('Wipe all rows from the Live Database so it resets to completely blank?');">
+                    <form method="post" asp-controller="DeveloperDatabase" asp-action="ClearLiveDatabase" class="d-inline" onsubmit="return confirm('Wipe all rows from the Live Database so it resets to blank (your protected Dev Admin user will be retained)?');">
                         <input type="hidden" name="tableKey" value="all" />
                         <input type="hidden" name="ActiveTableKey" value="@Model.ActiveTableKey" />
                         <button type="submit" class="btn btn-outline-danger" title="Reset Live Database back to completely blank (0 rows)">
@@ -734,13 +734,27 @@
                                                         </td>
                                                     }
                                                     <td>
-                                                        <form method="post" asp-controller="DeveloperDatabase" asp-action="DeleteRow" class="d-inline" onsubmit="return confirm('Delete row #@row.Id from @Model.ActiveTableKey?');">
-                                                            <input type="hidden" name="tableKey" value="@Model.ActiveTableKey" />
-                                                            <input type="hidden" name="id" value="@row.Id" />
-                                                            <button type="submit" class="btn btn-sm btn-outline-danger py-0 px-1" title="Delete Row">
-                                                                <i class="bi bi-trash"></i>
-                                                            </button>
-                                                        </form>
+                                                        @{
+                                                            bool isProtectedDevRow = string.Equals(Model.ActiveTableKey, "HubUsers", StringComparison.OrdinalIgnoreCase) &&
+                                                                row.Cells.TryGetValue("UserKey", out var rowUserKey) &&
+                                                                HubDbInitializer.IsProtectedDevUserKey(rowUserKey);
+                                                        }
+                                                        @if (isProtectedDevRow)
+                                                        {
+                                                            <span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle" title="Protected Dev Admin account (cannot be deleted)">
+                                                                <i class="bi bi-shield-lock-fill"></i>
+                                                            </span>
+                                                        }
+                                                        else
+                                                        {
+                                                            <form method="post" asp-controller="DeveloperDatabase" asp-action="DeleteRow" class="d-inline" onsubmit="return confirm('Delete row #@row.Id from @Model.ActiveTableKey?');">
+                                                                <input type="hidden" name="tableKey" value="@Model.ActiveTableKey" />
+                                                                <input type="hidden" name="id" value="@row.Id" />
+                                                                <button type="submit" class="btn btn-sm btn-outline-danger py-0 px-1" title="Delete Row">
+                                                                    <i class="bi bi-trash"></i>
+                                                                </button>
+                                                            </form>
+                                                        }
                                                     </td>
                                                 </tr>
                                             }

@@ -2,15 +2,92 @@ using HUB.Core.Data;
 using HUB.Core.Models;
 using HUB.Core.Services;
 using MaterialsAlstar.Services;
+using Microsoft.EntityFrameworkCore;
 
 namespace MaterialsAlstar.Data;
 
 /// <summary>
-/// Seeds the AlstarHUB Global Core tables (hub_jobs and hub_users) for Test DB mode and initial setups.
+/// Seeds the AlstarHUB Global Core tables (hub_jobs and hub_users) for Test DB mode and initial setups,
+/// and protects the primary Dev Admin account (dev-admin / Aaron Victoria) inside Live DB mode.
 /// Strictly zero SQLite; works identically against MySQL (hub_jobs / hub_users) and EF Core InMemory.
 /// </summary>
 public static class HubDbInitializer
 {
+    public const string ProtectedDevUserKey = "dev-admin";
+
+    public static bool IsProtectedDevUser(HubUserRecord? user)
+        => user != null && string.Equals(user.UserKey?.Trim(), ProtectedDevUserKey, StringComparison.OrdinalIgnoreCase);
+
+    public static bool IsProtectedDevUserKey(string? userKey)
+        => string.Equals(userKey?.Trim(), ProtectedDevUserKey, StringComparison.OrdinalIgnoreCase);
+
+    public static HubUserRecord BuildProtectedDevAdminUser() => new()
+    {
+        UserKey = ProtectedDevUserKey,
+        EmployeeCode = "ALS-1001",
+        DisplayName = "Aaron Victoria",
+        Email = "aaron.victoria@alstargroup.ca",
+        Initials = "AV",
+        RoleTitle = "Dev Admin — Global Overview",
+        RoleCategory = "DevAdmin",
+        Department = "Dev & IT (All Modules)",
+        AssignedYard = null,
+        AllowedModulesCsv = "materials,ithelpdesk,administration,estimating,fabrication",
+        CanManageScmOrders = true,
+        CanApproveDepartmentExit = true,
+        CanApproveQaAudit = true,
+        CanApproveMaterialsAdminAudit = true,
+        IsActive = true,
+        AvatarBg = "#ff7a59",
+        Notes = "Protected System Dev Admin account (retained when clearing Live DB).",
+        CreatedAtUtc = DateTime.UtcNow
+    };
+
+    public static bool EnsureProtectedDevUser(HubDbContext hubDb)
+    {
+        hubDb.Database.EnsureCreated();
+
+        var existing = hubDb.HubUsers.FirstOrDefault(u => u.UserKey.ToLower() == ProtectedDevUserKey);
+        if (existing == null)
+        {
+            hubDb.HubUsers.Add(BuildProtectedDevAdminUser());
+            hubDb.SaveChanges();
+            return true;
+        }
+
+        if (!existing.IsActive || !string.Equals(existing.RoleCategory, "DevAdmin", StringComparison.OrdinalIgnoreCase))
+        {
+            existing.IsActive = true;
+            existing.RoleCategory = "DevAdmin";
+            hubDb.SaveChanges();
+            return true;
+        }
+
+        return false;
+    }
+
+    public static async Task<bool> EnsureProtectedDevUserAsync(HubDbContext hubDb)
+    {
+        hubDb.Database.EnsureCreated();
+
+        var existing = await hubDb.HubUsers.FirstOrDefaultAsync(u => u.UserKey.ToLower() == ProtectedDevUserKey);
+        if (existing == null)
+        {
+            hubDb.HubUsers.Add(BuildProtectedDevAdminUser());
+            await hubDb.SaveChangesAsync();
+            return true;
+        }
+
+        if (!existing.IsActive || !string.Equals(existing.RoleCategory, "DevAdmin", StringComparison.OrdinalIgnoreCase))
+        {
+            existing.IsActive = true;
+            existing.RoleCategory = "DevAdmin";
+            await hubDb.SaveChangesAsync();
+            return true;
+        }
+
+        return false;
+    }
     public static void Initialize(HubDbContext hubDb)
     {
         hubDb.Database.EnsureCreated();
