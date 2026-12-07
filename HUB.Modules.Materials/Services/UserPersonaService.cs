@@ -501,65 +501,56 @@ public class UserPersonaService : IUserPersonaService
 
     private IReadOnlyList<UserPersona> BuildEffectivePersonas()
     {
-        if (_modeService?.IsLiveMode == true)
+        bool isLive = _modeService?.IsLiveMode == true;
+
+        if (_hubDb != null)
         {
-            var liveList = new List<UserPersona>();
-            var seenIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-
-            if (_hubDb != null)
+            try
             {
-                try
-                {
-                    var dbUsers = _hubDb.HubUsers
-                        .AsNoTracking()
-                        .Where(u => u.IsActive)
-                        .OrderByDescending(u => u.UserKey.ToLower() == "dev-admin")
-                        .ThenBy(u => u.DisplayName)
-                        .ToList();
+                var dbUsers = _hubDb.HubUsers
+                    .AsNoTracking()
+                    .Where(u => u.IsActive)
+                    .ToList();
 
-                    foreach (var u in dbUsers)
+                if (isLive || dbUsers.Count > 0)
+                {
+                    var mapped = new List<UserPersona>();
+                    var seenIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+                    var canonicalOrder = Personas
+                        .Select((p, idx) => (p.Id, idx))
+                        .ToDictionary(x => x.Id, x => x.idx, StringComparer.OrdinalIgnoreCase);
+
+                    foreach (var u in dbUsers
+                        .OrderByDescending(u => string.Equals(u.UserKey, "dev-admin", StringComparison.OrdinalIgnoreCase))
+                        .ThenBy(u => canonicalOrder.TryGetValue(u.UserKey ?? string.Empty, out int rank) ? rank : int.MaxValue)
+                        .ThenBy(u => u.DisplayName, StringComparer.OrdinalIgnoreCase))
                     {
                         if (!string.IsNullOrWhiteSpace(u.UserKey) && seenIds.Add(u.UserKey))
                         {
-                            liveList.Add(MapHubUserToPersona(u));
+                            mapped.Add(MapHubUserToPersona(u));
                         }
                     }
-                }
-                catch
-                {
+
+                    // Guarantee the protected Dev Admin account always exists in Live mode
+                    if (isLive && !seenIds.Contains("dev-admin"))
+                    {
+                        mapped.Insert(0, Personas[0]);
+                    }
+
+                    return mapped;
                 }
             }
-
-            // Guarantee the protected Dev Admin account always exists in Live mode
-            if (!seenIds.Contains("dev-admin"))
+            catch
             {
-                liveList.Insert(0, Personas[0]);
-            }
-
-            return liveList;
-        }
-
-        if (_hubDb == null) return Personas;
-        try
-        {
-            var dbUsers = _hubDb.HubUsers.AsNoTracking().Where(u => u.IsActive).ToList();
-            if (dbUsers.Count == 0) return Personas;
-
-            var merged = new List<UserPersona>(Personas);
-            var existingIds = merged.Select(p => p.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
-            foreach (var u in dbUsers)
-            {
-                if (!string.IsNullOrWhiteSpace(u.UserKey) && existingIds.Add(u.UserKey))
+                if (isLive)
                 {
-                    merged.Add(MapHubUserToPersona(u));
+                    return new[] { Personas[0] };
                 }
             }
-            return merged;
         }
-        catch
-        {
-            return Personas;
-        }
+
+        return isLive ? new[] { Personas[0] } : Personas;
     }
 
     private IReadOnlyList<string> BuildEffectiveClients()

@@ -2,7 +2,7 @@
 
 - **Repository:** https://github.com/sera-alstar/MaterialsAlstar/blob/Redesign_v2_MVC
 - **Active Branch:** `Redesign_v2_MVC`
-- **HEAD Commit:** `e9ad6d9` (2026-12-06)
+- **HEAD Commit:** `21bc9b3` (2026-12-07)
 
 # AlstarHUB Ecosystem Vision, Project Startup Playbook & Engineering Journal
 
@@ -573,6 +573,10 @@ Error log shipment log
 - Add/adapt MvcControllerTestAdapters and SharedContractSmokeTests covering all 11 MVC Controllers (226/226 passing tests)
 
 
+### 2026-12-03 — Commit fb646c9 (Sera Vallee)
+**removed sqlite reference in guide**
+
+
 ### 2026-12-04 — Commit 2f810f3 (Aaron Victoria)
 **feat(hub-portal): add AlstarHUB Employee Dashboard homepage and two-tier contextual module navigation**
 - Add HubHomeController (/), HubPortalViewModel, Views/HubHome/Index.cshtml, and alstar-hub.css with IModuleRegistry discovery, sibling module previews, HRIS ticker, Timeclock telemetry (/api/timeclock-status), and live IHUBModule KPI widgets
@@ -611,3 +615,15 @@ Error log shipment log
 
 ### 2026-12-06 — Commit e9ad6d9 (Aaron Victoria)
 **Entry #11 (ADR-005): Global AlstarHUB Job & User Logs, Promoted Data Studio, 6-Digit Job # Validation & Smart CSV Rejection**
+
+
+### 2026-12-07 — Commit cea85a2 (Aaron Victoria)
+**Protect Live DB dev-admin account & hide mock personas in Live mode (Refines Entry #11 / ADR-005)**
+
+
+### 2026-12-07 — Commit b7ef5bd (Sera Vallee)
+**Merge branch 'Redesign_v2_MVC' of https://github.com/sera-alstar/MaterialsAlstar into Redesign_v2_MVC**
+
+
+### 2026-12-07 — Commit 21bc9b3 (Aaron Victoria)
+**Restore original topbar & dropdown UI style while driving user list from HubUsers (Refines Entry #11)**

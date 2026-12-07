@@ -474,10 +474,26 @@ public sealed class HubGlobalLogsAndCsvValidationTests : IDisposable
         Assert.True(personaSvc.IsEffectivePersonaId("alex-live-kitter"));
         Assert.Equal("Alex Live", personaSvc.ResolveEffectivePersona("alex-live-kitter").DisplayName);
 
-        // 4. Switching to Test DB mode restores full 27 mock test roles
+        // Disabling a Live employee immediately removes them from AvailablePersonas
+        var alexEntity = await hubLiveDb.HubUsers.SingleAsync(u => u.UserKey == "alex-live-kitter");
+        alexEntity.IsActive = false;
+        await hubLiveDb.SaveChangesAsync();
+        Assert.Single(personaSvc.AvailablePersonas);
+
+        // 4. Switching to Test DB mode binds HubDbContext to the seeded Test store (27 seeded HubUsers)
         liveModeSvc.SetMode(DatabaseMode.Test);
-        Assert.True(personaSvc.AvailablePersonas.Count >= 27);
-        Assert.Contains(personaSvc.AvailablePersonas, p => p.Id == "shep-north-kitter");
+        await using var hubTestDb = CreateHubDb($"TestPersonaHub_{Guid.NewGuid():N}");
+        HubDbInitializer.Initialize(hubTestDb);
+        var testPersonaSvc = new UserPersonaService(new HttpContextAccessor { HttpContext = new DefaultHttpContext() }, new StubWebHostEnv(), hubTestDb, liveModeSvc);
+        Assert.Equal(27, testPersonaSvc.AvailablePersonas.Count);
+        Assert.Contains(testPersonaSvc.AvailablePersonas, p => p.Id == "shep-north-kitter");
+
+        // Verify _Layout.cshtml keeps original topbar styling without extra Job Log / User Log topbar pills
+        var root = Directory.GetParent(AppContext.BaseDirectory)!.Parent!.Parent!.Parent!.Parent!.FullName;
+        var layoutHtml = File.ReadAllText(Path.Combine(root, "Views", "Shared", "_Layout.cshtml"));
+        Assert.Contains("Switch User (Testing Only)", layoutHtml);
+        Assert.DoesNotContain("<span>Job Log</span>", layoutHtml);
+        Assert.DoesNotContain("<span>User Log</span>", layoutHtml);
     }
 
     [Fact]
