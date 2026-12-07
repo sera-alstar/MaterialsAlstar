@@ -18,7 +18,7 @@ AlstarHUB is built as an enterprise **Modular Monolith** on `.NET 10` (`ASP.NET 
 
 ### How Current & Future AlstarHUB Modules Feed Into One Another
 
-All operational work across Alstar shares one horizontal data backbone anchored by **User Identity (`admin_users`)** and **Project Identity (`core_projects` — Client + `JobNumber` e.g. `CNRL` / `251078C`)**:
+All operational work across Alstar shares one horizontal data backbone anchored by **Global User Identity (`hub_users` / `/HubUsers`)** and **Global Active Job Identity (`hub_jobs` / `/HubJobs` — strictly 6-digit `JobNumber` e.g. `251078` decoupled from `OrderSuffix` `C`/`L`/`A`/`B`/`S`/`U`/`Z`)**:
 
 1. **Corporate Backbone (`Administration & Governance`, `HRIS`, `Timeclock`, `ITHelpdesk`):**
    - **Identity & Access (`admin_users`, `admin_module_states`):** Manages Google SSO (`@alstargroup.ca`), RBAC roles, dynamic enable/disable module toggles, and corporate SMTP relay (`IEmailService`).
@@ -61,6 +61,7 @@ Documenting what broke (and *why*) prevents future teams and modules from hittin
 | **7** | **Missing Authentication Scheme on `Forbid()`** | Returning MVC `Forbid()` on `[DevAdmin]` endpoints crashed with `HTTP 500: No authenticationScheme was specified` because no default forbid scheme existed. | Registered `PersonaForbidAuthenticationHandler` (`AlstarPersona`) in `Program.cs` + `UseAuthentication()`, turning unauthorized access cleanly into `HTTP 403`. |
 | **8** | **EF Core InMemory Seed ID & Fixup Bugs** | Reusing explicit primary key IDs across seeded InMemory test stores or adding child items without clearing tracked references threw `InvalidOperationException` tracking conflicts (`ab5be1f`, `05e340e`). | Always reset entity IDs deterministically per fresh `DbContext` and update child collections cleanly within tracked scope. |
 | **9** | **Shallow GitHub Scraping & Stale Docs in NotebookLM** | Giving NotebookLM the GitHub repository URL only scraped the root HTML page; standalone `.md` files stale quickly and mix Razor vs. MVC branches. | Automated compilation (`build-notebooklm-sources.ps1`) + live `.githooks/pre-push` Google Docs sync so NotebookLM stays anchored to the real codebase in 1 click. |
+| **10** | **7-Character `251078C` Job Suffix Contamination & Permissive CSV Uploads** | Embedding suffix letters inside `JobNumber` (`251078C`), accepting `ExpectedOrders` CSV rows missing `JobNumber`/`PO#`/`Vendor`/`LoadType`, and scanning Google Sheets' 846 trailing `FALSE` checkbox rows corrupted keys, imported empty procurement records, and stalled on `#REF!`/`40:34:00`. | Enforced strictly 6-digit `JobNumber` (`^\d{6}$`) via `JobNumberNormalizer` + decoupled `OrderSuffix`/`RegionSuffix` (`C`/`L`/`A`/`B`/`S`/`U`/`Z`), promoted `HubJobs`/`HubUsers`/`/DataStudio` to AlstarHUB level (`hub_*` tables), and upgraded `SpreadsheetImportEngine` to scrub dirty syntax, ignore blank `FALSE` rows, and reject incomplete rows with an itemized report (**ADR-005**). |
 
 ---
 
@@ -131,6 +132,12 @@ Each entry below captures the intent, tradeoffs, and follow-on adjustments made 
 - **Summary:** Migrated all workspace skills to `Redesign_v2_MVC` RCL paths, expanded module scopes to all 10 modules, added 7 `.NET 10 / MySQL / AlstarHUB`-tailored workflow skills (`test-driven-development`, `frontend-ui-engineering`, `deprecation-and-migration`, `security-and-hardening`, `code-review-and-quality`, `debugging-and-error-recovery`, `documentation-and-adrs`) plus Addy-inspired trust/unbiased-review upgrades, seeded `ADR-001`–`ADR-004` in `docs/adr/`, and added automated customization validation tests (`231/231` tests passing).
 
 ### Entry #10 — Live NotebookLM Source Pack & Automatic `git push` Google Docs Sync
-- **Commits:** `5b4c9e6` → current (2026-12-05)
+- **Commits:** `5b4c9e6` → `e7f1b4e` (2026-12-05)
 - **Builds On:** Entry #07–#09 (codifying both code and governance into living documentation).
 - **Summary:** Replaced shallow GitHub URL scraping and 17 static `.md` uploads with 5 compiled Google Docs (`01-Architecture-and-ADRs`, `02-MVC-Controllers-and-Workflows`, `03-Data-Models-and-Schema`, `04-Agent-Rules-and-Skills`, and this `[05]` Ecosystem Vision, Startup Playbook & Live Dev Journal) plus `scripts/build-notebooklm-sources.ps1`, `scripts/sync-notebooklm-docs.ps1`, and `.githooks/pre-push` SHA-256 change-sync so every `git push` keeps NotebookLM automatically current with zero manual re-uploads.
+
+### Entry #11 — Global AlstarHUB Job & User Directories (`hub_jobs` / `hub_users`), Promoted Data Studio & 6-Digit Job / CSV Validation
+- **Commits:** current push (2026-12-06)
+- **Builds On:** Entry #07 (`HUB.Core` RCL separation), Entry #08 (AlstarHUB portal & role scoping), and Entry #10 (live docs/ADR governance).
+- **Refines:** Entry #05 (25 Active Jobs baseline) and Entry #06 (Data Studio CSV & Google Sheets sync).
+- **Summary:** Promoted enterprise master data into `HUB.Core.Data.HubDbContext` (`hub_jobs`, `hub_users` + `MySql.EntityFrameworkCore` & Live JSON persistence), launched **Global Job Log (`/HubJobs`)** and **Global User Log (`/HubUsers`, HR/IT/DevAdmin)**, and promoted **AlstarHUB Data Studio (`/DataStudio`, IT/DevAdmin)** across the portal rail to manage all 11 global and module tables. Added `JobNumberNormalizer` enforcing strictly **6-digit `JobNumber`** (`251078`, zero trailing suffix letters) paired with `OrderSuffix`/`RegionSuffix` (`C` = Shep N/S/Fulton, `L` = Leduc, `A` = Alberta, `B` = BC, `S` = Saskatchewan, `U` = United States, `Z` = Internal). Upgraded `SpreadsheetImportEngine` from the real `ALSTAR JOB BOARD` (737-row Row-2 header + Shop/Field pair merge) and `Materials Master Log` (6,403-row) CSV schemas to ignore trailing `FALSE` checkbox rows, scrub `#REF!`/`40:34:00`/`251078C0435` values, and reject incomplete `ExpectedOrders`/`Structural` rows with itemized `RejectedRows` feedback (**ADR-005**).

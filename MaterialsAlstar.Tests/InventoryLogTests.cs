@@ -1169,11 +1169,11 @@ public class InventoryLogTests
         // Verify multi-client filtering across new ActiveJobsCatalog clients (e.g. CONOCO, Enbridge)
         var conocoFilterModel = new InventoryLogModel(db, new UserPersonaService("dev-admin", true, activeClient: "CONOCO", activeJob: null));
         await conocoFilterModel.OnGetAsync();
-        Assert.All(conocoFilterModel.RolledUpItems, r => Assert.Contains(r.PrimaryJobNumber, new[] { "261037C", "261008C", "261099C" }));
+        Assert.All(conocoFilterModel.RolledUpItems, r => Assert.Contains(r.PrimaryJobNumber, new[] { "261037", "261008", "261099" }));
 
         var enbridgeFilterModel = new InventoryLogModel(db, new UserPersonaService("dev-admin", true, activeClient: "Enbridge", activeJob: null));
         await enbridgeFilterModel.OnGetAsync();
-        Assert.All(enbridgeFilterModel.RolledUpItems, r => Assert.Equal("261030C", r.PrimaryJobNumber));
+        Assert.All(enbridgeFilterModel.RolledUpItems, r => Assert.Equal("261030", r.PrimaryJobNumber));
     }
 
     [Fact]

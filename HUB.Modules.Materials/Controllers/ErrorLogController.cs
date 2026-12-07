@@ -465,7 +465,8 @@ public class ErrorLogController : Controller
             .Where(id => !string.IsNullOrEmpty(id))
             .ToListAsync();
         bool isIy = entry?.SourceBolId.HasValue == true || !string.IsNullOrWhiteSpace(effectiveOriginYard);
-        string resolvedJob = string.IsNullOrWhiteSpace(jobNumber) ? (entry?.JobNumber ?? "251078") : jobNumber.Trim();
+        string rawJob = string.IsNullOrWhiteSpace(jobNumber) ? (entry?.JobNumber ?? "251078") : jobNumber.Trim();
+        string resolvedJob = HUB.Core.Services.JobNumberNormalizer.NormalizeSixDigitJob(rawJob);
         string errPurch = UniqueIdService.ToPurchaserCode(entry?.PurchaserType, isIy);
         string newErrId = UniqueIdService.GenerateErrorId(existingErrIds, resolvedJob, errPurch, effectiveYard, isIy);
 

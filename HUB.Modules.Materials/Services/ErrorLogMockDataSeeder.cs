@@ -122,6 +122,7 @@ public static class ErrorLogMockDataSeeder
                 ReceivingLogEntryId = entry.Id,
                 JpKey = entry.JpKey,
                 JobNumber = entry.JobNumber,
+                OrderSuffix = entry.OrderSuffix,
                 PoNumber = entry.PoNumber,
                 VendorName = entry.VendorName,
                 PackingSlipNumber = entry.PackingSlipNumber,
@@ -202,7 +203,7 @@ public static class ErrorLogMockDataSeeder
 
             string? resolutionAction = isResolved ? ResolutionDispositions[seq % ResolutionDispositions.Length] : null;
             string poNumber = !string.IsNullOrWhiteSpace(matchedQuarantine?.PoNumber) ? matchedQuarantine.PoNumber : job.SecondaryPoNumber;
-            string jpKey = $"{job.JobNumber}{job.SecondaryPoNumber}";
+            string jpKey = job.SecondaryJpKey;
             string packingSlip = !string.IsNullOrWhiteSpace(matchedQuarantine?.FormNumber) ? matchedQuarantine.FormNumber : $"PS-{job.JobNumber}-{poNumber}";
             string effectiveYard = !string.IsNullOrWhiteSpace(matchedQuarantine?.YardName) ? matchedQuarantine.YardName : job.PrimaryYard;
             string? originYard = string.IsNullOrWhiteSpace(matchedQuarantine?.OriginYard) ? null : matchedQuarantine.OriginYard.Trim();
@@ -215,6 +216,7 @@ public static class ErrorLogMockDataSeeder
                 ReceivingLogEntryId = 0, // Secondary PO / standalone error — kept distinct from PrimaryPoNumber ReceivingLogEntry
                 JpKey = jpKey,
                 JobNumber = job.JobNumber,
+                OrderSuffix = job.SecondaryOrderSuffix,
                 PoNumber = poNumber,
                 VendorName = !string.IsNullOrWhiteSpace(originYard) ? $"Alstar Yard Transfer ({originYard})" : job.VendorName,
                 PackingSlipNumber = packingSlip,

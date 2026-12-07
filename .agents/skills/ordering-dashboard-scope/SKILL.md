@@ -28,6 +28,8 @@ description: >-
 ## Key Capabilities & Domain Rules
 - Upstream procurement workspace for Requests, Quotes, Purchase Orders, BOM tie-ins, and duplicate PO/import conflict prevention.
 - Upstream roles (`SCM`, `PM`, `Drafting`) view global procurement pipelines (`IsUpstreamRole`), while only `CanManageScmOrders` roles (`SCM`, Yard `Admin`, `DevAdmin`) mutate PO scheduling and order stage transitions.
+- Enforce strictly 6-digit `JobNumber` (e.g., `251078`) decoupled from `OrderSuffix` (`C` = Shep N/S/Fulton, `L` = Leduc, `A`/`B`/`S`/`U` = Site AB/BC/SK/USA), normalized via `JobNumberNormalizer`.
+- CSV uploads into `ExpectedOrders` reject rows missing `JobNumber`, `PoNumber` (except `Requested`/`Quoting` or `CS`/`IY`), `VendorName`, or `LoadType`, exclude `Structural` rows, and ignore blank trailing Google Sheet `FALSE` checkbox rows.
 - Enforce `<colgroup>` fixed table layout (`#orderingDashboardTable`) with no modals inside `<table>` elements.
 
 ## Red Flags

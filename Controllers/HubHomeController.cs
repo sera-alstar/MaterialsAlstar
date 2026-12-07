@@ -1,3 +1,4 @@
+using HUB.Core.Data;
 using HUB.Core.Interfaces;
 using MaterialsAlstar.Data;
 using MaterialsAlstar.Services;
@@ -13,17 +14,20 @@ public class HubHomeController : Controller
     private readonly IUserPersonaService _personaService;
     private readonly IDatabaseModeService _modeService;
     private readonly AppDbContext _context;
+    private readonly HubDbContext? _hubContext;
 
     public HubHomeController(
         IModuleRegistry registry,
         IUserPersonaService personaService,
         IDatabaseModeService modeService,
-        AppDbContext context)
+        AppDbContext context,
+        HubDbContext? hubContext = null)
     {
         _registry = registry;
         _personaService = personaService;
         _modeService = modeService;
         _context = context;
+        _hubContext = hubContext;
     }
 
     [HttpGet("/")]
@@ -201,6 +205,58 @@ public class HubHomeController : Controller
             }
         };
         vm.ModuleCards.AddRange(previewModules.Where(m => persona.CanAccessHubModule(m.ModuleId)));
+
+        if (_hubContext != null)
+        {
+            vm.ActiveHubJobsCount = await _hubContext.HubJobs.CountAsync();
+            vm.ActiveHubUsersCount = await _hubContext.HubUsers.CountAsync(u => u.IsActive);
+        }
+
+        vm.GlobalDirectoryCards.AddRange(new[]
+        {
+            new HubModuleCardVm
+            {
+                ModuleId = "hub_jobs",
+                DisplayName = "Global Job Log",
+                IconClass = "bi-briefcase-fill",
+                Description = "Enterprise Active Job master directory enforcing strictly 6-digit Job #s (e.g. 251078) decoupled from billing & province suffixes (C, L, A, B, S, U, Z).",
+                AccentColor = "#0284c7",
+                IsInstalledAndActive = true,
+                StatusBadge = "Enterprise Master",
+                EntryController = "HubJobs",
+                EntryAction = "Index",
+                PrimaryMetricText = $"{vm.ActiveHubJobsCount} Global Jobs • hub_jobs",
+                AllowedRolesSummary = "Readable by All HUB Roles • Editable by PM, SCM, Admin, Estimating, IT & Dev"
+            },
+            new HubModuleCardVm
+            {
+                ModuleId = "hub_users",
+                DisplayName = "Global User Log",
+                IconClass = "bi-people-fill",
+                Description = "Enterprise employee, role category, module launcher, yard scope, SCM write permission, and custody/QA approval gate governance.",
+                AccentColor = "#8b5cf6",
+                IsInstalledAndActive = persona.CanManageHubUsers,
+                StatusBadge = persona.CanManageHubUsers ? "HR / IT / Dev Access" : "Restricted to HR, IT & Dev Admin",
+                EntryController = "HubUsers",
+                EntryAction = "Index",
+                PrimaryMetricText = $"{vm.ActiveHubUsersCount} Active Employees • hub_users",
+                AllowedRolesSummary = "Restricted strictly to HR, IT & Dev Admin"
+            },
+            new HubModuleCardVm
+            {
+                ModuleId = "hub_data_studio",
+                DisplayName = "AlstarHUB Data Studio",
+                IconClass = "bi-database-fill-gear",
+                Description = "Enterprise Live / Test DB toggle, smart CSV/XML uploader with required-field rejection & auto-cleaning, and live Google Sheets sync across all 11 global & module tables.",
+                AccentColor = "#10b981",
+                IsInstalledAndActive = persona.CanAccessDataStudio,
+                StatusBadge = persona.CanAccessDataStudio ? "Live & Test DB Governance" : "Restricted to IT & Dev Admin",
+                EntryController = "DeveloperDatabase",
+                EntryAction = "Index",
+                PrimaryMetricText = $"{(_modeService.IsLiveMode ? "LIVE DB" : "TEST DB")} Active • /DataStudio",
+                AllowedRolesSummary = "Restricted strictly to IT & Dev Admin"
+            }
+        });
 
         // 3. Dynamically populate live KPI widgets from enabled & role-authorized IHUBModules
         var widgets = _registry.Modules

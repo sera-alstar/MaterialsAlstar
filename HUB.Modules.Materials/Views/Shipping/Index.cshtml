@@ -1148,8 +1148,8 @@ Calgary, AB T3S 0A2</textarea>
                                        id="newBolJobNumber"
                                        list="linkedJobOptionsList"
                                        class="form-control form-control-sm font-monospace"
-                                       value="@(Model.JobOptions.FirstOrDefault() ?? "251078C")"
-                                       placeholder="Select or enter Job #"
+                                       value="@(Model.JobOptions.FirstOrDefault() ?? "251078")"
+                                       placeholder="Select or enter 6-digit Job #"
                                        required />
                             </div>
                             <datalist id="linkedJobOptionsList">
@@ -1700,7 +1700,7 @@ Calgary, AB T3S 0A2</textarea>
                         <div class="col-md-6">
                             <label class="form-label small fw-bold mb-1">
                                 Search Yard Shop Stock
-                                <span class="badge bg-primary-subtle text-primary border border-primary-subtle ms-1 font-monospace" id="pickListStockJobBadge">Job 251078C</span>
+                                <span class="badge bg-primary-subtle text-primary border border-primary-subtle ms-1 font-monospace" id="pickListStockJobBadge">Job 251078</span>
                             </label>
                             <div class="input-group input-group-sm">
                                 <input type="text" id="pickListStockSearchInput" class="form-control" placeholder="Search BOM ID, description, heat #, bin..." onkeydown="if(event.key==='Enter'){event.preventDefault();searchPickListStock();}" />

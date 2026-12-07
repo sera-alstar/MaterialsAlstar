@@ -663,14 +663,27 @@ public class OrderingLogController : Controller
             return RedirectToAction(nameof(Index), new { ViewMode, ReferenceDateStr, YardFilter, VendorFilter, LoadTypeFilter, YardStatusFilter, SearchTerm, SortBy, SortDir });
         }
 
-        var cleanPo = poNumber?.Trim() ?? string.Empty;
+        string? normalizedJob = null;
+        string jobSuffix = HUB.Core.Services.JobNumberNormalizer.ResolveYardOrderSuffix(effectiveYard);
+        if (!string.IsNullOrWhiteSpace(jobNumber))
+        {
+            normalizedJob = HUB.Core.Services.JobNumberNormalizer.TryParseJobAndSuffix(jobNumber, out var j6, out var jSuf)
+                ? j6
+                : jobNumber.Trim().ToUpperInvariant();
+            if (!string.IsNullOrWhiteSpace(jSuf)) jobSuffix = jSuf;
+        }
+
+        var cleanPo = HUB.Core.Services.JobNumberNormalizer.NormalizePoNumber(poNumber, normalizedJob, out var pSuf);
+        if (string.IsNullOrWhiteSpace(cleanPo)) cleanPo = poNumber?.Trim() ?? string.Empty;
+        if (!string.IsNullOrWhiteSpace(pSuf)) jobSuffix = pSuf;
+
         var cleanVendor = vendorName?.Trim() ?? string.Empty;
         var cleanSlip = packingSlipNumber?.Trim() ?? string.Empty;
         var cleanBol = bolNumber?.Trim() ?? string.Empty;
 
-        string jpKey = string.IsNullOrWhiteSpace(jobNumber)
+        string jpKey = string.IsNullOrWhiteSpace(normalizedJob)
             ? $"UNKNOWN-{cleanPo}"
-            : $"{jobNumber.Trim()}{cleanPo}";
+            : HUB.Core.Services.JobNumberNormalizer.BuildJpKey(normalizedJob, jobSuffix, cleanPo);
 
         string? photoPath = null;
         if (shipmentPhoto != null && shipmentPhoto.Length > 0)
@@ -682,7 +695,7 @@ public class OrderingLogController : Controller
             .Select(r => r.InspectionId)
             .Where(id => !string.IsNullOrEmpty(id))
             .ToListAsync();
-        string inspectionId = UniqueIdService.GenerateInspectionId(existingInsIds, jobNumber, "AS", effectiveYard, false);
+        string inspectionId = UniqueIdService.GenerateInspectionId(existingInsIds, normalizedJob, "AS", effectiveYard, false);
 
         var entry = new ReceivingLogEntry
         {
@@ -690,7 +703,8 @@ public class OrderingLogController : Controller
             PurchaserType = "AS",
             RecId = inspectionId,
             JpKey = jpKey,
-            JobNumber = string.IsNullOrWhiteSpace(jobNumber) ? null : jobNumber.Trim(),
+            JobNumber = normalizedJob,
+            OrderSuffix = jobSuffix,
             PoNumber = cleanPo,
             VendorName = cleanVendor,
             PackingSlipNumber = cleanSlip,

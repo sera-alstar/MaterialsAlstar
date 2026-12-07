@@ -399,7 +399,7 @@ public class PipelineReportingAndRelationalTests
         var opsIdx = layoutHtml.IndexOf("OPERATIONS LOOP", StringComparison.Ordinal);
         var reportsIdx = layoutHtml.IndexOf("Reporting Dashboard", opsIdx, StringComparison.Ordinal);
         var orderingIdx = layoutHtml.IndexOf("Ordering Dashboard", opsIdx, StringComparison.Ordinal);
-        var devIdx = layoutHtml.IndexOf("DEVELOPER", opsIdx, StringComparison.Ordinal);
+        var devIdx = layoutHtml.IndexOf("HUB GOVERNANCE", opsIdx, StringComparison.Ordinal);
         var pipelineBreakdownIdx = layoutHtml.IndexOf("Pipeline Breakdown", devIdx, StringComparison.Ordinal);
 
         Assert.True(opsIdx >= 0);

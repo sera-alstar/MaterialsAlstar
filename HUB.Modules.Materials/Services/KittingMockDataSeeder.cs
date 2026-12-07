@@ -52,6 +52,7 @@ public static class KittingMockDataSeeder
             context.Materials.Add(new MaterialItem
             {
                 JobNumber = jobNumber,
+                OrderSuffix = HUB.Core.Services.JobNumberNormalizer.ResolveYardOrderSuffix(yard),
                 PoNumber = "251078C0435",
                 ReceiverId = $"REC-KIT-{bomId}",
                 VendorName = "Alstar Approved Vendor",
@@ -84,9 +85,9 @@ public static class KittingMockDataSeeder
         {
             // 1. Open Pick List (Shep North - CNRL 251078C -> External Client)
             new(
-                BolNumber: NextBolNumber("251078C", "Shep North", "Driver / External Client", null),
+                BolNumber: NextBolNumber("251078", "Shep North", "Driver / External Client", null),
                 ClientName: "CNRL",
-                JobNumber: "251078C",
+                JobNumber: "251078",
                 OriginYard: "Shep North",
                 DestYard: null,
                 DestDept: "Driver / External Client",
@@ -124,11 +125,11 @@ public static class KittingMockDataSeeder
                 }
             ),
 
-            // 2. Open Pick List (Fulton - Enbridge 261030C -> Fabrication)
+            // 2. Open Pick List (Fulton - Enbridge 261030 -> Fabrication)
             new(
-                BolNumber: NextBolNumber("261030C", "Fulton", "Fabrication", null),
+                BolNumber: NextBolNumber("261030", "Fulton", "Fabrication", null),
                 ClientName: "Enbridge",
-                JobNumber: "261030C",
+                JobNumber: "261030",
                 OriginYard: "Fulton",
                 DestYard: null,
                 DestDept: "Fabrication",
@@ -167,9 +168,9 @@ public static class KittingMockDataSeeder
 
             // 3. In-Progress Kitting Pick List WITH Live Admin-Edited Conflict Line (Shep North - CNRL 251078C)
             new(
-                BolNumber: NextBolNumber("251078C", "Shep North", "Driver / External Client", null),
+                BolNumber: NextBolNumber("251078", "Shep North", "Driver / External Client", null),
                 ClientName: "CNRL",
-                JobNumber: "251078C",
+                JobNumber: "251078",
                 OriginYard: "Shep North",
                 DestYard: null,
                 DestDept: "Driver / External Client",
@@ -226,11 +227,11 @@ public static class KittingMockDataSeeder
                 }
             ),
 
-            // 4. Staged - Pending Admin Review (Shep South - Cenovus 251079C -> Assembly)
+            // 4. Staged - Pending Admin Review (Shep South - Cenovus 251079 -> Assembly)
             new(
-                BolNumber: NextBolNumber("251079C", "Shep South", "Assembly", null),
+                BolNumber: NextBolNumber("251079", "Shep South", "Assembly", null),
                 ClientName: "Cenovus",
-                JobNumber: "251079C",
+                JobNumber: "251079",
                 OriginYard: "Shep South",
                 DestYard: null,
                 DestDept: "Assembly",
@@ -286,11 +287,11 @@ public static class KittingMockDataSeeder
                 }
             ),
 
-            // 5. Approved - Ready for Driver (Fulton - Enbridge 261030C -> Driver / External Client)
+            // 5. Approved - Ready for Driver (Fulton - Enbridge 261030 -> Driver / External Client)
             new(
-                BolNumber: NextBolNumber("261030C", "Fulton", "Driver / External Client", null),
+                BolNumber: NextBolNumber("261030", "Fulton", "Driver / External Client", null),
                 ClientName: "Enbridge",
-                JobNumber: "261030C",
+                JobNumber: "261030",
                 OriginYard: "Fulton",
                 DestYard: null,
                 DestDept: "Driver / External Client",
@@ -347,9 +348,9 @@ public static class KittingMockDataSeeder
 
             // 6. Complete - Custody Transferred (Shep North - CNRL 251078C -> Assembly)
             new(
-                BolNumber: NextBolNumber("251078C", "Shep North", "Assembly", null),
+                BolNumber: NextBolNumber("251078", "Shep North", "Assembly", null),
                 ClientName: "CNRL",
-                JobNumber: "251078C",
+                JobNumber: "251078",
                 OriginYard: "Shep North",
                 DestYard: null,
                 DestDept: "Assembly",
@@ -396,11 +397,11 @@ public static class KittingMockDataSeeder
                 }
             ),
 
-            // 7. Complete - Custody Transferred (Leduc - AltaGas 251048C -> Hydro)
+            // 7. Complete - Custody Transferred (Leduc - AltaGas 251048 -> Hydro)
             new(
-                BolNumber: NextBolNumber("251048C", "Leduc", "Hydro", null),
+                BolNumber: NextBolNumber("251048", "Leduc", "Hydro", null),
                 ClientName: "AltaGas",
-                JobNumber: "251048C",
+                JobNumber: "251048",
                 OriginYard: "Leduc",
                 DestYard: null,
                 DestDept: "Hydro",
@@ -449,9 +450,9 @@ public static class KittingMockDataSeeder
 
             // 8. Open Inter-Yard Pick List (Leduc -> Shep North)
             new(
-                BolNumber: NextBolNumber("251048C", "Leduc", "Driver / Inter-Yard", "Shep North"),
+                BolNumber: NextBolNumber("251048", "Leduc", "Driver / Inter-Yard", "Shep North"),
                 ClientName: "AltaGas",
-                JobNumber: "251048C",
+                JobNumber: "251048",
                 OriginYard: "Leduc",
                 DestYard: "Shep North",
                 DestDept: "Driver / Inter-Yard",
@@ -517,6 +518,7 @@ public static class KittingMockDataSeeder
             {
                 BolNumber = s.BolNumber,
                 JobNumber = s.JobNumber,
+                OrderSuffix = HUB.Core.Services.JobNumberNormalizer.ResolveYardOrderSuffix(s.OriginYard),
                 OriginYard = s.OriginYard,
                 DestinationYard = s.DestYard,
                 DestinationDepartment = s.DestDept,
@@ -583,6 +585,7 @@ public static class KittingMockDataSeeder
                 BolNumber = bol.BolNumber,
                 ClientName = s.ClientName,
                 JobNumber = s.JobNumber,
+                OrderSuffix = HUB.Core.Services.JobNumberNormalizer.ResolveYardOrderSuffix(s.OriginYard),
                 OriginYard = s.OriginYard,
                 DestinationYard = s.DestYard,
                 DestinationDepartment = s.DestDept,

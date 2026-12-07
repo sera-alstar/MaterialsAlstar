@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
+using HUB.Core.Data;
 using MaterialsAlstar.Data;
 using MaterialsAlstar.Services;
 using MaterialsAlstar.ViewModels;
@@ -10,11 +11,13 @@ using Microsoft.EntityFrameworkCore;
 
 namespace MaterialsAlstar.Controllers;
 
+[Route("DataStudio")]
 [Route("DeveloperDatabase")]
 [Route("Materials/DeveloperDatabase")]
 public class DeveloperDatabaseController : Controller
 {
     private readonly AppDbContext _context;
+    private readonly HubDbContext? _hubContext;
     private readonly IDatabaseModeService _modeService;
     private readonly LiveDatabasePersistenceService _persistence;
     private readonly DatabaseSchemaCatalog _schemaCatalog;
@@ -35,7 +38,8 @@ public class DeveloperDatabaseController : Controller
         IWebHostEnvironment? env = null,
         GoogleOAuthManager? googleOAuth = null,
         IGoogleSheetsApiAdapter? googleSheetsApi = null,
-        GoogleSheetsSyncService? googleSyncService = null)
+        GoogleSheetsSyncService? googleSyncService = null,
+        HubDbContext? hubContext = null)
     {
         _context = context;
         _modeService = modeService;
@@ -47,14 +51,15 @@ public class DeveloperDatabaseController : Controller
         _googleOAuth = googleOAuth;
         _googleSheetsApi = googleSheetsApi;
         _googleSyncService = googleSyncService;
+        _hubContext = hubContext;
     }
 
     private string GoogleOAuthRedirectUri =>
         Url?.Action(nameof(GoogleOAuthCallback), "DeveloperDatabase", values: null, protocol: Request?.Scheme ?? "http", host: Request?.Host.Value)
-        ?? "/DeveloperDatabase/GoogleOAuthCallback";
+        ?? "/DataStudio/GoogleOAuthCallback";
 
     private bool CanAccessDeveloperTools()
-        => _personaService.CurrentPersona.IsDevAdmin;
+        => _personaService.CanAccessDataStudio;
 
     [HttpGet("")]
     [HttpGet("Index")]
@@ -103,10 +108,13 @@ public class DeveloperDatabaseController : Controller
         if (!CanAccessDeveloperTools()) return Forbid();
 
         using var liveDb = CreateExplicitLiveContext();
-        await _persistence.ClearLiveDatabaseAsync(liveDb, tableKey);
+        using var hubLiveDb = CreateExplicitHubLiveContext();
+        _persistence.LoadIntoLiveContext(liveDb);
+        _persistence.LoadIntoHubLiveContext(hubLiveDb);
+        await _persistence.ClearLiveDatabaseAsync(liveDb, tableKey, hubLiveDb);
 
         SafeSetTempData("SuccessMessage", string.IsNullOrWhiteSpace(tableKey) || tableKey == "all"
-            ? "Live Database wiped completely blank across all 9 tables."
+            ? "Live Database wiped completely blank across all Global & Module tables."
             : $"Cleared all rows from Live table '{tableKey}'.");
 
         return RedirectToAction(nameof(Index), new
@@ -121,9 +129,10 @@ public class DeveloperDatabaseController : Controller
         if (!CanAccessDeveloperTools()) return Forbid();
 
         using var testDb = CreateExplicitTestContext();
-        await _persistence.ResetTestDatabaseAsync(testDb);
+        using var hubTestDb = CreateExplicitHubTestContext();
+        await _persistence.ResetTestDatabaseAsync(testDb, hubTestDb);
 
-        SafeSetTempData("SuccessMessage", "Test Mock Database re-seeded across all 25 jobs and 4 yards.");
+        SafeSetTempData("SuccessMessage", "Test Mock Database re-seeded across Global Job/User logs, 25 jobs & 4 yards.");
         return RedirectToAction(nameof(Index), new { ActiveTableKey });
     }
 
@@ -133,8 +142,23 @@ public class DeveloperDatabaseController : Controller
         if (!CanAccessDeveloperTools()) return Forbid();
 
         bool deleted = false;
+        bool deletedHub = false;
         switch (tableKey)
         {
+            case "HubJobs":
+                if (_hubContext != null)
+                {
+                    var hj = await _hubContext.HubJobs.FindAsync(id);
+                    if (hj != null) { _hubContext.HubJobs.Remove(hj); deletedHub = true; }
+                }
+                break;
+            case "HubUsers":
+                if (_hubContext != null)
+                {
+                    var hu = await _hubContext.HubUsers.FindAsync(id);
+                    if (hu != null) { _hubContext.HubUsers.Remove(hu); deletedHub = true; }
+                }
+                break;
             case "ExpectedOrders":
                 var eo = await _context.ExpectedOrders.FindAsync(id);
                 if (eo != null) { _context.ExpectedOrders.Remove(eo); deleted = true; }
@@ -178,7 +202,16 @@ public class DeveloperDatabaseController : Controller
             await _context.SaveChangesAsync();
             if (_modeService.IsLiveMode)
             {
-                await _persistence.SaveFromLiveContextAsync(_context);
+                await _persistence.SaveFromLiveContextAsync(_context, _hubContext);
+            }
+            SafeSetTempData("SuccessMessage", $"Deleted row #{id} from {tableKey}.");
+        }
+        else if (deletedHub && _hubContext != null)
+        {
+            await _hubContext.SaveChangesAsync();
+            if (_modeService.IsLiveMode)
+            {
+                await _persistence.SaveFromHubLiveContextAsync(_hubContext, _context);
             }
             SafeSetTempData("SuccessMessage", $"Deleted row #{id} from {tableKey}.");
         }
@@ -195,8 +228,13 @@ public class DeveloperDatabaseController : Controller
             return BadRequest(new { success = false, message = "Invalid cell update request." });
         }
 
+        bool isHubTable = string.Equals(req.TableKey, "HubJobs", StringComparison.OrdinalIgnoreCase) ||
+                          string.Equals(req.TableKey, "HubUsers", StringComparison.OrdinalIgnoreCase);
+
         object? entity = req.TableKey switch
         {
+            "HubJobs" => _hubContext != null ? await _hubContext.HubJobs.FindAsync(req.Id) : null,
+            "HubUsers" => _hubContext != null ? await _hubContext.HubUsers.FindAsync(req.Id) : null,
             "ExpectedOrders" => await _context.ExpectedOrders.FindAsync(req.Id),
             "ReceivingLogs" => await _context.ReceivingLogs.FindAsync(req.Id),
             "InspectionLines" => await _context.InspectionLines.FindAsync(req.Id),
@@ -237,10 +275,21 @@ public class DeveloperDatabaseController : Controller
             }
         }
 
-        await _context.SaveChangesAsync();
-        if (_modeService.IsLiveMode)
+        if (isHubTable && _hubContext != null)
         {
-            await _persistence.SaveFromLiveContextAsync(_context);
+            await _hubContext.SaveChangesAsync();
+            if (_modeService.IsLiveMode)
+            {
+                await _persistence.SaveFromHubLiveContextAsync(_hubContext, _context);
+            }
+        }
+        else
+        {
+            await _context.SaveChangesAsync();
+            if (_modeService.IsLiveMode)
+            {
+                await _persistence.SaveFromLiveContextAsync(_context, _hubContext);
+            }
         }
 
         return Json(new { success = true, value = req.Value ?? string.Empty });
@@ -553,6 +602,8 @@ public class DeveloperDatabaseController : Controller
 
         using var liveDb = CreateExplicitLiveContext();
         _persistence.LoadIntoLiveContext(liveDb);
+        using var hubLiveDb = CreateExplicitHubLiveContext();
+        _persistence.LoadIntoHubLiveContext(hubLiveDb);
 
         var checkReq = new ImportExecutionRequest
         {
@@ -566,7 +617,7 @@ public class DeveloperDatabaseController : Controller
             Mappings = req.Mappings ?? new List<ColumnMappingDto>()
         };
 
-        var checkResult = await _importEngine.CheckDuplicatesAsync(liveDb, req.SessionId, checkReq);
+        var checkResult = await _importEngine.CheckDuplicatesAsync(liveDb, req.SessionId, checkReq, hubLiveDb);
         if (!checkResult.Success)
         {
             return BadRequest(new { success = false, message = checkResult.ErrorMessage, check = checkResult });
@@ -586,6 +637,8 @@ public class DeveloperDatabaseController : Controller
 
         using var liveDb = CreateExplicitLiveContext();
         _persistence.LoadIntoLiveContext(liveDb);
+        using var hubLiveDb = CreateExplicitHubLiveContext();
+        _persistence.LoadIntoHubLiveContext(hubLiveDb);
 
         var execReq = new ImportExecutionRequest
         {
@@ -601,7 +654,7 @@ public class DeveloperDatabaseController : Controller
             DuplicateResolutions = req.DuplicateResolutions ?? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
         };
 
-        var result = await _importEngine.ExecuteImportAsync(liveDb, req.SessionId, execReq, persistLiveSnapshot: true);
+        var result = await _importEngine.ExecuteImportAsync(liveDb, req.SessionId, execReq, persistLiveSnapshot: true, hubDb: hubLiveDb);
         if (!result.Success)
         {
             return BadRequest(new { success = false, message = result.ErrorMessage, result });
@@ -636,10 +689,28 @@ public class DeveloperDatabaseController : Controller
         return new AppDbContext(opts);
     }
 
+    private static HubDbContext CreateExplicitHubLiveContext()
+    {
+        var opts = new DbContextOptionsBuilder<HubDbContext>()
+            .UseInMemoryDatabase(DatabaseModeService.HubLiveStoreName)
+            .Options;
+        return new HubDbContext(opts);
+    }
+
+    private static HubDbContext CreateExplicitHubTestContext()
+    {
+        var opts = new DbContextOptionsBuilder<HubDbContext>()
+            .UseInMemoryDatabase(DatabaseModeService.HubTestStoreName)
+            .Options;
+        return new HubDbContext(opts);
+    }
+
     private async Task LoadSummaryAndTableRowsAsync(DeveloperDatabaseViewModel vm)
     {
         vm.TableRowCounts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase)
         {
+            ["HubJobs"] = _hubContext != null ? await _hubContext.HubJobs.CountAsync() : 0,
+            ["HubUsers"] = _hubContext != null ? await _hubContext.HubUsers.CountAsync() : 0,
             ["ExpectedOrders"] = await _context.ExpectedOrders.CountAsync(),
             ["ReceivingLogs"] = await _context.ReceivingLogs.CountAsync(),
             ["InspectionLines"] = await _context.InspectionLines.CountAsync(),
@@ -675,9 +746,23 @@ public class DeveloperDatabaseController : Controller
 
         switch (vm.ActiveTableKey)
         {
+            case "HubJobs":
+                if (_hubContext != null)
+                {
+                    BuildRows(vm, await _hubContext.HubJobs.AsNoTracking().OrderByDescending(x => x.JobNumber).ToListAsync(),
+                        AppendCustomColumns("HubJobs", new[] { "JobNumber", "ActiveSuffixes", "ClientName", "ProjectName", "ProjectManager", "ProvinceOrCountry", "RegionSuffix", "ProjectLocation", "LsdLocation", "EstimateNumber", "Status", "GsidMmtId" }));
+                }
+                break;
+            case "HubUsers":
+                if (_hubContext != null)
+                {
+                    BuildRows(vm, await _hubContext.HubUsers.AsNoTracking().OrderBy(x => x.DisplayName).ToListAsync(),
+                        AppendCustomColumns("HubUsers", new[] { "UserKey", "EmployeeCode", "DisplayName", "Email", "RoleCategory", "Department", "AssignedYard", "AllowedModulesCsv", "CanManageScmOrders", "CanApproveDepartmentExit", "CanApproveQaAudit", "IsActive" }));
+                }
+                break;
             case "ExpectedOrders":
                 BuildRows(vm, await _context.ExpectedOrders.AsNoTracking().OrderByDescending(x => x.Id).ToListAsync(),
-                    AppendCustomColumns("ExpectedOrders", new[] { "OrderId", "JobNumber", "PoNumber", "PurchaserType", "OrderingYard", "DestinationYard", "VendorName", "NextExpectedReceivingDate", "ExpectedFulfillmentDate", "YardStatus", "ReceivingStatus", "ClientName", "RequestedBy", "QuoteNumber" }));
+                    AppendCustomColumns("ExpectedOrders", new[] { "OrderId", "JobNumber", "OrderSuffix", "PoNumber", "PurchaserType", "OrderingYard", "DestinationYard", "VendorName", "LoadType", "NextExpectedReceivingDate", "ExpectedFulfillmentDate", "YardStatus", "ReceivingStatus", "ClientName" }));
                 break;
             case "ReceivingLogs":
                 BuildRows(vm, await _context.ReceivingLogs.AsNoTracking().OrderByDescending(x => x.Id).ToListAsync(),

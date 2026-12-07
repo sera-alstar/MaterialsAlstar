@@ -69,6 +69,7 @@ public class BillOfLading
     public List<BolLineItem> LineItems { get; set; } = new();
 
     // Multi-yard origin/destination & staging tracking
+    public string OrderSuffix { get; set; } = "C";
     public string OriginYard { get; set; } = "Shep North";
     public string? DestinationYard { get; set; } // Null for external client/site, or "Shep North"|"Shep South"|"Fulton"|"Leduc"
     public bool IsInterYardTransfer => !string.IsNullOrWhiteSpace(DestinationYard);

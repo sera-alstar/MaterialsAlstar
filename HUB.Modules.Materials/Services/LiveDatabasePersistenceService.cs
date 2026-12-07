@@ -1,4 +1,6 @@
 using System.Text.Json;
+using HUB.Core.Data;
+using HUB.Core.Models;
 using Microsoft.EntityFrameworkCore;
 using MaterialsAlstar.Data;
 using MaterialsAlstar.Models;
@@ -6,9 +8,9 @@ using MaterialsAlstar.Models;
 namespace MaterialsAlstar.Services;
 
 /// <summary>
-/// Persists all 9 tables of the Live database ("MaterialsAlstarDb_Live") to App_Data/live_database.json
-/// so CSV/XML uploads and manual developer edits survive restarts, while ensuring the default Live DB
-/// starts 100% blank (0 rows across every table) when no snapshot file exists.
+/// Persists all tables of the Live database ("MaterialsAlstarDb_Live" + "MaterialsAlstarHubCore_Live")
+/// to App_Data/live_database.json so CSV/XML uploads and manual developer edits survive restarts,
+/// while ensuring the default Live DB starts 100% blank when no snapshot file exists.
 /// </summary>
 public sealed class LiveDatabasePersistenceService
 {
@@ -48,28 +50,39 @@ public sealed class LiveDatabasePersistenceService
         }
     }
 
+    private LiveDatabaseSnapshot? ReadSnapshotUnsafe()
+    {
+        if (!File.Exists(_snapshotPath)) return null;
+        try
+        {
+            var json = File.ReadAllText(_snapshotPath);
+            if (string.IsNullOrWhiteSpace(json)) return null;
+            return JsonSerializer.Deserialize<LiveDatabaseSnapshot>(json, JsonOpts);
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private void WriteSnapshotUnsafe(LiveDatabaseSnapshot snapshot)
+    {
+        var dir = Path.GetDirectoryName(_snapshotPath);
+        if (!string.IsNullOrWhiteSpace(dir))
+        {
+            Directory.CreateDirectory(dir);
+        }
+        File.WriteAllText(_snapshotPath, JsonSerializer.Serialize(snapshot, JsonOpts));
+    }
+
     public void LoadIntoLiveContext(AppDbContext liveDb)
     {
         liveDb.Database.EnsureCreated();
 
-        LiveDatabaseSnapshot? snapshot = null;
+        LiveDatabaseSnapshot? snapshot;
         lock (_ioLock)
         {
-            if (!File.Exists(_snapshotPath))
-            {
-                return; // Default live database starts completely blank
-            }
-
-            try
-            {
-                var json = File.ReadAllText(_snapshotPath);
-                if (string.IsNullOrWhiteSpace(json)) return;
-                snapshot = JsonSerializer.Deserialize<LiveDatabaseSnapshot>(json, JsonOpts);
-            }
-            catch
-            {
-                return;
-            }
+            snapshot = ReadSnapshotUnsafe();
         }
 
         if (snapshot == null) return;
@@ -126,8 +139,36 @@ public sealed class LiveDatabasePersistenceService
         liveDb.SaveChanges();
     }
 
-    public async Task SaveFromLiveContextAsync(AppDbContext liveDb)
+    public void LoadIntoHubLiveContext(HubDbContext hubLiveDb)
     {
+        hubLiveDb.Database.EnsureCreated();
+
+        LiveDatabaseSnapshot? snapshot;
+        lock (_ioLock)
+        {
+            snapshot = ReadSnapshotUnsafe();
+        }
+
+        if (snapshot == null) return;
+        if (hubLiveDb.HubJobs.Any() || hubLiveDb.HubUsers.Any()) return;
+
+        if (snapshot.HubJobs.Count > 0) hubLiveDb.HubJobs.AddRange(snapshot.HubJobs);
+        if (snapshot.HubUsers.Count > 0) hubLiveDb.HubUsers.AddRange(snapshot.HubUsers);
+
+        if (snapshot.HubJobs.Count > 0 || snapshot.HubUsers.Count > 0)
+        {
+            hubLiveDb.SaveChanges();
+        }
+    }
+
+    public async Task SaveFromLiveContextAsync(AppDbContext liveDb, HubDbContext? hubLiveDb = null)
+    {
+        LiveDatabaseSnapshot? existing;
+        lock (_ioLock)
+        {
+            existing = ReadSnapshotUnsafe();
+        }
+
         var snapshot = new LiveDatabaseSnapshot
         {
             SavedAtUtc = DateTime.UtcNow,
@@ -141,22 +182,47 @@ public sealed class LiveDatabasePersistenceService
             BolLineItems = await liveDb.BolLineItems.AsNoTracking().OrderBy(x => x.Id).ToListAsync(),
             KittingLogs = (await liveDb.KittingLogs.AsNoTracking().OrderBy(x => x.Id).ToListAsync())
                 .Select(k => { k.LineItems = new List<KittingLineItem>(); return k; }).ToList(),
-            KittingLines = await liveDb.KittingLines.AsNoTracking().OrderBy(x => x.Id).ToListAsync()
+            KittingLines = await liveDb.KittingLines.AsNoTracking().OrderBy(x => x.Id).ToListAsync(),
+            HubJobs = hubLiveDb != null
+                ? await hubLiveDb.HubJobs.AsNoTracking().OrderBy(x => x.Id).ToListAsync()
+                : (existing?.HubJobs ?? new List<HubJobRecord>()),
+            HubUsers = hubLiveDb != null
+                ? await hubLiveDb.HubUsers.AsNoTracking().OrderBy(x => x.Id).ToListAsync()
+                : (existing?.HubUsers ?? new List<HubUserRecord>())
         };
 
-        var json = JsonSerializer.Serialize(snapshot, JsonOpts);
         lock (_ioLock)
         {
-            var dir = Path.GetDirectoryName(_snapshotPath);
-            if (!string.IsNullOrWhiteSpace(dir))
-            {
-                Directory.CreateDirectory(dir);
-            }
-            File.WriteAllText(_snapshotPath, json);
+            WriteSnapshotUnsafe(snapshot);
         }
     }
 
-    public async Task ClearLiveDatabaseAsync(AppDbContext liveDb, string? specificTableKey = null)
+    public async Task SaveFromHubLiveContextAsync(HubDbContext hubLiveDb, AppDbContext? liveDb = null)
+    {
+        if (liveDb != null)
+        {
+            await SaveFromLiveContextAsync(liveDb, hubLiveDb);
+            return;
+        }
+
+        LiveDatabaseSnapshot? existing;
+        lock (_ioLock)
+        {
+            existing = ReadSnapshotUnsafe();
+        }
+
+        var snapshot = existing ?? new LiveDatabaseSnapshot();
+        snapshot.SavedAtUtc = DateTime.UtcNow;
+        snapshot.HubJobs = await hubLiveDb.HubJobs.AsNoTracking().OrderBy(x => x.Id).ToListAsync();
+        snapshot.HubUsers = await hubLiveDb.HubUsers.AsNoTracking().OrderBy(x => x.Id).ToListAsync();
+
+        lock (_ioLock)
+        {
+            WriteSnapshotUnsafe(snapshot);
+        }
+    }
+
+    public async Task ClearLiveDatabaseAsync(AppDbContext liveDb, string? specificTableKey = null, HubDbContext? hubLiveDb = null)
     {
         if (string.IsNullOrWhiteSpace(specificTableKey) || string.Equals(specificTableKey, "all", StringComparison.OrdinalIgnoreCase))
         {
@@ -171,6 +237,13 @@ public sealed class LiveDatabasePersistenceService
             liveDb.ExpectedOrders.RemoveRange(await liveDb.ExpectedOrders.ToListAsync());
             await liveDb.SaveChangesAsync();
 
+            if (hubLiveDb != null)
+            {
+                hubLiveDb.HubJobs.RemoveRange(await hubLiveDb.HubJobs.ToListAsync());
+                hubLiveDb.HubUsers.RemoveRange(await hubLiveDb.HubUsers.ToListAsync());
+                await hubLiveDb.SaveChangesAsync();
+            }
+
             lock (_ioLock)
             {
                 if (File.Exists(_snapshotPath))
@@ -181,8 +254,23 @@ public sealed class LiveDatabasePersistenceService
             return;
         }
 
+        bool touchedHub = false;
         switch (specificTableKey.Trim().ToLowerInvariant())
         {
+            case "hubjobs":
+                if (hubLiveDb != null)
+                {
+                    hubLiveDb.HubJobs.RemoveRange(await hubLiveDb.HubJobs.ToListAsync());
+                    touchedHub = true;
+                }
+                break;
+            case "hubusers":
+                if (hubLiveDb != null)
+                {
+                    hubLiveDb.HubUsers.RemoveRange(await hubLiveDb.HubUsers.ToListAsync());
+                    touchedHub = true;
+                }
+                break;
             case "expectedorders":
                 liveDb.ExpectedOrders.RemoveRange(await liveDb.ExpectedOrders.ToListAsync());
                 break;
@@ -215,10 +303,14 @@ public sealed class LiveDatabasePersistenceService
         }
 
         await liveDb.SaveChangesAsync();
-        await SaveFromLiveContextAsync(liveDb);
+        if (touchedHub && hubLiveDb != null)
+        {
+            await hubLiveDb.SaveChangesAsync();
+        }
+        await SaveFromLiveContextAsync(liveDb, hubLiveDb);
     }
 
-    public async Task ResetTestDatabaseAsync(AppDbContext testDb)
+    public async Task ResetTestDatabaseAsync(AppDbContext testDb, HubDbContext? hubTestDb = null)
     {
         testDb.KittingLines.RemoveRange(await testDb.KittingLines.ToListAsync());
         testDb.KittingLogs.RemoveRange(await testDb.KittingLogs.ToListAsync());
@@ -232,6 +324,14 @@ public sealed class LiveDatabasePersistenceService
         await testDb.SaveChangesAsync();
 
         DbInitializer.Initialize(testDb);
+
+        if (hubTestDb != null)
+        {
+            hubTestDb.HubJobs.RemoveRange(await hubTestDb.HubJobs.ToListAsync());
+            hubTestDb.HubUsers.RemoveRange(await hubTestDb.HubUsers.ToListAsync());
+            await hubTestDb.SaveChangesAsync();
+            HubDbInitializer.Initialize(hubTestDb);
+        }
     }
 
     public sealed class LiveDatabaseSnapshot
@@ -246,5 +346,7 @@ public sealed class LiveDatabasePersistenceService
         public List<BolLineItem> BolLineItems { get; set; } = new();
         public List<KittingLogEntry> KittingLogs { get; set; } = new();
         public List<KittingLineItem> KittingLines { get; set; } = new();
+        public List<HubJobRecord> HubJobs { get; set; } = new();
+        public List<HubUserRecord> HubUsers { get; set; } = new();
     }
 }

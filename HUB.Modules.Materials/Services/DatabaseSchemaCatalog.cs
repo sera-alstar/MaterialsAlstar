@@ -49,6 +49,8 @@ public sealed class DatabaseSchemaCatalog
 
     public IReadOnlyList<DatabaseTableDescriptor> Tables { get; } = new[]
     {
+        new DatabaseTableDescriptor("HubJobs", "HubJobs (AlstarHUB Global Job Log)", "AlstarHUB — Global Job Log", "6-Digit Job # (e.g. 251078) + Suffixes (C/L/A/B/S/U/Z)", "Enterprise-wide AlstarHUB Active Job directory tracking 6-digit Contract/Job #s, Client, PM, Project Controller, Build Region (AB/BC/SK/USA), LSD/Site, Status & GSID tracker links."),
+        new DatabaseTableDescriptor("HubUsers", "HubUsers (AlstarHUB Global User Log)", "AlstarHUB — Global User Log", "Unique UserKey + @alstargroup.ca Email", "Enterprise-wide AlstarHUB Employee & RBAC directory managing department access, yard assignments, SCM permissions, Custody Exit, and QA/Materials Audit approvals."),
         new DatabaseTableDescriptor("ExpectedOrders", "ExpectedOrders (Ordering / Expected Receiving)", "Receiving Log — Expected Receiving", "ORD-{Job6}-{AS|CS}-{YardCode}-{Seq4}", "Stores upstream Ordering Dashboard requests managed by PC/PM, Drafting, and SCM. Feeds the Expected Receiving 3-Day Window, Overdue, and Future queues."),
         new DatabaseTableDescriptor("ReceivingLogs", "ReceivingLogs (Inspection Header)", "Inspection Log — Ready to be Received", "INS-{Job6}-{AS|CS|IY}-{YardCode}-{Seq4}", "Dock check-in / unload records representing physical trucks landed in a yard ready for receiver count and QA inspection."),
         new DatabaseTableDescriptor("InspectionLines", "InspectionLines (Inspection Line Items)", "Inspection Log Line Items", "Child of ReceivingLogs (InspectionId + OrderId)", "Per-line BOM quantities ordered, previously received, due, received this shipment, Heat #, and bin storage location."),
@@ -249,6 +251,182 @@ public sealed class DatabaseSchemaCatalog
         void Add(string tableKey, string tableDisp, string field, string disp, string type, bool req, bool autoId, string desc, string usage, params string[] aliases)
             => list.Add(new DatabaseFieldDescriptor(tableKey, tableDisp, field, disp, type, req, autoId, desc, usage, aliases));
 
+        // 0A. HubJobs (AlstarHUB Global Job Log)
+        const string tHubJob = "HubJobs";
+        const string tdHubJob = "HubJobs (Global Job Log)";
+        Add(tHubJob, tdHubJob, "JobNumber", "6-Digit Job #", "String", true, false,
+            "Strictly 6-digit Alstar Contract / Job Number (e.g. 251078). Trailing suffix letters (C, L, A, B, S, U, Z) are automatically stripped into ActiveSuffixes / RegionSuffix.",
+            "AlstarHUB Global Job Log, Client -> Job top-bar filter, and all departmental modules.",
+            "PROJECT NUMBER", "Project #", "Job #", "JobNumber");
+        Add(tHubJob, tdHubJob, "ActiveSuffixes", "Active Suffixes (C/L/A/B/S/U/Z)", "String", false, false,
+            "Billing/ordering suffixes associated with this 6-digit job: C (Calgary/Fulton Shop), L (Leduc), A/B/S/U (Field AB/BC/SK/USA), Z (Internal Capex).",
+            "Global Job Log multi-scope Shop/Field billing visibility.",
+            "ActiveSuffixes", "Suffix", "Suffixes");
+        Add(tHubJob, tdHubJob, "ClientName", "Client (Short Name)", "String", true, false,
+            "Normalized client display name (e.g. CNRL, Cenovus, CONOCO, Enbridge, AltaGas, AOC, Suncor).",
+            "Global Client -> Job filter & module reporting grouping.",
+            "CLIENT", "Client (Manual)", "ClientName", "Client");
+        Add(tHubJob, tdHubJob, "ClientLegalName", "Client Legal / AUTO Name", "String", false, false,
+            "Full legal or engineering 'c/o' client name (e.g. Cenovus Energy c/o Tetranex Solutions Inc).",
+            "Global Job Log & BOL customer headers.",
+            "Client (AUTO)", "ClientLegalName", "Legal Client");
+        Add(tHubJob, tdHubJob, "ProjectName", "Project Name", "String", false, false,
+            "Official project title from the Alstar Job Board.",
+            "Global Job Log header & executive dashboards.",
+            "PROJECT NAME", "ProjectName", "Description");
+        Add(tHubJob, tdHubJob, "Status", "Job Status", "String", false, false,
+            "Job Board lifecycle status: 'New', 'Active', 'Soft Closed', 'Hard Closed', or 'On Hold'.",
+            "Filters active vs closed projects across AlstarHUB.",
+            "STATUS", "Status");
+        Add(tHubJob, tdHubJob, "ProjectManager", "Project Manager", "String", false, false,
+            "Assigned Project Manager from the Alstar Job Board.",
+            "Global Job Log, Ordering Dashboard & Error Log escalation.",
+            "PROJECT PM", "CONTRACT PM", "Project Manager", "ProjectManager");
+        Add(tHubJob, tdHubJob, "ProjectController", "Project Controller", "String", false, false,
+            "Assigned Project Controller managing cost/LEM tracking.",
+            "Global Job Log & Administration / Estimating coordination.",
+            "PROJECT CONTROLLER", "ProjectController", "Controller");
+        Add(tHubJob, tdHubJob, "ProjectLocation", "Project Location", "String", false, false,
+            "Primary work location from Job Board (Shop Calgary, Shop Leduc, Field AB, Field BC, Field SK).",
+            "Global Job Log shop/field split & region inference.",
+            "PROJECT LOCATION", "ProjectLocation", "Location");
+        Add(tHubJob, tdHubJob, "ProvinceOrCountry", "Province / Country", "String", false, false,
+            "Project build province or country: 'Alberta', 'BC', 'Saskatchewan', or 'United States'.",
+            "Global Job Log geographic grouping & site suffix mapping (A/B/S/U).",
+            "Province", "Country", "ProvinceOrCountry");
+        Add(tHubJob, tdHubJob, "RegionSuffix", "Region Suffix (A/B/S/U)", "String", false, false,
+            "Site ordering suffix code: A (Alberta), B (BC), S (Saskatchewan), U (United States).",
+            "Direct-to-site ordering & VISTA region billing.",
+            "RegionSuffix", "Region Code");
+        Add(tHubJob, tdHubJob, "PrimaryYard", "Primary Shop Yard", "String", false, false,
+            "Default fabricating/receiving yard ('Shep North', 'Shep South', 'Fulton', 'Leduc').",
+            "Global Job Log yard affinity.",
+            "PrimaryYard", "Primary Yard", "Yard");
+        Add(tHubJob, tdHubJob, "ProjectWorkType", "Project Work Type", "String", false, false,
+            "Discipline scope (Pipe Fabrication, Module Fabrication & Construction, Field Work, etc.).",
+            "Global Job Log & Fabrication planning.",
+            "PROJECT WORK TYPE", "ProjectWorkType", "Work Type");
+        Add(tHubJob, tdHubJob, "JobBoardType", "Job Board Type", "String", false, false,
+            "Commercial award type (BID AWARD, T&M, CAPEX, etc.).",
+            "Global Job Log & Estimating.",
+            "JOB BOARD 'TYPE'", "JobBoardType");
+        Add(tHubJob, tdHubJob, "LsdLocation", "LSD / Site Coordinates", "String", false, false,
+            "Legal Subdivision (LSD) field coordinates (e.g. LSD 06-27-67-3-W4M).",
+            "Global Job Log & Shipping BOL site delivery instructions.",
+            "LSD", "LsdLocation", "Field Location");
+        Add(tHubJob, tdHubJob, "SiteSupervisor", "Field Supervisor", "String", false, false,
+            "Assigned field construction supervisor.",
+            "Global Job Log & Field Receiving coordination.",
+            "SUPERVISOR", "SiteSupervisor");
+        Add(tHubJob, tdHubJob, "EstimateNumber", "Estimate / Quote #", "String", false, false,
+            "Originating Estimate # (e.g. Q26-1128).",
+            "Global Job Log -> Estimating module linkage.",
+            "ESTIMATE NUMBER", "EstimateNumber", "Estimate");
+        Add(tHubJob, tdHubJob, "ContractNumber", "Contract #", "String", false, false,
+            "Base 6-digit contract number.",
+            "Global Job Log reconciliation.",
+            "CONTRACT NUMBER", "ContractNumber");
+        Add(tHubJob, tdHubJob, "ShopChargeType", "Shop Charge Type", "String", false, false,
+            "Shop billing model (Lump Sum, Unit Rate, T&M).",
+            "Global Job Log commercial terms.",
+            "Shop Charge Type", "ShopChargeType");
+        Add(tHubJob, tdHubJob, "FieldChargeType", "Field Charge Type", "String", false, false,
+            "Field billing model (Force Account | Cost Plus, Lump Sum, N/A).",
+            "Global Job Log commercial terms.",
+            "Field Charge Type", "FieldChargeType");
+        Add(tHubJob, tdHubJob, "ActiveDate", "Active Date", "DateTime", false, false,
+            "Date the job moved to Active status.",
+            "Global Job Log timeline.",
+            "2. Active Date", "Active Date", "ActiveDate", "1. Job Board Creation Date");
+        Add(tHubJob, tdHubJob, "ProjectGroupEmail", "Project Group Email", "String", false, false,
+            "Shared @alstargroup.ca distribution list for project alerts.",
+            "Global Job Log & automated notifications.",
+            "Project Group Email Address", "ProjectGroupEmail", "Group Email");
+        Add(tHubJob, tdHubJob, "ClientContactName", "Client Contact Name", "String", false, false,
+            "Primary client engineering/project representative.",
+            "Global Job Log & Error Log client escalation.",
+            "Client Contact Name", "ClientContactName");
+        Add(tHubJob, tdHubJob, "SiteName", "Site / Facility Label", "String", false, false,
+            "Friendly facility or pad destination description.",
+            "Global Job Log & Shipping destination defaults.",
+            "SiteName", "Site Name");
+        Add(tHubJob, tdHubJob, "GsidMmtId", "MMT Google Sheet ID", "String", false, false,
+            "Linked Material Management Tracker Google Sheet ID.",
+            "Global Job Log & Google Sheets Sync quick-link.",
+            "MMT ID string", "GsidMmtId");
+        Add(tHubJob, tdHubJob, "GsidQcprId", "QCPR Google Sheet ID", "String", false, false,
+            "Linked QC Pressure Release tracker Google Sheet ID.",
+            "Global Job Log & Audit Log reference.",
+            "QCPR ID string", "GsidQcprId");
+        Add(tHubJob, tdHubJob, "GsidInvId", "Inventory Google Sheet ID", "String", false, false,
+            "Linked Inventory Google Sheet ID.",
+            "Global Job Log reference.",
+            "INV ID String", "GsidInvId");
+        Add(tHubJob, tdHubJob, "Notes", "Job Notes", "String", false, false,
+            "General administrative or setup notes for the job.",
+            "Global Job Log.",
+            "Notes");
+
+        // 0B. HubUsers (AlstarHUB Global User Log)
+        const string tHubUser = "HubUsers";
+        const string tdHubUser = "HubUsers (Global User Log)";
+        Add(tHubUser, tdHubUser, "UserKey", "User Key (ID)", "String", false, true,
+            "Unique slug identifier (e.g. 'shep-north-receiver'). Auto-generated from name if omitted.",
+            "Persona resolution, claims mapping & audit trails.",
+            "UserKey", "User ID", "Username");
+        Add(tHubUser, tdHubUser, "EmployeeCode", "Employee #", "String", false, false,
+            "Alstar payroll/HR employee identifier (e.g. ALS-1001).",
+            "Global User Log & Timeclock integration.",
+            "EmployeeCode", "Employee #", "Emp ID");
+        Add(tHubUser, tdHubUser, "DisplayName", "Full Name", "String", true, false,
+            "Employee full display name.",
+            "All AlstarHUB sign-offs, Audit Logs, and Kitting/Receiving attribution.",
+            "DisplayName", "Full Name", "Employee Name", "User Name");
+        Add(tHubUser, tdHubUser, "Email", "Work Email (@alstargroup.ca)", "String", true, false,
+            "Corporate Google Workspace email address.",
+            "Google SSO authentication & notifications.",
+            "Email", "Work Email", "Email Address");
+        Add(tHubUser, tdHubUser, "RoleCategory", "Role Category", "String", true, false,
+            "Primary RBAC role: DevAdmin, IT, HR, Payroll, Estimating, AccountsPayable, Fabrication, SCM, PM, Drafting, QA, Admin, Unloader, Receiver, Kitter.",
+            "Controls module visibility and action permissions across AlstarHUB.",
+            "RoleCategory", "Role Category", "Role");
+        Add(tHubUser, tdHubUser, "RoleTitle", "Job Title", "String", false, false,
+            "Descriptive organizational role title.",
+            "Employee badge & Global User Log.",
+            "RoleTitle", "Title", "Position");
+        Add(tHubUser, tdHubUser, "Department", "Department", "String", false, false,
+            "Primary department ('Materials & Logistics', 'Dev & IT (All Modules)', 'HR & Payroll', 'Estimating & AP', 'Shop Fabrication').",
+            "Global User Log filtering.",
+            "Department");
+        Add(tHubUser, tdHubUser, "AssignedYard", "Assigned Yard", "String", false, false,
+            "Assigned Materials yard ('Shep North', 'Shep South', 'Fulton', 'Leduc') or blank for Global/HQ.",
+            "Restricts yard floor operations & approvals.",
+            "AssignedYard", "Assigned Yard", "Yard");
+        Add(tHubUser, tdHubUser, "AllowedModulesCsv", "Allowed Modules CSV", "String", false, false,
+            "Comma-separated authorized HUB module keys (materials, ithelpdesk, administration, estimating, fabrication).",
+            "Module launcher visibility.",
+            "AllowedModulesCsv", "Allowed Modules", "Modules");
+        Add(tHubUser, tdHubUser, "CanManageScmOrders", "Can Manage SCM Orders", "Boolean", false, false,
+            "True if user can release POs and manage vendor schedules on Ordering Dashboard.",
+            "Ordering Dashboard RBAC.",
+            "CanManageScmOrders");
+        Add(tHubUser, tdHubUser, "CanApproveDepartmentExit", "Can Approve Custody Exit", "Boolean", false, false,
+            "True ONLY for Yard Admin or DevAdmin to authorize out-of-department kitting exits.",
+            "Kitting Log & Shipping custody-exit gate.",
+            "CanApproveDepartmentExit");
+        Add(tHubUser, tdHubUser, "CanApproveQaAudit", "Can Approve QA Audit", "Boolean", false, false,
+            "True for QA Lead or DevAdmin to release pressurized shipments to VISTA.",
+            "Audit Log QA gate.",
+            "CanApproveQaAudit");
+        Add(tHubUser, tdHubUser, "IsActive", "Active Account", "Boolean", false, false,
+            "True if employee login is active.",
+            "Deactivates departed employees without losing historical audit names.",
+            "IsActive", "Active");
+        Add(tHubUser, tdHubUser, "Notes", "User Notes", "String", false, false,
+            "HR/IT provisioning notes.",
+            "Global User Log.",
+            "Notes");
+
         // 1. ExpectedOrders
         const string tExp = "ExpectedOrders";
         const string tdExp = "ExpectedOrders (Expected Receiving)";
@@ -256,12 +434,16 @@ public sealed class DatabaseSchemaCatalog
             "Canonical Ordering Dashboard ID: ORD-{Job6}-{AS|CS}-{YardCode}-{Seq4} (e.g. ORD-251078-AS-SN-0001). Auto-generated if omitted.",
             "Ordering Dashboard -> Receiving Log (Expected Receiving) -> 1:Many child records in Inspection Log, Error Log, and Inventory Log.",
             "Order ID", "OrderId", "ORD ID", "Unique Order ID");
-        Add(tExp, tdExp, "JobNumber", "Job #", "String", true, false,
-            "Alstar job number (e.g. 251078C or 251078). Used in Global Job scope filtering and canonical ID generation.",
+        Add(tExp, tdExp, "JobNumber", "Job # (6-Digit)", "String", true, false,
+            "Strictly 6-digit Alstar job number (e.g. 251078). Legacy suffix letters (C, L, A, B, S, U) are automatically cleaned and captured in OrderSuffix.",
             "All modules (Global Client/Job bar, Receiving Log, Inspection Log, Inventory, Kitting, Shipping).",
             "Job", "Job #", "JobNumber", "Job Number");
+        Add(tExp, tdExp, "OrderSuffix", "Location / Billing Suffix", "String", false, false,
+            "Order billing/location code: C (Shep North/Shep South/Fulton), L (Leduc), A (Alberta Site), B (BC Site), S (Saskatchewan Site), U (US Site).",
+            "Decouples yard/province billing code from the 6-digit Job # and forms JpKey.",
+            "OrderSuffix", "Location Suffix", "Job Suffix");
         Add(tExp, tdExp, "PoNumber", "PO #", "String", true, false,
-            "Purchase Order number managed by SCM (e.g. 0435 or C0015). Combined with Job # to form legacy JP Key.",
+            "Required for Alstar Supplied ('AS') orders in Ordered stage (optional for Requested/Quoting or Client-Supplied 'CS'). Legacy prefixes like 251078C0435 or C0015 auto-clean to digits.",
             "Expected Receiving -> Inspection Log check-in -> Error Log & Inventory ledger PO reference.",
             "PO", "PO #", "PO Number", "PoNumber", "PO (Write over / Pulls from Rec Log)");
         Add(tExp, tdExp, "PurchaserType", "Purchaser Type (AS / CS)", "String", false, false,
@@ -276,22 +458,26 @@ public sealed class DatabaseSchemaCatalog
             "Full receiving yard name: 'Shep North', 'Shep South', 'Fulton', or 'Leduc'. Determines which yard crew sees the expected shipment.",
             "Yard persona visibility filter across Expected Receiving and Inspection Log.",
             "Destination Yard", "Yard", "YardName", "Ship To Yard", "DestinationYard");
-        Add(tExp, tdExp, "VendorName", "Vendor / Supplier", "String", false, false,
-            "Vendor or supplier fulfilling the order (e.g. Comco Pipe and Supply Company, Spartan Controls).",
+        Add(tExp, tdExp, "VendorName", "Vendor / Supplier", "String", true, false,
+            "Required vendor or supplier fulfilling the order (optional only during Requested/Quoting stages).",
             "Expected Receiving filter dropdown -> copied onto Inspection Log and Error Log.",
             "Vendor", "Supplier", "VendorName", "Vendor (Write over / Pulls from Rec Log)");
         Add(tExp, tdExp, "PackingSlipNumber", "Packing List / Slip #", "String", false, false,
             "Supplier packing slip number(s) recorded when known or updated on arrival.",
             "Expected Receiving -> Inspection Log packing slip validation -> Inventory Form #.",
             "Packing List", "Packing Slip", "PackingSlipNumber", "PS #");
-        Add(tExp, tdExp, "LoadType", "Load Type", "String", false, false,
-            "Material group classification (e.g. Pipe, Valves, Flanges & Fittings, SNG, Instrumentation, Supports).",
+        Add(tExp, tdExp, "LoadType", "Load Type", "String", true, false,
+            "Required material group classification (Pipe, Valves, Flanges & Fittings, SNG, Instrumentation, Supports, Assembly, Other). Auto-cleans legacy terms like 'P&F' or 'Bulk, Valves'; rejects #REF! and Structural Steel.",
             "Expected Receiving filter & unload modal default -> Inspection Log & Inventory category.",
-            "Load Type", "Shipment Nature", "LoadType", "Category");
+            "Load Type", "Shipment Nature", "LoadType", "Category", "Commodity");
         Add(tExp, tdExp, "OrderDate", "Order Date", "DateTime", false, false,
             "Date SCM placed or released the purchase order.",
             "Expected Receiving timeline metadata and lead-time tracking.",
             "Date", "Order Date", "OrderDate");
+        Add(tExp, tdExp, "ActualArrivalDate", "Actual Arrival Date", "DateTime", false, false,
+            "Timestamp pulled from Receiving Log when shipment physically landed.",
+            "Updates YardStatus to Landed in Yard upon historical import.",
+            "Actual Arrival", "Actual Arrival (Pulls from Rec Log)", "ActualArrivalDate");
         Add(tExp, tdExp, "NextExpectedReceivingDate", "Next Expected Receiving Date", "DateTime", false, false,
             "Next truck/partial delivery ETA managed by SCM. Takes priority over Expected Fulfillment Date in 3-Day Window / Overdue / Future queues.",
             "Expected Receiving primary EffectiveExpectedDate schedule driver.",
@@ -331,11 +517,11 @@ public sealed class DatabaseSchemaCatalog
         Add(tExp, tdExp, "IsStructural", "Structural Steel Flag", "Boolean", false, false,
             "Marks structural steel deliveries (excluded from CNRL 251078 non-structural receiving scope).",
             "Domain guardrail filtering structural steel out of standard piping queues.",
-            "Structural", "IsStructural");
+            "Structural", "IsStructural", "Previous Arrival Details (Structural)");
         Add(tExp, tdExp, "Notes", "Order Notes", "String", false, false,
             "Free-text special instructions, tag callouts, or PO header notes from Ordering Dashboard.",
             "Visible in Expected Receiving table and Check-In modal.",
-            "Notes", "PO Header", "Comments", "Notes");
+            "Notes", "PO Header", "Comments", "Notes", "Previous Arrival Details");
         Add(tExp, tdExp, "OrderStage", "Order Lifecycle Stage", "String", false, false,
             "Upstream status on Ordering Dashboard: 'Requested', 'Quoting', 'Ordered', 'Direct to Site', or 'Cancelled'. Only 'Ordered' yard orders appear in Expected Receiving.",
             "Gates visibility between Ordering Dashboard (SCM / PM / Drafting) and Receiving Log (Expected Receiving).",
@@ -368,10 +554,14 @@ public sealed class DatabaseSchemaCatalog
             "Links this physical dock arrival back to its parent ExpectedOrder (ORD-...) in a 1-to-Many relationship.",
             "Inspection Log -> Expected Receiving traceability & partial delivery reconciliation.",
             "Order ID", "OrderId", "Upstream Order");
-        Add(tRec, tdRec, "JobNumber", "Job #", "String", false, false,
-            "Alstar job number (nullable for blind/unidentified client-supplied arrivals until verified by Admin).",
+        Add(tRec, tdRec, "JobNumber", "Job # (6-Digit)", "String", false, false,
+            "6-digit Alstar job number (nullable for blind/unidentified client-supplied arrivals until verified by Admin).",
             "Global Job filter, JP Key fallback, and INS-... ID generation.",
             "Job", "Job #", "JobNumber");
+        Add(tRec, tdRec, "OrderSuffix", "Location Suffix", "String", false, false,
+            "Order location suffix code (C, L, A, B, S, U).",
+            "Forms canonical JpKey alongside 6-digit Job # and PO #.",
+            "OrderSuffix", "Job Suffix");
         Add(tRec, tdRec, "PoNumber", "PO #", "String", true, false,
             "PO number on the carrier BOL/Packing Slip (or inbound BOL # for inter-yard shuttles).",
             "Inspection Log grouping, line item loading, and Error Log linkage.",
@@ -455,11 +645,12 @@ public sealed class DatabaseSchemaCatalog
             "Error ID", "ErrorId");
         Add(tErr, tdErr, "OrderId", "Upstream Order ID", "String", false, false, "Parent ORD-... order ID associated with the discrepancy.", "Cross-log link back to Expected Receiving.", "Order ID", "OrderId");
         Add(tErr, tdErr, "InspectionId", "Upstream Inspection ID", "String", false, false, "Parent INS-... inspection ID where discrepancy was discovered.", "Cross-log link back to Inspection Log.", "Inspection ID", "InspectionId");
-        Add(tErr, tdErr, "JobNumber", "Job #", "String", false, false, "Project job number.", "Global Job scope filtering on Error Log.", "Job", "JobNumber");
+        Add(tErr, tdErr, "JobNumber", "Job # (6-Digit)", "String", true, false, "6-digit project job number.", "Global Job scope filtering on Error Log.", "Job", "JobNumber");
+        Add(tErr, tdErr, "OrderSuffix", "Location Suffix", "String", false, false, "Billing/location suffix code (C/L/A/B/S/U).", "Error Log JpKey normalization.", "OrderSuffix");
         Add(tErr, tdErr, "PoNumber", "PO #", "String", false, false, "Affected Purchase Order or inter-yard BOL #.", "Error grouping & search.", "PO", "PoNumber");
         Add(tErr, tdErr, "VendorName", "Vendor Name", "String", false, false, "Responsible vendor or origin yard.", "Vendor escalation & filtering.", "Vendor", "VendorName");
         Add(tErr, tdErr, "PackingSlipNumber", "Packing Slip #", "String", false, false, "Packing slip on discrepant load.", "Error audit evidence.", "Packing Slip", "PackingSlipNumber");
-        Add(tErr, tdErr, "ErrorType", "Error Type", "String", false, false, "Quantity Shortage, Quantity Overage, Damaged Goods, Description Mismatch, Missing MTR / Paperwork, Spec / Quality Issue.", "Error Log category filter & quarantine decision.", "Error Type", "ErrorType");
+        Add(tErr, tdErr, "ErrorType", "Error Type", "String", true, false, "Quantity Shortage, Quantity Overage, Damaged Goods, Description Mismatch, Missing MTR / Paperwork, Spec / Quality Issue.", "Error Log category filter & quarantine decision.", "Error Type", "ErrorType");
         Add(tErr, tdErr, "ErrorDescription", "Error Description", "String", true, false, "Detailed explanation of the physical or paperwork discrepancy.", "Shown in Error Log queue and quarantine MaterialItem notes.", "Error Description", "Description", "ErrorDescription");
         Add(tErr, tdErr, "Severity", "Severity", "String", false, false, "High, Medium, or Low.", "Error Log priority badge & sort.", "Severity");
         Add(tErr, tdErr, "BomId", "BOM ID", "String", false, false, "Affected BOM code.", "Traceability search & Quarantine Inventory linkage.", "BOM ID", "BomId");
@@ -490,7 +681,8 @@ public sealed class DatabaseSchemaCatalog
         Add(tMat, tdMat, "SourceMaterialItemId", "Parent Stock Item FK", "Int32", false, false, "Self-referencing FK linking Staged, Kitted // Issued, Outbound, or Shipped child rows back to origin stock MaterialItem.", "End-to-end ledger lineage from receipt to kit & dispatch.", "SourceMaterialItemId");
         Add(tMat, tdMat, "IsPressurized", "Pressurized Classification", "Boolean", false, false, "True for Pipe, Flanges, Fittings, and Valves unless overridden by Admin.", "Gates kitting eligibility until QA approval or client pre-approval override.", "IsPressurized");
         Add(tMat, tdMat, "IsQaApproved", "QA Approved Flag", "Boolean", false, false, "True once QA Lead approves pressurized item in Audit Log (or automatically for non-pressurized).", "Unlocks Kitting Pick Lists for pressurized inventory.", "IsQaApproved");
-        Add(tMat, tdMat, "JobNumber", "Job #", "String", true, false, "Alstar job # (e.g. 251078C).", "Inventory Job scope & single-job Pick List validation.", "Job", "Job #", "JobNumber");
+        Add(tMat, tdMat, "JobNumber", "Job # (6-Digit)", "String", true, false, "6-digit Alstar job # (e.g. 251078).", "Inventory Job scope & single-job Pick List validation.", "Job", "Job #", "JobNumber");
+        Add(tMat, tdMat, "OrderSuffix", "Location Suffix", "String", false, false, "Order location suffix (C/L/A/B/S/U).", "Inventory JpKey reconciliation.", "OrderSuffix");
         Add(tMat, tdMat, "PoNumber", "PO #", "String", false, false, "Purchase order or BOL reference on ledger row.", "Inventory transaction audit.", "PO", "PoNumber");
         Add(tMat, tdMat, "BomId", "BOM ID", "String", true, false, "Material BOM code (e.g. CNRL-CSS-026, FLG2-1RFWNST350). Primary rollup key within (Yard, Job).", "Inventory BOM Rollup grouping, Kitting stock match, and Traceability.", "BOMID", "BOM ID", "BomId");
         Add(tMat, tdMat, "Description", "Item Description", "String", true, false, "Full technical item description.", "Displayed in Inventory Rollup, Cart Pick Builder, Kitting, and BOLs.", "Item Description", "Description");
@@ -520,10 +712,14 @@ public sealed class DatabaseSchemaCatalog
             "Canonical BOL / Pick List ID: BOL-{Job6}-{OriginYardCode}-{DestCode}-{Seq4} (e.g. BOL-251078-SN-S-0001). Auto-generated if blank.",
             "Shared primary key across Kitting Log (packing slip) & Shipping Log, plus inter-yard transfer PO #.",
             "BOL #", "BOL Number", "BolNumber");
-        Add(tBol, tdBol, "JobNumber", "Job #", "String", true, false,
-            "Single Job # enforced for all lines on the BOL.",
+        Add(tBol, tdBol, "JobNumber", "Job # (6-Digit)", "String", true, false,
+            "Single 6-digit Job # enforced for all lines on the BOL.",
             "Global Job filter, single-job Pick List validation, and BOL-... generation.",
             "Job", "Job #", "JobNumber");
+        Add(tBol, tdBol, "OrderSuffix", "Location Suffix", "String", false, false,
+            "Origin yard/site suffix code (C/L/A/B/S/U).",
+            "BOL location metadata.",
+            "OrderSuffix");
         Add(tBol, tdBol, "OriginYard", "Origin Yard", "String", false, false,
             "Dispatching yard ('Shep North', 'Shep South', 'Fulton', 'Leduc').",
             "Inventory stock deduction yard & Yard Persona scoping.",
@@ -536,7 +732,7 @@ public sealed class DatabaseSchemaCatalog
             "Driver / External Client, Driver / Inter-Yard, Assembly, Fabrication, Hydro, Structural, Paint, QA, or Subcontractor.",
             "Controls Materials Department custody exit approval vs Driver dispatch.",
             "Destination Department", "DestinationDepartment");
-        Add(tBol, tdBol, "ShipTo", "Ship To", "String", false, false, "Client site, yard address, or shop lead receiving custody.", "Printed on BOL & Shipping table.", "Ship To", "ShipTo");
+        Add(tBol, tdBol, "ShipTo", "Ship To", "String", true, false, "Client site, yard address, or shop lead receiving custody.", "Printed on BOL & Shipping table.", "Ship To", "ShipTo");
         Add(tBol, tdBol, "Type", "Load Type", "String", false, false, "Shiploose, Assembly, or Department Issue.", "Required on Pick List modal & displayed on Shipping / Kitting.", "Load Type", "Type");
         Add(tBol, tdBol, "Priorities", "Priorities (Optional)", "String", false, false, "Optional project priority tags (e.g. 1, 21, 501).", "Shipping filter & BOL manifest header.", "Priorities");
         Add(tBol, tdBol, "ControlNumber", "Control #", "String", false, false, "Optional fabrication control identifier (e.g. 4012A, 13011A.1).", "BOL manifest & Ctrl+K search.", "Control #", "ControlNumber");
@@ -560,7 +756,8 @@ public sealed class DatabaseSchemaCatalog
         const string tKit = "KittingLogs";
         const string tdKit = "KittingLogs (Kitting Headers)";
         Add(tKit, tdKit, "BolNumber", "BOL Number", "String", false, true, "Shared BOL-... Pick List number.", "Kitting Log primary display key.", "BOL #", "BolNumber");
-        Add(tKit, tdKit, "JobNumber", "Job #", "String", true, false, "Single job number for pick list.", "Job scoping on Kitting Log.", "Job", "JobNumber");
+        Add(tKit, tdKit, "JobNumber", "Job # (6-Digit)", "String", true, false, "Single 6-digit job number for pick list.", "Job scoping on Kitting Log.", "Job", "JobNumber");
+        Add(tKit, tdKit, "OrderSuffix", "Location Suffix", "String", false, false, "Yard billing suffix code.", "Kitting location metadata.", "OrderSuffix");
         Add(tKit, tdKit, "OriginYard", "Origin Yard", "String", false, false, "Yard where kitting occurs.", "Kitter persona filtering.", "Origin Yard", "OriginYard");
         Add(tKit, tdKit, "DestinationDepartment", "Destination Department", "String", false, false, "Receiving department or Driver queue.", "Custody exit workflow routing.", "Destination Department", "DestinationDepartment");
         Add(tKit, tdKit, "ShipTo", "Ship To", "String", false, false, "Target destination label.", "Displayed on Kitting Log & custody trail.", "Ship To", "ShipTo");

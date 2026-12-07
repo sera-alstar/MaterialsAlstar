@@ -303,8 +303,8 @@
 
                     <div class="row g-3 mb-3">
                         <div class="col-md-3">
-                            <label class="form-label small fw-bold">Job # <span class="text-danger">*</span></label>
-                            <input type="text" name="jobNumber" id="createJobInput" list="activeJobsDatalist" class="form-control form-control-sm font-monospace" required placeholder="e.g. 251078C" oninput="updateCreateIdPreview()" />
+                            <label class="form-label small fw-bold">Job # (6 Digits) <span class="text-danger">*</span></label>
+                            <input type="text" name="jobNumber" id="createJobInput" list="activeJobsDatalist" class="form-control form-control-sm font-monospace" required maxlength="6" placeholder="e.g. 251078" oninput="updateCreateIdPreview()" />
                             <datalist id="activeJobsDatalist">
                                 @foreach (var j in Model.JobSuggestions)
                                 {

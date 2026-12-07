@@ -170,6 +170,56 @@
         </div>
     </section>
 
+    <!-- Section 1B: Enterprise Directories & Data Governance -->
+    @if (Model.GlobalDirectoryCards.Any())
+    {
+        <section id="hubGlobalDirectories" class="mt-4">
+            <div class="hub-section-heading">
+                <div>
+                    <h2 class="h5 fw-bold mb-0"><i class="bi bi-building-gear text-info me-2"></i>Enterprise Directories &amp; Data Governance</h2>
+                    <div class="small text-muted">Shared AlstarHUB global tables (<code>hub_jobs</code>, <code>hub_users</code>) and cross-module Data Studio.</div>
+                </div>
+                <span class="badge bg-info-subtle text-info-emphasis border border-info-subtle">
+                    HUB Global Layer
+                </span>
+            </div>
+
+            <div class="hub-modules-grid">
+                @foreach (var dir in Model.GlobalDirectoryCards)
+                {
+                    <div class="hub-module-card @(dir.IsInstalledAndActive ? "hub-module-active" : "hub-module-preview")" style="border-top: 4px solid @dir.AccentColor;">
+                        <div>
+                            <div class="d-flex justify-content-between align-items-start gap-2 mb-2">
+                                <div class="d-flex align-items-center gap-3">
+                                    <span class="hub-module-icon" style="background: rgba(148, 163, 184, 0.16); color: @dir.AccentColor;">
+                                        <i class="bi @dir.IconClass"></i>
+                                    </span>
+                                    <div>
+                                        <div class="d-flex flex-wrap align-items-center gap-2">
+                                            <h3 class="h6 fw-bold mb-0">@dir.DisplayName</h3>
+                                            <span class="badge @(dir.IsInstalledAndActive ? "bg-success-subtle text-success border border-success-subtle" : "bg-secondary-subtle text-secondary-emphasis border")">@dir.StatusBadge</span>
+                                        </div>
+                                        <div class="small text-muted mt-1">@dir.PrimaryMetricText</div>
+                                    </div>
+                                </div>
+                                @if (dir.IsInstalledAndActive)
+                                {
+                                    <a asp-controller="@dir.EntryController" asp-action="@dir.EntryAction" class="btn btn-outline-primary btn-sm fw-semibold text-nowrap">
+                                        Open <i class="bi bi-arrow-right ms-1"></i>
+                                    </a>
+                                }
+                            </div>
+                            <p class="small text-muted mb-2">@dir.Description</p>
+                        </div>
+                        <div class="d-flex justify-content-between align-items-center pt-2 border-top small text-muted">
+                            <span class="text-truncate" title="@dir.AllowedRolesSummary"><i class="bi bi-shield-check me-1"></i>@dir.AllowedRolesSummary</span>
+                        </div>
+                    </div>
+                }
+            </div>
+        </section>
+    }
+
     <!-- Section 2: Personalized Module KPI Widgets (IHUBModule.GetDashboardWidgets) -->
     <section id="hubWidgetsGrid">
         <div class="hub-section-heading">

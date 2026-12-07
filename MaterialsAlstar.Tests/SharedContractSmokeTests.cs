@@ -234,7 +234,7 @@ public class SharedContractSmokeTests
         Assert.False(string.IsNullOrWhiteSpace(module.IconClass));
 
         var menus = module.GetMenuItems().ToList();
-        Assert.Equal(11, menus.Count);
+        Assert.Equal(10, menus.Count);
         Assert.Equal(
             new[]
             {
@@ -247,13 +247,12 @@ public class SharedContractSmokeTests
                 "InventoryLog",
                 "KittingLog",
                 "Shipping",
-                "Materials",
-                "DeveloperDatabase"
+                "Materials"
             },
             menus.Select(m => m.Controller).ToArray());
         Assert.All(menus, m => Assert.Equal("Index", m.Action));
         Assert.Equal("DevAdmin", menus.Single(m => m.Controller == "Materials").RequiredRole);
-        Assert.Equal("DevAdmin", menus.Single(m => m.Controller == "DeveloperDatabase").RequiredRole);
+        Assert.DoesNotContain(menus, m => m.Controller == "DeveloperDatabase");
 
         var invMenu = menus.Single(m => m.Controller == "InventoryLog");
         Assert.NotEmpty(invMenu.SubMenuItems);
@@ -617,14 +616,15 @@ public class SharedContractSmokeTests
             Assert.False(Directory.Exists(Path.Combine(skillsRoot, excluded)), $"Excluded Priority 3 skill '{excluded}' should not exist.");
         }
 
-        // 3. Verify all 4 baseline ADRs exist with required architecture record sections
+        // 3. Verify all 5 baseline ADRs exist with required architecture record sections
         var adrDir = Path.Combine(root, "docs", "adr");
         foreach (var adrFile in new[]
         {
             "ADR-001-modular-rcl-architecture.md",
             "ADR-002-mysql-provider-and-zero-sqlite.md",
             "ADR-003-module-prefixed-snake-case-tables.md",
-            "ADR-004-rbac-module-visibility-and-custody-gates.md"
+            "ADR-004-rbac-module-visibility-and-custody-gates.md",
+            "ADR-005-global-hub-directories-and-six-digit-job-validation.md"
         })
         {
             var adrPath = Path.Combine(adrDir, adrFile);

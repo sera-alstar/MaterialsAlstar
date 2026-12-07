@@ -315,19 +315,50 @@ public class ShipmentImportService
         try
         {
             using var reader = new StreamReader(filePath, Encoding.UTF8);
-            bool isHeader = true;
+            bool headerSeen = false;
+            bool isJobBoardSchema = false;
+            int jobCol = 0;
+            int clientCol = 1;
+            int clientAutoCol = 2;
+
             foreach (var record in ReadCsvRecords(reader))
             {
-                if (isHeader) { isHeader = false; continue; }
-                if (record.Count >= 2 && !string.IsNullOrWhiteSpace(record[0]))
-                {
-                    var job = record[0].Trim();
-                    // ONLY reflect 251078 job data
-                    if (!job.StartsWith("251078", StringComparison.OrdinalIgnoreCase)) continue;
+                if (record.Count == 0) continue;
+                var firstCell = CleanHeader(record[0]);
 
-                    var client = record.Count >= 3 && !string.IsNullOrWhiteSpace(record[2]) ? record[2].Trim() : record[1].Trim();
-                    dict[job] = client;
-                    dict[job.TrimEnd('C', 'c')] = client;
+                if (!headerSeen)
+                {
+                    // ALSTAR JOB BOARD starts with a Row-1 banner before Row-2 "PROJECT NUMBER" header
+                    if (firstCell.Equals("ALSTAR JOB BOARD", StringComparison.OrdinalIgnoreCase))
+                    {
+                        continue;
+                    }
+
+                    headerSeen = true;
+                    if (firstCell.Equals("PROJECT NUMBER", StringComparison.OrdinalIgnoreCase))
+                    {
+                        isJobBoardSchema = true;
+                        var normHeaders = record.Select(h => CleanHeader(h).ToUpperInvariant()).ToList();
+                        jobCol = Math.Max(0, normHeaders.IndexOf("PROJECT NUMBER"));
+                        clientCol = Math.Max(1, normHeaders.IndexOf("CLIENT"));
+                    }
+                    continue;
+                }
+
+                if (record.Count > Math.Max(jobCol, clientCol) && !string.IsNullOrWhiteSpace(record[jobCol]))
+                {
+                    var rawJob = record[jobCol].Trim();
+                    var job6 = HUB.Core.Services.JobNumberNormalizer.NormalizeSixDigitJob(rawJob);
+                    if (!job6.StartsWith("251078", StringComparison.OrdinalIgnoreCase)) continue;
+
+                    var client = isJobBoardSchema
+                        ? ActiveJobsCatalog.ShortenClientName(record[clientCol])
+                        : (record.Count > clientAutoCol && !string.IsNullOrWhiteSpace(record[clientAutoCol])
+                            ? record[clientAutoCol].Trim()
+                            : record[clientCol].Trim());
+
+                    dict[rawJob] = client;
+                    dict[job6] = client;
                 }
             }
         }
@@ -517,10 +548,12 @@ public class ShipmentImportService
                 }
             }
 
+            if (string.IsNullOrEmpty(vendor)) continue; // Skip legacy rows missing Vendor on Expected Receiving
+
             loadType = StandardizeLoadType(loadType, nature, vendor);
 
             // Exclude structural steel as it is handled by another team
-            bool isStructural = IsStructuralSteel(loadType, vendor, notes);
+            bool isStructural = IsStructuralSteel(loadType, vendor, notes) || IsStructuralSteel(nature, "", "");
             if (isStructural) continue;
 
             var clientName = "";
@@ -1402,18 +1435,18 @@ public class ShipmentImportService
         var today = new DateTime(2026, 10, 5);
         return new List<ExpectedOrder>
         {
-            new() { Id = 1, JobNumber = "251078C", PoNumber = "0430", VendorName = "Pickford", PackingSlipNumber = "PK-99120", LoadType = "Flanges & Fittings", ExpectedDate = today.AddDays(-3), HasLandedInYard = false, YardStatus = "In Transit", ReceivingStatus = "Not Received", ClientName = "CNRL" },
-            new() { Id = 2, JobNumber = "251078C", PoNumber = "0438", VendorName = "Precision Fabrication", PackingSlipNumber = "16748-001", LoadType = "Supports", ExpectedDate = today.AddDays(-3), HasLandedInYard = true, ActualArrivalDate = today.AddDays(-3).AddHours(14), YardStatus = "Landed in Yard", ReceivingStatus = "Pending Inspection", ClientName = "CNRL" },
-            new() { Id = 3, JobNumber = "251078C", PoNumber = "0428", VendorName = "Calgary Fasteners", PackingSlipNumber = "CF-88201", LoadType = "SNG / Bolt-Up", ExpectedDate = today.AddDays(-3), HasLandedInYard = true, ActualArrivalDate = today.AddDays(-3).AddHours(10), YardStatus = "Landed in Yard", ReceivingStatus = "Pending Inspection", ClientName = "CNRL" },
-            new() { Id = 4, JobNumber = "251078C", PoNumber = "0420", VendorName = "Master Flo Valve", PackingSlipNumber = "80225923", LoadType = "Valves", ExpectedDate = today, HasLandedInYard = true, ActualArrivalDate = today.AddHours(9), YardStatus = "Landed in Yard", ReceivingStatus = "Pending Inspection", ClientName = "CNRL" },
-            new() { Id = 5, JobNumber = "251078C", PoNumber = "0425", VendorName = "Spartan Controls", PackingSlipNumber = "80789122", LoadType = "Instrumentation", ExpectedDate = today, HasLandedInYard = false, YardStatus = "In Transit", ReceivingStatus = "Not Received", ClientName = "CNRL" },
-            new() { Id = 6, JobNumber = "251078C", PoNumber = "0431", VendorName = "CFP Industries", PackingSlipNumber = "CFP-3021", LoadType = "Pipe", ExpectedDate = today.AddDays(1), HasLandedInYard = false, YardStatus = "In Transit", ReceivingStatus = "Not Received", ClientName = "CNRL" },
-            new() { Id = 7, JobNumber = "251078C", PoNumber = "0435", VendorName = "Comco Pipe & Supply", PackingSlipNumber = "1368291-A", LoadType = "Supports", ExpectedDate = today.AddDays(1), HasLandedInYard = false, YardStatus = "In Transit", ReceivingStatus = "Not Received", ClientName = "CNRL" },
-            new() { Id = 8, JobNumber = "251078C", PoNumber = "0442", VendorName = "Trans Am Piping Products Ltd", PackingSlipNumber = "C26-34702", LoadType = "Flanges & Fittings", ExpectedDate = today.AddDays(2), HasLandedInYard = false, YardStatus = "In Transit", ReceivingStatus = "Not Received", ClientName = "CNRL" },
-            new() { Id = 9, JobNumber = "251078C", PoNumber = "0426", VendorName = "Grayloc Products", PackingSlipNumber = "GL-4402", LoadType = "Flanges & Fittings", ExpectedDate = today.AddDays(3), HasLandedInYard = false, YardStatus = "In Transit", ReceivingStatus = "Not Received", ClientName = "CNRL" },
-            new() { Id = 10, JobNumber = "251078C", PoNumber = "0440", VendorName = "Armor Alloys", PackingSlipNumber = "SC-119284", LoadType = "Flanges & Fittings", ExpectedDate = today.AddDays(4), HasLandedInYard = false, YardStatus = "In Transit", ReceivingStatus = "Not Received", ClientName = "CNRL" },
-            new() { Id = 11, JobNumber = "251078C", PoNumber = "0433", VendorName = "Comco Pipe & Supply", PackingSlipNumber = "1359102", LoadType = "Valves", ExpectedDate = today.AddDays(-10), HasLandedInYard = false, YardStatus = "Past Due", ReceivingStatus = "Not Received", ClientName = "CNRL" },
-            new() { Id = 12, JobNumber = "251078C", PoNumber = "0434", VendorName = "Trans Am Piping Products Ltd", PackingSlipNumber = "C26-34410", LoadType = "Pipe", ExpectedDate = today.AddDays(-7), HasLandedInYard = false, YardStatus = "Past Due", ReceivingStatus = "Not Received", ClientName = "CNRL" }
+            new() { Id = 1, JobNumber = "251078", OrderSuffix = "C", PoNumber = "0430", VendorName = "Pickford", PackingSlipNumber = "PK-99120", LoadType = "Flanges & Fittings", ExpectedDate = today.AddDays(-3), HasLandedInYard = false, YardStatus = "In Transit", ReceivingStatus = "Not Received", ClientName = "CNRL" },
+            new() { Id = 2, JobNumber = "251078", OrderSuffix = "C", PoNumber = "0438", VendorName = "Precision Fabrication", PackingSlipNumber = "16748-001", LoadType = "Supports", ExpectedDate = today.AddDays(-3), HasLandedInYard = true, ActualArrivalDate = today.AddDays(-3).AddHours(14), YardStatus = "Landed in Yard", ReceivingStatus = "Pending Inspection", ClientName = "CNRL" },
+            new() { Id = 3, JobNumber = "251078", OrderSuffix = "C", PoNumber = "0428", VendorName = "Calgary Fasteners", PackingSlipNumber = "CF-88201", LoadType = "SNG / Bolt-Up", ExpectedDate = today.AddDays(-3), HasLandedInYard = true, ActualArrivalDate = today.AddDays(-3).AddHours(10), YardStatus = "Landed in Yard", ReceivingStatus = "Pending Inspection", ClientName = "CNRL" },
+            new() { Id = 4, JobNumber = "251078", OrderSuffix = "C", PoNumber = "0420", VendorName = "Master Flo Valve", PackingSlipNumber = "80225923", LoadType = "Valves", ExpectedDate = today, HasLandedInYard = true, ActualArrivalDate = today.AddHours(9), YardStatus = "Landed in Yard", ReceivingStatus = "Pending Inspection", ClientName = "CNRL" },
+            new() { Id = 5, JobNumber = "251078", OrderSuffix = "C", PoNumber = "0425", VendorName = "Spartan Controls", PackingSlipNumber = "80789122", LoadType = "Instrumentation", ExpectedDate = today, HasLandedInYard = false, YardStatus = "In Transit", ReceivingStatus = "Not Received", ClientName = "CNRL" },
+            new() { Id = 6, JobNumber = "251078", OrderSuffix = "C", PoNumber = "0431", VendorName = "CFP Industries", PackingSlipNumber = "CFP-3021", LoadType = "Pipe", ExpectedDate = today.AddDays(1), HasLandedInYard = false, YardStatus = "In Transit", ReceivingStatus = "Not Received", ClientName = "CNRL" },
+            new() { Id = 7, JobNumber = "251078", OrderSuffix = "C", PoNumber = "0435", VendorName = "Comco Pipe & Supply", PackingSlipNumber = "1368291-A", LoadType = "Supports", ExpectedDate = today.AddDays(1), HasLandedInYard = false, YardStatus = "In Transit", ReceivingStatus = "Not Received", ClientName = "CNRL" },
+            new() { Id = 8, JobNumber = "251078", OrderSuffix = "C", PoNumber = "0442", VendorName = "Trans Am Piping Products Ltd", PackingSlipNumber = "C26-34702", LoadType = "Flanges & Fittings", ExpectedDate = today.AddDays(2), HasLandedInYard = false, YardStatus = "In Transit", ReceivingStatus = "Not Received", ClientName = "CNRL" },
+            new() { Id = 9, JobNumber = "251078", OrderSuffix = "C", PoNumber = "0426", VendorName = "Grayloc Products", PackingSlipNumber = "GL-4402", LoadType = "Flanges & Fittings", ExpectedDate = today.AddDays(3), HasLandedInYard = false, YardStatus = "In Transit", ReceivingStatus = "Not Received", ClientName = "CNRL" },
+            new() { Id = 10, JobNumber = "251078", OrderSuffix = "C", PoNumber = "0440", VendorName = "Armor Alloys", PackingSlipNumber = "SC-119284", LoadType = "Flanges & Fittings", ExpectedDate = today.AddDays(4), HasLandedInYard = false, YardStatus = "In Transit", ReceivingStatus = "Not Received", ClientName = "CNRL" },
+            new() { Id = 11, JobNumber = "251078", OrderSuffix = "C", PoNumber = "0433", VendorName = "Comco Pipe & Supply", PackingSlipNumber = "1359102", LoadType = "Valves", ExpectedDate = today.AddDays(-10), HasLandedInYard = false, YardStatus = "Past Due", ReceivingStatus = "Not Received", ClientName = "CNRL" },
+            new() { Id = 12, JobNumber = "251078", OrderSuffix = "C", PoNumber = "0434", VendorName = "Trans Am Piping Products Ltd", PackingSlipNumber = "C26-34410", LoadType = "Pipe", ExpectedDate = today.AddDays(-7), HasLandedInYard = false, YardStatus = "Past Due", ReceivingStatus = "Not Received", ClientName = "CNRL" }
         };
     }
 

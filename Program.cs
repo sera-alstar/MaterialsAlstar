@@ -31,8 +31,8 @@ if (!app.Environment.IsDevelopment())
 app.UseHttpsRedirection();
 app.UseStaticFiles();
 
-// Backward-compatible rewrite for any ?handler=<Action> query URLs targeting module controllers
-var legacyModuleRoots = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+// Backward-compatible rewrite for any ?handler=<Action> query URLs targeting controllers
+var queryRewriteRoots = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
 {
     "/ReportingDashboard",
     "/PipelineBreakdown",
@@ -45,14 +45,31 @@ var legacyModuleRoots = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
     "/InventoryLog",
     "/KittingLog",
     "/Shipping",
-    "/DeveloperDatabase"
+    "/DeveloperDatabase",
+    "/DataStudio"
+};
+
+// Routes gated strictly to Materials & Logistics module access (Data Studio lives at AlstarHUB global level)
+var materialsModuleRoots = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+{
+    "/ReportingDashboard",
+    "/PipelineBreakdown",
+    "/Materials",
+    "/OrderingDashboard",
+    "/OrderingLog",
+    "/ReceivingLog",
+    "/AuditLog",
+    "/ErrorLog",
+    "/InventoryLog",
+    "/KittingLog",
+    "/Shipping"
 };
 
 app.Use(async (context, next) =>
 {
     var path = context.Request.Path.Value?.TrimEnd('/');
     if (!string.IsNullOrEmpty(path) &&
-        legacyModuleRoots.Contains(path) &&
+        queryRewriteRoots.Contains(path) &&
         context.Request.Query.TryGetValue("handler", out var handlerValues))
     {
         var handler = handlerValues.FirstOrDefault();
@@ -71,7 +88,7 @@ app.UseAuthorization();
 app.Use(async (context, next) =>
 {
     var path = context.Request.Path.Value?.TrimEnd('/');
-    if (!string.IsNullOrEmpty(path) && legacyModuleRoots.Contains(path))
+    if (!string.IsNullOrEmpty(path) && materialsModuleRoots.Contains(path))
     {
         var personaSvc = context.RequestServices.GetService<MaterialsAlstar.Services.IUserPersonaService>();
         if (personaSvc != null && !personaSvc.CanAccessHubModule("materials"))

@@ -1,7 +1,10 @@
 using System.Text.Encodings.Web;
+using HUB.Core.Data;
+using HUB.Core.Services;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -20,6 +23,13 @@ public class UserPersona
     public string RoleCategory { get; init; } = "DevAdmin"; // "DevAdmin", "IT", "SCM", "PM", "Drafting", "QA", "Admin", "Unloader", "Receiver", "Kitter", "HR", "Payroll", "Estimating", "AccountsPayable", "Fabrication"
 
     public bool IsDevAdmin => string.Equals(RoleCategory, "DevAdmin", StringComparison.OrdinalIgnoreCase);
+    public bool IsItRole => string.Equals(RoleCategory, "IT", StringComparison.OrdinalIgnoreCase);
+    public bool CanManageHubUsers => IsDevAdmin || IsItRole || string.Equals(RoleCategory, "HR", StringComparison.OrdinalIgnoreCase);
+    public bool CanEditHubJobs => IsDevAdmin || IsItRole || string.Equals(RoleCategory, "Admin", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(RoleCategory, "PM", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(RoleCategory, "SCM", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(RoleCategory, "Estimating", StringComparison.OrdinalIgnoreCase);
+    public bool CanAccessDataStudio => IsDevAdmin || IsItRole;
     public bool IsUpstreamRole => string.Equals(RoleCategory, "SCM", StringComparison.OrdinalIgnoreCase)
         || string.Equals(RoleCategory, "PM", StringComparison.OrdinalIgnoreCase)
         || string.Equals(RoleCategory, "Drafting", StringComparison.OrdinalIgnoreCase);
@@ -74,6 +84,9 @@ public interface IUserPersonaService
     bool CanAccessError(string? yardName, string? originYard);
     bool CanAccessHubModule(string? moduleId);
     bool CanManageScmOrders { get; }
+    bool CanManageHubUsers { get; }
+    bool CanEditHubJobs { get; }
+    bool CanAccessDataStudio { get; }
 
     /// <summary>
     /// True for Unloader, Receiver, Kitter, Yard Admin, and Dev Admin within their assigned yard
@@ -138,7 +151,7 @@ public class UserPersonaService : IUserPersonaService
 
     private static readonly IReadOnlyList<UserPersona> Personas = new[]
     {
-        // Global Overview Admin
+        // Global Overview Admin & IT
         new UserPersona
         {
             Id = "dev-admin",
@@ -148,6 +161,16 @@ public class UserPersonaService : IUserPersonaService
             AvatarBg = "#ff7a59",
             AssignedYard = null,
             RoleCategory = "DevAdmin"
+        },
+        new UserPersona
+        {
+            Id = "it-admin",
+            DisplayName = "Kieran Vance",
+            Initials = "KV",
+            RoleTitle = "IT Systems Specialist — Security & Data",
+            AvatarBg = "#0284c7",
+            AssignedYard = null,
+            RoleCategory = "IT"
         },
 
         // Upstream Ordering Dashboard Roles (SCM, PM/PC, Drafting)
@@ -418,6 +441,7 @@ public class UserPersonaService : IUserPersonaService
     };
 
     private readonly IHttpContextAccessor? _httpContextAccessor;
+    private readonly HubDbContext? _hubDb;
     private readonly string _fallbackPersonaId;
     private readonly bool _isSwitcherEnabled;
     private readonly string? _fallbackClient;
@@ -425,9 +449,10 @@ public class UserPersonaService : IUserPersonaService
 
     // DI constructor used by ASP.NET Core runtime
     [ActivatorUtilitiesConstructor]
-    public UserPersonaService(IHttpContextAccessor httpContextAccessor, IWebHostEnvironment env)
+    public UserPersonaService(IHttpContextAccessor httpContextAccessor, IWebHostEnvironment env, HubDbContext? hubDb = null)
     {
         _httpContextAccessor = httpContextAccessor;
+        _hubDb = hubDb;
         // Least-privilege fallback in non-Development environments (floor worker at Shep North, never Dev Admin or Yard Admin)
         _fallbackPersonaId = env.IsDevelopment() ? "dev-admin" : "shep-north-unloader";
         _isSwitcherEnabled = env.IsDevelopment();
@@ -438,19 +463,84 @@ public class UserPersonaService : IUserPersonaService
         string activePersonaId = "dev-admin",
         bool isSwitcherEnabled = true,
         string? activeClient = null,
-        string? activeJob = null)
+        string? activeJob = null,
+        HubDbContext? hubDb = null)
     {
         _httpContextAccessor = null;
+        _hubDb = hubDb;
         _fallbackPersonaId = ResolvePersona(activePersonaId).Id;
         _isSwitcherEnabled = isSwitcherEnabled;
         _fallbackClient = NormalizeClient(activeClient);
         _fallbackJob = NormalizeJobForClient(_fallbackClient, activeJob);
     }
 
-    public IReadOnlyList<UserPersona> AvailablePersonas => Personas;
+    public IReadOnlyList<UserPersona> AvailablePersonas => BuildEffectivePersonas();
     public IReadOnlyList<string> Yards => AllYards;
     public bool IsPersonaSwitcherEnabled => _isSwitcherEnabled;
-    public IReadOnlyList<string> AvailableClients => AllClients;
+    public IReadOnlyList<string> AvailableClients => BuildEffectiveClients();
+
+    private IReadOnlyList<UserPersona> BuildEffectivePersonas()
+    {
+        if (_hubDb == null) return Personas;
+        try
+        {
+            var dbUsers = _hubDb.HubUsers.AsNoTracking().Where(u => u.IsActive).ToList();
+            if (dbUsers.Count == 0) return Personas;
+
+            var merged = new List<UserPersona>(Personas);
+            var existingIds = merged.Select(p => p.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            foreach (var u in dbUsers)
+            {
+                if (!string.IsNullOrWhiteSpace(u.UserKey) && existingIds.Add(u.UserKey))
+                {
+                    merged.Add(new UserPersona
+                    {
+                        Id = u.UserKey,
+                        DisplayName = u.DisplayName,
+                        Initials = string.IsNullOrWhiteSpace(u.Initials) ? "AL" : u.Initials,
+                        RoleTitle = string.IsNullOrWhiteSpace(u.RoleTitle) ? u.RoleCategory : u.RoleTitle,
+                        AvatarBg = string.IsNullOrWhiteSpace(u.AvatarBg) ? "#0d6efd" : u.AvatarBg,
+                        AssignedYard = string.IsNullOrWhiteSpace(u.AssignedYard) ? null : u.AssignedYard,
+                        RoleCategory = u.RoleCategory
+                    });
+                }
+            }
+            return merged;
+        }
+        catch
+        {
+            return Personas;
+        }
+    }
+
+    private IReadOnlyList<string> BuildEffectiveClients()
+    {
+        if (_hubDb == null) return AllClients;
+        try
+        {
+            var dbClients = _hubDb.HubJobs.AsNoTracking()
+                .Select(j => j.ClientName)
+                .Where(c => !string.IsNullOrWhiteSpace(c))
+                .Distinct()
+                .ToList();
+            if (dbClients.Count == 0) return AllClients;
+
+            var list = new List<string>(AllClients);
+            foreach (var c in dbClients.OrderBy(x => x, StringComparer.OrdinalIgnoreCase))
+            {
+                var trimmed = c.Trim();
+                if (!list.Contains(trimmed, StringComparer.OrdinalIgnoreCase))
+                {
+                    list.Add(trimmed);
+                }
+            }
+            return list;
+        }
+        catch
+        {
+            return AllClients;
+        }
+    }
 
     public string? ActiveClient
     {
@@ -461,7 +551,7 @@ public class UserPersonaService : IUserPersonaService
                 httpContext.Request.Cookies.TryGetValue(ClientCookieName, out var c) &&
                 !string.IsNullOrWhiteSpace(c))
             {
-                return NormalizeClient(c);
+                return NormalizeClientWithHub(c);
             }
             return _fallbackClient;
         }
@@ -476,22 +566,77 @@ public class UserPersonaService : IUserPersonaService
                 httpContext.Request.Cookies.TryGetValue(JobCookieName, out var j) &&
                 !string.IsNullOrWhiteSpace(j))
             {
-                return NormalizeJobForClient(ActiveClient, j);
+                return NormalizeJobForClientWithHub(ActiveClient, j);
             }
             return _fallbackJob;
         }
+    }
+
+    private string? NormalizeClientWithHub(string? clientName)
+    {
+        if (string.IsNullOrWhiteSpace(clientName) || string.Equals(clientName.Trim(), "all", StringComparison.OrdinalIgnoreCase))
+        {
+            return null;
+        }
+        return BuildEffectiveClients().FirstOrDefault(c => string.Equals(c, clientName.Trim(), StringComparison.OrdinalIgnoreCase));
+    }
+
+    private string? NormalizeJobForClientWithHub(string? clientName, string? jobNumber)
+    {
+        if (string.IsNullOrWhiteSpace(jobNumber) || string.Equals(jobNumber.Trim(), "all", StringComparison.OrdinalIgnoreCase))
+        {
+            return null;
+        }
+        var validJobs = GetJobsForClient(clientName);
+        var targetBase = NormalizeJobBase(jobNumber);
+        return validJobs.FirstOrDefault(j =>
+            string.Equals(j, jobNumber.Trim(), StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(NormalizeJobBase(j), targetBase, StringComparison.OrdinalIgnoreCase))
+            ?? (JobNumberNormalizer.TryParseJobAndSuffix(jobNumber, out var parsed6, out _) ? parsed6 : null);
     }
 
     public IReadOnlyList<string> AvailableJobsForActiveClient => GetJobsForClient(ActiveClient);
 
     public IReadOnlyList<string> GetJobsForClient(string? clientName)
     {
-        var normClient = NormalizeClient(clientName);
-        if (normClient != null && ClientJobs.TryGetValue(normClient, out var jobs))
+        var normClient = NormalizeClientWithHub(clientName);
+        var combined = new List<string>();
+
+        if (normClient != null && ClientJobs.TryGetValue(normClient, out var staticJobs))
         {
-            return jobs;
+            combined.AddRange(staticJobs);
         }
-        return ClientJobs.Values.SelectMany(v => v).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(j => j).ToList();
+        else if (normClient == null)
+        {
+            combined.AddRange(ClientJobs.Values.SelectMany(v => v));
+        }
+
+        if (_hubDb != null)
+        {
+            try
+            {
+                var query = _hubDb.HubJobs.AsNoTracking();
+                if (normClient != null)
+                {
+                    query = query.Where(j => j.ClientName.ToLower() == normClient.ToLower());
+                }
+                foreach (var j6 in query.Select(j => j.JobNumber).ToList())
+                {
+                    if (!string.IsNullOrWhiteSpace(j6) && !combined.Contains(j6, StringComparer.OrdinalIgnoreCase))
+                    {
+                        combined.Add(j6);
+                    }
+                }
+            }
+            catch
+            {
+            }
+        }
+
+        return combined
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .OrderByDescending(j => j, StringComparer.OrdinalIgnoreCase)
+            .ToList();
     }
 
     public bool MatchesClientJobScope(string? clientName, string? jobNumber)
@@ -518,8 +663,9 @@ public class UserPersonaService : IUserPersonaService
             return true;
         }
 
-        if (!string.IsNullOrEmpty(jobBase) && activeClient != null && ClientJobs.TryGetValue(activeClient, out var clientJobs))
+        if (!string.IsNullOrEmpty(jobBase) && activeClient != null)
         {
+            var clientJobs = GetJobsForClient(activeClient);
             return clientJobs.Any(j => string.Equals(NormalizeJobBase(j), jobBase, StringComparison.OrdinalIgnoreCase));
         }
 
@@ -541,10 +687,7 @@ public class UserPersonaService : IUserPersonaService
     }
 
     public static string NormalizeJobBase(string? jobNumber)
-    {
-        if (string.IsNullOrWhiteSpace(jobNumber)) return string.Empty;
-        return jobNumber.Trim().TrimEnd('C', 'c').ToUpperInvariant();
-    }
+        => JobNumberNormalizer.NormalizeSixDigitJob(jobNumber);
 
     public static string? NormalizeClient(string? clientName)
     {
@@ -624,6 +767,10 @@ public class UserPersonaService : IUserPersonaService
             return ResolvePersona(_fallbackPersonaId);
         }
     }
+
+    public bool CanManageHubUsers => CurrentPersona.CanManageHubUsers;
+    public bool CanEditHubJobs => CurrentPersona.CanEditHubJobs;
+    public bool CanAccessDataStudio => CurrentPersona.CanAccessDataStudio;
 
     public bool CanManageScmOrders
     {

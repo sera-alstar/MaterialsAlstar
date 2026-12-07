@@ -467,7 +467,8 @@ public class InventoryLogController : Controller
             ReceivingLogEntryId = sourceMat.ReceivingLogEntryId,
             InspectionLineItemId = sourceMat.InspectionLineItemId,
             SourceMaterialItemId = sourceMat.Id,
-            JobNumber = string.IsNullOrWhiteSpace(sourceMat.JobNumber) ? "251078C" : sourceMat.JobNumber,
+            JobNumber = string.IsNullOrWhiteSpace(sourceMat.JobNumber) ? "251078" : HUB.Core.Services.JobNumberNormalizer.NormalizeSixDigitJob(sourceMat.JobNumber),
+            OrderSuffix = HUB.Core.Services.JobNumberNormalizer.ResolveYardOrderSuffix(effectiveYard),
             PoNumber = sourceMat.PoNumber,
             ReceiverId = !string.IsNullOrWhiteSpace(effectiveControl) ? $"KIT-{effectiveControl}" : $"KIT-{DateTime.Now:yyyyMMddHHmm}",
             VendorName = sourceMat.VendorName,
@@ -672,11 +673,12 @@ public class InventoryLogController : Controller
             return RedirectToAction(nameof(Index), new { SelectedTab = targetTab, YardFilter = targetYard, SortBy, SortDir });
         }
 
-        string effectiveJobNumber = !string.IsNullOrWhiteSpace(jobNumber)
+        string rawEffectiveJob = !string.IsNullOrWhiteSpace(jobNumber)
             ? jobNumber.Trim()
             : (materials.FirstOrDefault(m => !string.IsNullOrWhiteSpace(m.JobNumber))?.JobNumber
                ?? _personaService.ActiveJob
-               ?? "251078C");
+               ?? "251078");
+        string effectiveJobNumber = HUB.Core.Services.JobNumberNormalizer.NormalizeSixDigitJob(rawEffectiveJob);
 
         string effectiveType = !string.IsNullOrWhiteSpace(type)
             ? type.Trim()

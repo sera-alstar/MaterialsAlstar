@@ -44,7 +44,10 @@ public sealed class HubPortalViewModel
     public TimeclockUserStatus TimeclockStatus { get; set; } = new();
     public string ActiveDatabaseLabel { get; set; } = "LIVE DB";
     public bool IsLiveDatabase { get; set; } = true;
+    public int ActiveHubJobsCount { get; set; }
+    public int ActiveHubUsersCount { get; set; }
     public List<HubModuleCardVm> ModuleCards { get; set; } = new();
+    public List<HubModuleCardVm> GlobalDirectoryCards { get; set; } = new();
     public List<HubWidgetCardVm> Widgets { get; set; } = new();
     public List<HrisNoticeVm> HrisNotices { get; set; } = new();
 }

@@ -1,0 +1,662 @@
+@model MaterialsAlstar.ViewModels.HubJobsViewModel
+@inject MaterialsAlstar.Services.IUserPersonaService PersonaService
+@{
+    ViewData["Title"] = "Global Job Log — AlstarHUB";
+    var activePersona = PersonaService.CurrentPersona;
+}
+
+<div class="container-fluid px-3 px-md-4 py-3">
+    <div class="d-flex flex-wrap justify-content-between align-items-start gap-3 mb-3">
+        <div>
+            <nav aria-label="breadcrumb">
+                <ol class="breadcrumb mb-1 small">
+                    <li class="breadcrumb-item"><a asp-controller="HubHome" asp-action="Index">AlstarHUB Portal</a></li>
+                    <li class="breadcrumb-item active" aria-current="page">Global Job Log</li>
+                </ol>
+            </nav>
+            <h1 class="h3 fw-bold mb-1 d-flex align-items-center gap-2">
+                <i class="bi bi-briefcase-fill text-primary"></i>
+                Global Active Job Log
+                <span class="badge @(Model.ActiveDatabaseMode == "Live" ? "bg-success-subtle text-success border border-success-subtle" : "bg-warning-subtle text-warning-emphasis border border-warning-subtle") fs-6">
+                    @Model.ActiveDatabaseMode DB
+                </span>
+            </h1>
+            <p class="text-secondary small mb-0">
+                Enterprise master directory (<code>hub_jobs</code>) enforcing strictly <strong>6-digit Job #s</strong> (e.g. <code>251078</code>) decoupled from billing &amp; regional suffix codes.
+            </p>
+        </div>
+
+        <div class="d-flex flex-wrap gap-2">
+            <a asp-action="ExportCsv"
+               asp-route-search="@Model.SearchQuery"
+               asp-route-province="@Model.ProvinceFilter"
+               asp-route-status="@Model.StatusFilter"
+               asp-route-yard="@Model.YardFilter"
+               class="btn btn-outline-secondary btn-sm">
+                <i class="bi bi-download me-1"></i> Export CSV
+            </a>
+            @if (activePersona.CanAccessDataStudio)
+            {
+                <a href="/DataStudio" class="btn btn-outline-primary btn-sm">
+                    <i class="bi bi-cloud-upload me-1"></i> Import Job Board CSV
+                </a>
+            }
+            @if (Model.CanEditJobs)
+            {
+                <button type="button" class="btn btn-primary btn-sm" data-bs-toggle="modal" data-bs-target="#createHubJobModal">
+                    <i class="bi bi-plus-circle me-1"></i> New Active Job
+                </button>
+            }
+            else
+            {
+                <span class="badge bg-secondary-subtle text-secondary border align-self-center px-2 py-2">
+                    <i class="bi bi-eye me-1"></i> Read-Only (@activePersona.RoleCategory)
+                </span>
+            }
+        </div>
+    </div>
+
+    @if (TempData["HubJobsSuccess"] is string okMsg)
+    {
+        <div class="alert alert-success alert-dismissible fade show py-2 small" role="alert">
+            <i class="bi bi-check-circle-fill me-1"></i> @okMsg
+            <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+        </div>
+    }
+    @if (TempData["HubJobsError"] is string errMsg)
+    {
+        <div class="alert alert-danger alert-dismissible fade show py-2 small" role="alert">
+            <i class="bi bi-exclamation-triangle-fill me-1"></i> @errMsg
+            <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+        </div>
+    }
+
+    <!-- Suffix Legend Banner -->
+    <div class="card border-0 shadow-sm mb-3 bg-body-tertiary">
+        <div class="card-body py-2 px-3 d-flex flex-wrap align-items-center gap-2 small">
+            <span class="fw-semibold text-uppercase text-secondary me-1">Billing &amp; Site Suffix Codes:</span>
+            <span class="badge bg-primary-subtle text-primary border border-primary-subtle"><strong>C</strong> = Shep North / Shep South / Fulton</span>
+            <span class="badge bg-info-subtle text-info-emphasis border border-info-subtle"><strong>L</strong> = Leduc Yard</span>
+            <span class="badge bg-success-subtle text-success border border-success-subtle"><strong>A</strong> = Alberta Site</span>
+            <span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle"><strong>B</strong> = BC Site</span>
+            <span class="badge bg-secondary-subtle text-secondary-emphasis border border-secondary-subtle"><strong>S</strong> = Saskatchewan Site</span>
+            <span class="badge bg-danger-subtle text-danger border border-danger-subtle"><strong>U</strong> = United States Site</span>
+            <span class="badge bg-dark-subtle text-body border"><strong>Z</strong> = Alstar Internal / Capex</span>
+        </div>
+    </div>
+
+    <!-- KPI Strip -->
+    <div class="row g-2 mb-3">
+        <div class="col-6 col-md-3 col-xl-2">
+            <div class="card border-0 shadow-sm h-100">
+                <div class="card-body py-2 px-3">
+                    <div class="text-secondary small">Total Jobs</div>
+                    <div class="fs-4 fw-bold">@Model.TotalJobs</div>
+                    <div class="text-success small">@Model.ActiveJobsCount active / new</div>
+                </div>
+            </div>
+        </div>
+        <div class="col-6 col-md-3 col-xl-2">
+            <div class="card border-0 shadow-sm h-100">
+                <div class="card-body py-2 px-3">
+                    <div class="text-secondary small">Calgary &amp; Fulton (C)</div>
+                    <div class="fs-4 fw-bold text-primary">@Model.CalgaryShopCount</div>
+                    <div class="text-secondary small">Shep N / S / Fulton</div>
+                </div>
+            </div>
+        </div>
+        <div class="col-6 col-md-3 col-xl-2">
+            <div class="card border-0 shadow-sm h-100">
+                <div class="card-body py-2 px-3">
+                    <div class="text-secondary small">Leduc Shop (L)</div>
+                    <div class="fs-4 fw-bold text-info-emphasis">@Model.LeducShopCount</div>
+                    <div class="text-secondary small">Leduc orders</div>
+                </div>
+            </div>
+        </div>
+        <div class="col-6 col-md-3 col-xl-2">
+            <div class="card border-0 shadow-sm h-100">
+                <div class="card-body py-2 px-3">
+                    <div class="text-secondary small">Alberta Sites (A)</div>
+                    <div class="fs-4 fw-bold text-success">@Model.AlbertaCount</div>
+                    <div class="text-secondary small">Domestic AB</div>
+                </div>
+            </div>
+        </div>
+        <div class="col-6 col-md-3 col-xl-2">
+            <div class="card border-0 shadow-sm h-100">
+                <div class="card-body py-2 px-3">
+                    <div class="text-secondary small">BC / SK Sites (B / S)</div>
+                    <div class="fs-4 fw-bold text-warning-emphasis">@Model.BcCount / @Model.SaskCount</div>
+                    <div class="text-secondary small">Western Canada</div>
+                </div>
+            </div>
+        </div>
+        <div class="col-6 col-md-3 col-xl-2">
+            <div class="card border-0 shadow-sm h-100">
+                <div class="card-body py-2 px-3">
+                    <div class="text-secondary small">United States (U)</div>
+                    <div class="fs-4 fw-bold text-danger">@Model.UsCount</div>
+                    <div class="text-secondary small">US projects</div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Filter Bar -->
+    <div class="card border-0 shadow-sm mb-3">
+        <div class="card-body py-2 px-3">
+            <form method="get" asp-action="Index" class="row g-2 align-items-end">
+                <div class="col-12 col-md-4">
+                    <label class="form-label small text-secondary mb-1">Search Job #, Client, Project, PM, LSD</label>
+                    <input type="text" name="search" value="@Model.SearchQuery" class="form-control form-control-sm" placeholder="e.g. 251078, CNRL, Ryan Kallis..." />
+                </div>
+                <div class="col-6 col-md-2">
+                    <label class="form-label small text-secondary mb-1">Province / Country</label>
+                    <select name="province" class="form-select form-select-sm">
+                        <option value="">All Regions</option>
+                        @foreach (var prov in Model.AvailableProvinces)
+                        {
+                            <option value="@prov" selected="@(string.Equals(Model.ProvinceFilter, prov, StringComparison.OrdinalIgnoreCase))">@prov</option>
+                        }
+                    </select>
+                </div>
+                <div class="col-6 col-md-2">
+                    <label class="form-label small text-secondary mb-1">Status</label>
+                    <select name="status" class="form-select form-select-sm">
+                        <option value="">All Statuses</option>
+                        @foreach (var st in Model.AvailableStatuses)
+                        {
+                            <option value="@st" selected="@(string.Equals(Model.StatusFilter, st, StringComparison.OrdinalIgnoreCase))">@st</option>
+                        }
+                    </select>
+                </div>
+                <div class="col-6 col-md-2">
+                    <label class="form-label small text-secondary mb-1">Primary Yard</label>
+                    <select name="yard" class="form-select form-select-sm">
+                        <option value="">All Yards</option>
+                        @foreach (var y in Model.Yards)
+                        {
+                            <option value="@y" selected="@(string.Equals(Model.YardFilter, y, StringComparison.OrdinalIgnoreCase))">@y</option>
+                        }
+                    </select>
+                </div>
+                <div class="col-6 col-md-2 d-flex gap-2">
+                    <button type="submit" class="btn btn-primary btn-sm flex-grow-1">
+                        <i class="bi bi-funnel me-1"></i> Filter
+                    </button>
+                    <a asp-action="Index" class="btn btn-outline-secondary btn-sm" title="Reset filters">
+                        <i class="bi bi-x-lg"></i>
+                    </a>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Directory Table -->
+    <div class="card border-0 shadow-sm">
+        <div class="card-header bg-transparent d-flex justify-content-between align-items-center py-2 px-3">
+            <span class="fw-semibold small">Showing @Model.Jobs.Count of @Model.TotalJobs Global Jobs</span>
+            <span class="text-secondary small">Editable by PM, SCM, Yard Admin, Estimating, IT, DevAdmin</span>
+        </div>
+        <div class="table-responsive">
+            <table class="table table-hover table-sm align-middle mb-0">
+                <thead class="table-light">
+                    <tr class="small text-uppercase text-secondary">
+                        <th>Job # (6-Digit)</th>
+                        <th>Billing / Order Suffixes</th>
+                        <th>Client</th>
+                        <th>Project Name &amp; LSD</th>
+                        <th>PM &amp; Controller</th>
+                        <th>Province / Country</th>
+                        <th>Primary Yard &amp; Location</th>
+                        <th>Work Type / Charge</th>
+                        <th>Status</th>
+                        @if (Model.CanEditJobs)
+                        {
+                            <th class="text-end">Actions</th>
+                        }
+                    </tr>
+                </thead>
+                <tbody>
+                    @if (Model.Jobs.Count == 0)
+                    {
+                        <tr>
+                            <td colspan="@(Model.CanEditJobs ? 10 : 9)" class="text-center py-4 text-secondary">
+                                <i class="bi bi-inbox fs-4 d-block mb-1"></i>
+                                No Global Jobs match the current filters.
+                                @if (activePersona.CanAccessDataStudio)
+                                {
+                                    <span>Upload <code>ALSTAR JOB BOARD</code> in <a href="/DataStudio">Data Studio</a> or create one manually.</span>
+                                }
+                            </td>
+                        </tr>
+                    }
+                    else
+                    {
+                        @foreach (var job in Model.Jobs)
+                        {
+                            var statusBadge = job.Status switch
+                            {
+                                "Active" => "bg-success-subtle text-success border border-success-subtle",
+                                "New" => "bg-info-subtle text-info-emphasis border border-info-subtle",
+                                "On Hold" => "bg-warning-subtle text-warning-emphasis border border-warning-subtle",
+                                "Soft Closed" => "bg-secondary-subtle text-secondary-emphasis border border-secondary-subtle",
+                                _ => "bg-dark-subtle text-body border"
+                            };
+                            var regionBadge = job.RegionSuffix switch
+                            {
+                                "B" => "bg-warning-subtle text-warning-emphasis border border-warning-subtle",
+                                "S" => "bg-secondary-subtle text-secondary-emphasis border border-secondary-subtle",
+                                "U" => "bg-danger-subtle text-danger border border-danger-subtle",
+                                _ => "bg-success-subtle text-success border border-success-subtle"
+                            };
+                            <tr>
+                                <td>
+                                    <span class="fw-bold font-monospace">@job.JobNumber</span>
+                                    @if (!string.IsNullOrWhiteSpace(job.ContractNumber) && job.ContractNumber != job.JobNumber)
+                                    {
+                                        <div class="text-secondary small">Contract: @job.ContractNumber</div>
+                                    }
+                                </td>
+                                <td>
+                                    @foreach (var suf in (job.ActiveSuffixes ?? "C").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+                                    {
+                                        <span class="badge bg-primary-subtle text-primary border border-primary-subtle me-1">@suf</span>
+                                    }
+                                </td>
+                                <td>
+                                    <div class="fw-semibold">@job.ClientName</div>
+                                    @if (!string.IsNullOrWhiteSpace(job.ClientLegalName) && !string.Equals(job.ClientLegalName, job.ClientName, StringComparison.OrdinalIgnoreCase))
+                                    {
+                                        <div class="text-secondary small text-truncate" style="max-width: 190px;" title="@job.ClientLegalName">@job.ClientLegalName</div>
+                                    }
+                                </td>
+                                <td>
+                                    <div class="fw-medium text-truncate" style="max-width: 240px;" title="@job.ProjectName">@(string.IsNullOrWhiteSpace(job.ProjectName) ? job.SiteName : job.ProjectName)</div>
+                                    @if (!string.IsNullOrWhiteSpace(job.LsdLocation))
+                                    {
+                                        <div class="text-secondary small"><i class="bi bi-geo-alt me-1"></i>@job.LsdLocation</div>
+                                    }
+                                </td>
+                                <td>
+                                    <div class="small fw-medium">@(string.IsNullOrWhiteSpace(job.ProjectManager) ? "—" : job.ProjectManager)</div>
+                                    @if (!string.IsNullOrWhiteSpace(job.ProjectController))
+                                    {
+                                        <div class="text-secondary small">Ctrl: @job.ProjectController</div>
+                                    }
+                                </td>
+                                <td>
+                                    <span>@job.ProvinceOrCountry</span>
+                                    <span class="badge @regionBadge ms-1" title="Site suffix @job.RegionSuffix">@job.RegionSuffix</span>
+                                </td>
+                                <td>
+                                    <div class="small fw-medium">@job.PrimaryYard</div>
+                                    @if (!string.IsNullOrWhiteSpace(job.ProjectLocation))
+                                    {
+                                        <div class="text-secondary small">@job.ProjectLocation</div>
+                                    }
+                                </td>
+                                <td class="small">
+                                    <div>@(string.IsNullOrWhiteSpace(job.ProjectWorkType) ? "—" : job.ProjectWorkType)</div>
+                                    @if (!string.IsNullOrWhiteSpace(job.ShopChargeType) || !string.IsNullOrWhiteSpace(job.FieldChargeType))
+                                    {
+                                        <div class="text-secondary">
+                                            @if (!string.IsNullOrWhiteSpace(job.ShopChargeType))
+                                            {
+                                                <span>Shop: @job.ShopChargeType</span>
+                                            }
+                                            @if (!string.IsNullOrWhiteSpace(job.FieldChargeType))
+                                            {
+                                                <span class="ms-1">Field: @job.FieldChargeType</span>
+                                            }
+                                        </div>
+                                    }
+                                </td>
+                                <td>
+                                    <span class="badge @statusBadge">@job.Status</span>
+                                </td>
+                                @if (Model.CanEditJobs)
+                                {
+                                    <td class="text-end text-nowrap">
+                                        <button type="button"
+                                                class="btn btn-outline-primary btn-sm py-0 px-2"
+                                                onclick="openEditHubJobModal(this)"
+                                                data-id="@job.Id"
+                                                data-job-number="@job.JobNumber"
+                                                data-active-suffixes="@job.ActiveSuffixes"
+                                                data-client-name="@job.ClientName"
+                                                data-client-legal-name="@job.ClientLegalName"
+                                                data-project-name="@job.ProjectName"
+                                                data-pm="@job.ProjectManager"
+                                                data-controller="@job.ProjectController"
+                                                data-province="@job.ProvinceOrCountry"
+                                                data-yard="@job.PrimaryYard"
+                                                data-location="@job.ProjectLocation"
+                                                data-work-type="@job.ProjectWorkType"
+                                                data-job-board-type="@job.JobBoardType"
+                                                data-lsd="@job.LsdLocation"
+                                                data-supervisor="@job.SiteSupervisor"
+                                                data-estimate="@job.EstimateNumber"
+                                                data-contract="@job.ContractNumber"
+                                                data-shop-charge="@job.ShopChargeType"
+                                                data-field-charge="@job.FieldChargeType"
+                                                data-status="@job.Status"
+                                                data-email="@job.ProjectGroupEmail"
+                                                data-contact="@job.ClientContactName"
+                                                data-notes="@job.Notes">
+                                            <i class="bi bi-pencil"></i> Edit
+                                        </button>
+                                        <form method="post" asp-action="ToggleStatus" class="d-inline">
+                                            @Html.AntiForgeryToken()
+                                            <input type="hidden" name="id" value="@job.Id" />
+                                            <button type="submit" class="btn btn-outline-secondary btn-sm py-0 px-2" title="Toggle Active / Soft Closed">
+                                                @(string.Equals(job.Status, "Active", StringComparison.OrdinalIgnoreCase) ? "Close" : "Activate")
+                                            </button>
+                                        </form>
+                                    </td>
+                                }
+                            </tr>
+                        }
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+@if (Model.CanEditJobs)
+{
+    <!-- Create Modal (strictly outside table) -->
+    <div class="modal fade" id="createHubJobModal" tabindex="-1" aria-labelledby="createHubJobModalLabel" aria-hidden="true">
+        <div class="modal-dialog modal-lg modal-dialog-scrollable">
+            <div class="modal-content">
+                <form method="post" asp-action="Create">
+                    @Html.AntiForgeryToken()
+                    <div class="modal-header">
+                        <h5 class="modal-title fw-bold" id="createHubJobModalLabel">
+                            <i class="bi bi-briefcase me-1 text-primary"></i> New Global Job Record
+                        </h5>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                    </div>
+                    <div class="modal-body">
+                        <div class="row g-3">
+                            <div class="col-md-4">
+                                <label class="form-label small fw-semibold">Job # (Strictly 6 Digits) <span class="text-danger">*</span></label>
+                                <input type="text" name="JobNumber" class="form-control form-control-sm font-monospace" required maxlength="6" pattern="\d{6}" placeholder="e.g. 251078" />
+                                <div class="form-text small">6 digits only — suffixes belong in Billing Suffixes &amp; Province.</div>
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label small fw-semibold">Billing / Order Suffixes</label>
+                                <input type="text" name="ActiveSuffixes" class="form-control form-control-sm" value="C, A" placeholder="e.g. C, L, A, B, S, U, Z" />
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label small fw-semibold">Status</label>
+                                <select name="Status" class="form-select form-select-sm">
+                                    @foreach (var st in Model.AvailableStatuses)
+                                    {
+                                        <option value="@st" selected="@(st == "Active")">@st</option>
+                                    }
+                                </select>
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label small fw-semibold">Client Name <span class="text-danger">*</span></label>
+                                <input type="text" name="ClientName" class="form-control form-control-sm" required placeholder="e.g. CNRL" />
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label small fw-semibold">Client Legal Name</label>
+                                <input type="text" name="ClientLegalName" class="form-control form-control-sm" placeholder="e.g. Canadian Natural Resources Limited" />
+                            </div>
+                            <div class="col-md-8">
+                                <label class="form-label small fw-semibold">Project Name</label>
+                                <input type="text" name="ProjectName" class="form-control form-control-sm" placeholder="e.g. Kirby North Expansion Mod Fab" />
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label small fw-semibold">LSD / Field Location</label>
+                                <input type="text" name="LsdLocation" class="form-control form-control-sm" placeholder="e.g. 09-10-074-07W4" />
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label small fw-semibold">Project Manager (PM)</label>
+                                <input type="text" name="ProjectManager" class="form-control form-control-sm" placeholder="e.g. Ryan Kallis" />
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label small fw-semibold">Project Controller</label>
+                                <input type="text" name="ProjectController" class="form-control form-control-sm" />
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label small fw-semibold">Site Supervisor</label>
+                                <input type="text" name="SiteSupervisor" class="form-control form-control-sm" />
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label small fw-semibold">Province / Country</label>
+                                <select name="ProvinceOrCountry" class="form-select form-select-sm">
+                                    @foreach (var p in Model.AvailableProvinces)
+                                    {
+                                        <option value="@p">@p</option>
+                                    }
+                                </select>
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label small fw-semibold">Primary Alstar Yard</label>
+                                <select name="PrimaryYard" class="form-select form-select-sm">
+                                    @foreach (var y in Model.Yards)
+                                    {
+                                        <option value="@y">@y</option>
+                                    }
+                                </select>
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label small fw-semibold">Job Board Location</label>
+                                <input type="text" name="ProjectLocation" class="form-control form-control-sm" placeholder="e.g. Shop Calgary / Field AB" />
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label small fw-semibold">Work Type</label>
+                                <input type="text" name="ProjectWorkType" class="form-control form-control-sm" placeholder="e.g. Mod Fab / Facility" />
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label small fw-semibold">Shop Charge Type</label>
+                                <input type="text" name="ShopChargeType" class="form-control form-control-sm" placeholder="e.g. T&amp;M / Lump Sum" />
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label small fw-semibold">Field Charge Type</label>
+                                <input type="text" name="FieldChargeType" class="form-control form-control-sm" placeholder="e.g. T&amp;M / Unit Rate" />
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label small fw-semibold">Estimate #</label>
+                                <input type="text" name="EstimateNumber" class="form-control form-control-sm" />
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label small fw-semibold">Contract # (6 Digits)</label>
+                                <input type="text" name="ContractNumber" class="form-control form-control-sm font-monospace" maxlength="6" placeholder="Defaults to Job #" />
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label small fw-semibold">Job Board Type</label>
+                                <input type="text" name="JobBoardType" class="form-control form-control-sm" placeholder="e.g. Shop + Field" />
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label small fw-semibold">Project Group Email</label>
+                                <input type="email" name="ProjectGroupEmail" class="form-control form-control-sm" />
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label small fw-semibold">Client Contact Name</label>
+                                <input type="text" name="ClientContactName" class="form-control form-control-sm" />
+                            </div>
+                            <div class="col-12">
+                                <label class="form-label small fw-semibold">Notes</label>
+                                <textarea name="Notes" rows="2" class="form-control form-control-sm"></textarea>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-dismiss="modal">Cancel</button>
+                        <button type="submit" class="btn btn-primary btn-sm">
+                            <i class="bi bi-check2-circle me-1"></i> Save Global Job
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <!-- Edit Modal (strictly outside table) -->
+    <div class="modal fade" id="editHubJobModal" tabindex="-1" aria-labelledby="editHubJobModalLabel" aria-hidden="true">
+        <div class="modal-dialog modal-lg modal-dialog-scrollable">
+            <div class="modal-content">
+                <form method="post" asp-action="Update">
+                    @Html.AntiForgeryToken()
+                    <input type="hidden" name="Id" id="editJob_Id" />
+                    <div class="modal-header">
+                        <h5 class="modal-title fw-bold" id="editHubJobModalLabel">
+                            <i class="bi bi-pencil-square me-1 text-primary"></i> Edit Global Job
+                        </h5>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                    </div>
+                    <div class="modal-body">
+                        <div class="row g-3">
+                            <div class="col-md-4">
+                                <label class="form-label small fw-semibold">Job # (Strictly 6 Digits) <span class="text-danger">*</span></label>
+                                <input type="text" name="JobNumber" id="editJob_JobNumber" class="form-control form-control-sm font-monospace" required maxlength="6" pattern="\d{6}" />
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label small fw-semibold">Billing / Order Suffixes</label>
+                                <input type="text" name="ActiveSuffixes" id="editJob_ActiveSuffixes" class="form-control form-control-sm" />
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label small fw-semibold">Status</label>
+                                <select name="Status" id="editJob_Status" class="form-select form-select-sm">
+                                    @foreach (var st in Model.AvailableStatuses)
+                                    {
+                                        <option value="@st">@st</option>
+                                    }
+                                </select>
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label small fw-semibold">Client Name <span class="text-danger">*</span></label>
+                                <input type="text" name="ClientName" id="editJob_ClientName" class="form-control form-control-sm" required />
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label small fw-semibold">Client Legal Name</label>
+                                <input type="text" name="ClientLegalName" id="editJob_ClientLegalName" class="form-control form-control-sm" />
+                            </div>
+                            <div class="col-md-8">
+                                <label class="form-label small fw-semibold">Project Name</label>
+                                <input type="text" name="ProjectName" id="editJob_ProjectName" class="form-control form-control-sm" />
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label small fw-semibold">LSD / Field Location</label>
+                                <input type="text" name="LsdLocation" id="editJob_LsdLocation" class="form-control form-control-sm" />
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label small fw-semibold">Project Manager (PM)</label>
+                                <input type="text" name="ProjectManager" id="editJob_ProjectManager" class="form-control form-control-sm" />
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label small fw-semibold">Project Controller</label>
+                                <input type="text" name="ProjectController" id="editJob_ProjectController" class="form-control form-control-sm" />
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label small fw-semibold">Site Supervisor</label>
+                                <input type="text" name="SiteSupervisor" id="editJob_SiteSupervisor" class="form-control form-control-sm" />
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label small fw-semibold">Province / Country</label>
+                                <select name="ProvinceOrCountry" id="editJob_ProvinceOrCountry" class="form-select form-select-sm">
+                                    @foreach (var p in Model.AvailableProvinces)
+                                    {
+                                        <option value="@p">@p</option>
+                                    }
+                                </select>
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label small fw-semibold">Primary Alstar Yard</label>
+                                <select name="PrimaryYard" id="editJob_PrimaryYard" class="form-select form-select-sm">
+                                    @foreach (var y in Model.Yards)
+                                    {
+                                        <option value="@y">@y</option>
+                                    }
+                                </select>
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label small fw-semibold">Job Board Location</label>
+                                <input type="text" name="ProjectLocation" id="editJob_ProjectLocation" class="form-control form-control-sm" />
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label small fw-semibold">Work Type</label>
+                                <input type="text" name="ProjectWorkType" id="editJob_ProjectWorkType" class="form-control form-control-sm" />
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label small fw-semibold">Shop Charge Type</label>
+                                <input type="text" name="ShopChargeType" id="editJob_ShopChargeType" class="form-control form-control-sm" />
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label small fw-semibold">Field Charge Type</label>
+                                <input type="text" name="FieldChargeType" id="editJob_FieldChargeType" class="form-control form-control-sm" />
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label small fw-semibold">Estimate #</label>
+                                <input type="text" name="EstimateNumber" id="editJob_EstimateNumber" class="form-control form-control-sm" />
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label small fw-semibold">Contract # (6 Digits)</label>
+                                <input type="text" name="ContractNumber" id="editJob_ContractNumber" class="form-control form-control-sm font-monospace" maxlength="6" />
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label small fw-semibold">Job Board Type</label>
+                                <input type="text" name="JobBoardType" id="editJob_JobBoardType" class="form-control form-control-sm" />
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label small fw-semibold">Project Group Email</label>
+                                <input type="email" name="ProjectGroupEmail" id="editJob_ProjectGroupEmail" class="form-control form-control-sm" />
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label small fw-semibold">Client Contact Name</label>
+                                <input type="text" name="ClientContactName" id="editJob_ClientContactName" class="form-control form-control-sm" />
+                            </div>
+                            <div class="col-12">
+                                <label class="form-label small fw-semibold">Notes</label>
+                                <textarea name="Notes" id="editJob_Notes" rows="2" class="form-control form-control-sm"></textarea>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-dismiss="modal">Cancel</button>
+                        <button type="submit" class="btn btn-primary btn-sm">
+                            <i class="bi bi-save me-1"></i> Save Changes
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        function openEditHubJobModal(btn) {
+            const d = btn.dataset;
+            document.getElementById('editJob_Id').value = d.id || '';
+            document.getElementById('editJob_JobNumber').value = d.jobNumber || '';
+            document.getElementById('editJob_ActiveSuffixes').value = d.activeSuffixes || 'C';
+            document.getElementById('editJob_ClientName').value = d.clientName || '';
+            document.getElementById('editJob_ClientLegalName').value = d.clientLegalName || '';
+            document.getElementById('editJob_ProjectName').value = d.projectName || '';
+            document.getElementById('editJob_ProjectManager').value = d.pm || '';
+            document.getElementById('editJob_ProjectController').value = d.controller || '';
+            document.getElementById('editJob_ProvinceOrCountry').value = d.province || 'Alberta';
+            document.getElementById('editJob_PrimaryYard').value = d.yard || 'Shep North';
+            document.getElementById('editJob_ProjectLocation').value = d.location || '';
+            document.getElementById('editJob_ProjectWorkType').value = d.workType || '';
+            document.getElementById('editJob_JobBoardType').value = d.jobBoardType || '';
+            document.getElementById('editJob_LsdLocation').value = d.lsd || '';
+            document.getElementById('editJob_SiteSupervisor').value = d.supervisor || '';
+            document.getElementById('editJob_EstimateNumber').value = d.estimate || '';
+            document.getElementById('editJob_ContractNumber').value = d.contract || '';
+            document.getElementById('editJob_ShopChargeType').value = d.shopCharge || '';
+            document.getElementById('editJob_FieldChargeType').value = d.fieldCharge || '';
+            document.getElementById('editJob_Status').value = d.status || 'Active';
+            document.getElementById('editJob_ProjectGroupEmail').value = d.email || '';
+            document.getElementById('editJob_ClientContactName').value = d.contact || '';
+            document.getElementById('editJob_Notes').value = d.notes || '';
+            const modalEl = document.getElementById('editHubJobModal');
+            bootstrap.Modal.getOrCreateInstance(modalEl).show();
+        }
+    </script>
+}

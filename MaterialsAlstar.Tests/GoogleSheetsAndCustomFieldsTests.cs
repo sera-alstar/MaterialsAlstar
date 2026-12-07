@@ -197,8 +197,8 @@ public class GoogleSheetsAndCustomFieldsTests : IDisposable
 
         var root = FindRepoRoot();
         var layoutHtml = File.ReadAllText(Path.Combine(root.FullName, "Views", "Shared", "_Layout.cshtml"));
-        Assert.Contains("asp-controller=\"DeveloperDatabase\"", layoutHtml);
-        Assert.Contains("@if (activePersona.IsDevAdmin)", layoutHtml);
+        Assert.Contains("/DataStudio", layoutHtml);
+        Assert.Contains("@if (activePersona.CanAccessDataStudio)", layoutHtml);
     }
 
     [Fact]
@@ -234,8 +234,8 @@ public class GoogleSheetsAndCustomFieldsTests : IDisposable
         var cache = new MemoryCache(new MemoryCacheOptions());
         var engine = new SpreadsheetImportEngine(cache, reloadedCatalog);
 
-        var csv = "JobNumber,PoNumber,JunkColumnToSkip,VendorName,ClientTagRef\n" +
-                  "251078C,PO-CF-101,IGNORE-ME-999,Apex Supply,TAG-CNRL-777\n";
+        var csv = "JobNumber,PoNumber,JunkColumnToSkip,VendorName,LoadType,ClientTagRef\n" +
+                  "251078C,PO-CF-101,IGNORE-ME-999,Apex Supply,Pipe,TAG-CNRL-777\n";
         using var stream = new MemoryStream(Encoding.UTF8.GetBytes(csv));
         var session = engine.ParseAndCreateSession("custom_fields.csv", stream);
 
@@ -246,7 +246,7 @@ public class GoogleSheetsAndCustomFieldsTests : IDisposable
             StartRow1Based = 2,
             EndRow1Based = 2,
             StartCol1Based = 1,
-            EndCol1Based = 5,
+            EndCol1Based = 6,
             DefaultYard = "Shep North",
             Mappings = new List<ColumnMappingDto>
             {
@@ -254,7 +254,8 @@ public class GoogleSheetsAndCustomFieldsTests : IDisposable
                 new() { SourceCol1Based = 2, Targets = { new() { TableKey = "ExpectedOrders", FieldName = "PoNumber" } } },
                 // Col 3 ("JunkColumnToSkip") intentionally omitted => "-- Do Not Import (Skip Column) --"
                 new() { SourceCol1Based = 4, Targets = { new() { TableKey = "ExpectedOrders", FieldName = "VendorName" } } },
-                new() { SourceCol1Based = 5, Targets = { new() { TableKey = "ExpectedOrders", FieldName = "ClientTagRef" } } }
+                new() { SourceCol1Based = 5, Targets = { new() { TableKey = "ExpectedOrders", FieldName = "LoadType" } } },
+                new() { SourceCol1Based = 6, Targets = { new() { TableKey = "ExpectedOrders", FieldName = "ClientTagRef" } } }
             }
         }, persistLiveSnapshot: false);
 
@@ -299,9 +300,9 @@ public class GoogleSheetsAndCustomFieldsTests : IDisposable
         {
             CurrentGrid = new[]
             {
-                new[] { "Job", "PO", "Vendor", "UnmappedScratchCol", "Client Tag" },
-                new[] { "251078C", "PO-GS-101", "Vendor Alpha", "SKIP-A", "TAG-001" },
-                new[] { "251078C", "PO-GS-102", "Vendor Beta", "SKIP-B", "TAG-002" }
+                new[] { "Job", "PO", "Vendor", "UnmappedScratchCol", "Client Tag", "Load Type" },
+                new[] { "251078C", "PO-GS-101", "Vendor Alpha", "SKIP-A", "TAG-001", "Pipe" },
+                new[] { "251078C", "PO-GS-102", "Vendor Beta", "SKIP-B", "TAG-002", "Valves" }
             }
         };
 
@@ -323,7 +324,7 @@ public class GoogleSheetsAndCustomFieldsTests : IDisposable
             EndRow1Based = 3,
             AutoExpandEndRow = true,
             StartCol1Based = 1,
-            EndCol1Based = 5,
+            EndCol1Based = 6,
             DefaultYard = "Shep North",
             PollIntervalMinutes = 5,
             Mappings = new List<ColumnMappingDto>
@@ -332,7 +333,8 @@ public class GoogleSheetsAndCustomFieldsTests : IDisposable
                 new() { SourceCol1Based = 2, Targets = { new() { TableKey = "ExpectedOrders", FieldName = "PoNumber" } } },
                 new() { SourceCol1Based = 3, Targets = { new() { TableKey = "ExpectedOrders", FieldName = "VendorName" } } },
                 // Col 4 intentionally unmapped (Do Not Import)
-                new() { SourceCol1Based = 5, Targets = { new() { TableKey = "ExpectedOrders", FieldName = "ClientTagRef" } } }
+                new() { SourceCol1Based = 5, Targets = { new() { TableKey = "ExpectedOrders", FieldName = "ClientTagRef" } } },
+                new() { SourceCol1Based = 6, Targets = { new() { TableKey = "ExpectedOrders", FieldName = "LoadType" } } }
             }
         };
 
@@ -365,10 +367,10 @@ public class GoogleSheetsAndCustomFieldsTests : IDisposable
         // Pull 3: Edit Row 1 (Vendor + Custom Field) AND append Row 3 below initial EndRow -> 1 updated, 1 added, 1 skipped
         fakeApi.CurrentGrid = new[]
         {
-            new[] { "Job", "PO", "Vendor", "UnmappedScratchCol", "Client Tag" },
-            new[] { "251078C", "PO-GS-101", "Vendor Alpha UPDATED", "SKIP-A", "TAG-001-REV2" },
-            new[] { "251078C", "PO-GS-102", "Vendor Beta", "SKIP-B", "TAG-002" },
-            new[] { "251078C", "PO-GS-103", "Vendor Gamma", "SKIP-C", "TAG-003" }
+            new[] { "Job", "PO", "Vendor", "UnmappedScratchCol", "Client Tag", "Load Type" },
+            new[] { "251078C", "PO-GS-101", "Vendor Alpha UPDATED", "SKIP-A", "TAG-001-REV2", "Pipe" },
+            new[] { "251078C", "PO-GS-102", "Vendor Beta", "SKIP-B", "TAG-002", "Valves" },
+            new[] { "251078C", "PO-GS-103", "Vendor Gamma", "SKIP-C", "TAG-003", "Pipe" }
         };
 
         var pull3 = await syncService.SyncProfileNowAsync(profileId, "Scheduled");
@@ -408,8 +410,8 @@ public class GoogleSheetsAndCustomFieldsTests : IDisposable
         {
             CurrentGrid = new[]
             {
-                new[] { "Job", "PO", "Vendor" },
-                new[] { "251078C", "PO-DRIFT-1", "Original Vendor" }
+                new[] { "Job", "PO", "Vendor", "LoadType" },
+                new[] { "251078C", "PO-DRIFT-1", "Original Vendor", "Pipe" }
             }
         };
 
@@ -430,12 +432,13 @@ public class GoogleSheetsAndCustomFieldsTests : IDisposable
             EndRow1Based = 2,
             AutoExpandEndRow = true,
             StartCol1Based = 1,
-            EndCol1Based = 3,
+            EndCol1Based = 4,
             Mappings = new List<ColumnMappingDto>
             {
                 new() { SourceCol1Based = 1, Targets = { new() { TableKey = "ExpectedOrders", FieldName = "JobNumber" } } },
                 new() { SourceCol1Based = 2, Targets = { new() { TableKey = "ExpectedOrders", FieldName = "PoNumber" } } },
-                new() { SourceCol1Based = 3, Targets = { new() { TableKey = "ExpectedOrders", FieldName = "VendorName" } } }
+                new() { SourceCol1Based = 3, Targets = { new() { TableKey = "ExpectedOrders", FieldName = "VendorName" } } },
+                new() { SourceCol1Based = 4, Targets = { new() { TableKey = "ExpectedOrders", FieldName = "LoadType" } } }
             }
         };
 
@@ -446,9 +449,9 @@ public class GoogleSheetsAndCustomFieldsTests : IDisposable
         // Case A: A new header column is appended AND a new data row is added -> MUST auto-pause before writing
         fakeApi.CurrentGrid = new[]
         {
-            new[] { "Job", "PO", "Vendor", "NewUrgencyFlag" },
-            new[] { "251078C", "PO-DRIFT-1", "Original Vendor", "High" },
-            new[] { "251078C", "PO-DRIFT-SHOULD-NOT-WRITE", "Blocked Vendor", "Urgent" }
+            new[] { "Job", "PO", "Vendor", "LoadType", "NewUrgencyFlag" },
+            new[] { "251078C", "PO-DRIFT-1", "Original Vendor", "Pipe", "High" },
+            new[] { "251078C", "PO-DRIFT-SHOULD-NOT-WRITE", "Blocked Vendor", "Valves", "Urgent" }
         };
 
         var driftColOutcome = await syncService.SyncProfileNowAsync(profileId, "Scheduled");
@@ -466,9 +469,9 @@ public class GoogleSheetsAndCustomFieldsTests : IDisposable
             Assert.Equal(1, await dbCheck.ExpectedOrders.CountAsync());
         }
 
-        // Dev Admin reviews the paused integration, expands bounds to Col 4 (leaving Col 4 unmapped/Do Not Import), and approves resume
+        // Dev Admin reviews the paused integration, expands bounds to Col 5 (leaving Col 5 unmapped/Do Not Import), and approves resume
         initialReq.ProfileId = profileId;
-        initialReq.EndCol1Based = 4;
+        initialReq.EndCol1Based = 5;
         var resumeColOutcome = await syncService.CreateOrUpdateProfileAndSyncAsync(initialReq);
         Assert.True(resumeColOutcome.Success, resumeColOutcome.Message);
         Assert.Equal("Active", resumeColOutcome.Status);
@@ -479,11 +482,11 @@ public class GoogleSheetsAndCustomFieldsTests : IDisposable
         // Case B: Header row moved down (someone inserted a banner row at Row 1) -> MUST auto-pause again
         fakeApi.CurrentGrid = new[]
         {
-            new[] { "CNRL WEEKLY EXPORT BANNER - DO NOT EDIT", "", "", "" },
-            new[] { "Job", "PO", "Vendor", "NewUrgencyFlag" },
-            new[] { "251078C", "PO-DRIFT-1", "Original Vendor", "High" },
-            new[] { "251078C", "PO-DRIFT-SHOULD-NOT-WRITE", "Blocked Vendor", "Urgent" },
-            new[] { "251078C", "PO-ROW-MOVED-BLOCKED", "Blocked Again", "Low" }
+            new[] { "CNRL WEEKLY EXPORT BANNER - DO NOT EDIT", "", "", "", "" },
+            new[] { "Job", "PO", "Vendor", "LoadType", "NewUrgencyFlag" },
+            new[] { "251078C", "PO-DRIFT-1", "Original Vendor", "Pipe", "High" },
+            new[] { "251078C", "PO-DRIFT-SHOULD-NOT-WRITE", "Blocked Vendor", "Valves", "Urgent" },
+            new[] { "251078C", "PO-ROW-MOVED-BLOCKED", "Blocked Again", "Pipe", "Low" }
         };
 
         var driftRowOutcome = await syncService.SyncProfileNowAsync(profileId, "Scheduled");

@@ -144,7 +144,7 @@ public class ShippingController : Controller
             }
         }
 
-        var previewJob = !string.IsNullOrWhiteSpace(_personaService.ActiveJob) ? _personaService.ActiveJob : "251078C";
+        var previewJob = !string.IsNullOrWhiteSpace(_personaService.ActiveJob) ? HUB.Core.Services.JobNumberNormalizer.NormalizeSixDigitJob(_personaService.ActiveJob) : "251078";
         var previewYard = IsDevAdmin ? "Shep North" : CurrentPersona.AssignedYard;
         vm.NextBolNumber = BillOfLading.GenerateNextBolNumber(
             allBols.Select(b => b.BolNumber),
@@ -196,7 +196,7 @@ public class ShippingController : Controller
 
         if (vm.JobOptions.Count == 0)
         {
-            vm.JobOptions.Add("251078C");
+            vm.JobOptions.Add("251078");
             vm.JobOptions.Add("251078");
         }
 

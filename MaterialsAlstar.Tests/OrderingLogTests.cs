@@ -424,7 +424,8 @@ public class OrderingLogTests
         var entry = await db.ReceivingLogs.FirstOrDefaultAsync(r => r.PoNumber == "9912");
         Assert.NotNull(entry);
         Assert.Equal("251078C9912", entry.JpKey);
-        Assert.Equal("251078C", entry.JobNumber);
+        Assert.Equal("251078", entry.JobNumber);
+        Assert.Equal("C", entry.OrderSuffix);
         Assert.Equal("9912", entry.PoNumber);
         Assert.Equal("Fastenal Canada", entry.VendorName);
         Assert.Equal("PS-FAST-01", entry.PackingSlipNumber);
@@ -1464,7 +1465,7 @@ public class OrderingLogTests
 
         var refDate = new DateTime(2026, 10, 5);
         var conocoTpl = ActiveJobsCatalog.GetInterYardTransferTemplates("26")
-            .First(t => t.JobNumber == "261037C" && t.ClientName == "CONOCO");
+            .First(t => t.JobNumber == "261037" && t.ClientName == "CONOCO");
 
         var bol = new BillOfLading
         {
@@ -1518,7 +1519,7 @@ public class OrderingLogTests
 
         var recEntry = await db.ReceivingLogs.SingleAsync(r => r.ExpectedOrderId == conocoOrder.Id);
         Assert.Equal("CONOCO", recEntry.ClientName);
-        Assert.Equal("261037C", recEntry.JobNumber);
+        Assert.Equal("261037", recEntry.JobNumber);
         Assert.Equal("Shep North", recEntry.OriginYard);
         Assert.Equal("Shep South", recEntry.YardName);
         Assert.Equal(bol.Id, recEntry.SourceBolId);

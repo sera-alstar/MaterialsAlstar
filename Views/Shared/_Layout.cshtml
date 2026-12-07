@@ -9,6 +9,10 @@
     var antiForgeryToken = Antiforgery.GetAndStoreTokens(Context).RequestToken;
     var activeController = ViewContext.RouteData.Values["controller"]?.ToString() ?? "HubHome";
     bool isHubHome = activeController.Equals("HubHome", StringComparison.OrdinalIgnoreCase);
+    bool isHubPortal = isHubHome
+        || activeController.Equals("HubJobs", StringComparison.OrdinalIgnoreCase)
+        || activeController.Equals("HubUsers", StringComparison.OrdinalIgnoreCase)
+        || activeController.Equals("DeveloperDatabase", StringComparison.OrdinalIgnoreCase);
     var activePage = activeController.Equals("Materials", StringComparison.OrdinalIgnoreCase)
         ? "/Index"
         : $"/{activeController}";
@@ -66,7 +70,7 @@
         <!-- Desktop Collapsible Contextual Navigation Rail (AlstarHUB Portal vs Active Module) -->
         <aside class="alstar-sidebar d-none d-lg-flex flex-column" id="alstarSidebar" aria-label="Primary Module Navigation">
             <div class="alstar-sidebar-brand">
-                @if (isHubHome)
+                @if (isHubPortal)
                 {
                     <a asp-controller="HubHome" asp-action="Index" class="alstar-brand-link text-decoration-none">
                         <span class="alstar-brand-mark"><i class="bi bi-grid-3x3-gap-fill"></i></span>
@@ -92,7 +96,7 @@
             </div>
 
             <nav class="alstar-sidebar-nav flex-grow-1">
-                @if (isHubHome)
+                @if (isHubPortal)
                 {
                     <div class="hub-hris-sidebar-box" id="hubHrisSidebarTrigger" tabindex="0" role="region" aria-label="HRIS Live Feed" aria-describedby="alstarHrisFlyout">
                         <span class="hub-hris-collapsed-icon" aria-hidden="true">
@@ -115,18 +119,48 @@
                         </div>
                     </div>
                     <div class="alstar-nav-section-label mt-2">HUB PORTAL</div>
-                    <a asp-controller="HubHome" asp-action="Index" class="alstar-nav-link active" title="Employee Dashboard &amp; Module Launcher">
+                    <a asp-controller="HubHome" asp-action="Index" class="alstar-nav-link @(isHubHome ? "active" : "")" title="Employee Dashboard &amp; Module Launcher">
                         <i class="bi bi-speedometer2"></i>
                         <span class="alstar-nav-text">Employee Dashboard</span>
                     </a>
-                    <a href="#hubModulesDirectory" class="alstar-nav-link" title="All Departmental Modules">
+                    <a href="@(isHubHome ? "#hubModulesDirectory" : "/#hubModulesDirectory")" class="alstar-nav-link" title="All Departmental Modules">
                         <i class="bi bi-grid-3x3-gap-fill"></i>
                         <span class="alstar-nav-text">Modules Directory</span>
                     </a>
-                    <a href="#hubWidgetsGrid" class="alstar-nav-link" title="Active Module KPI Widgets">
+                    <a href="@(isHubHome ? "#hubWidgetsGrid" : "/#hubWidgetsGrid")" class="alstar-nav-link" title="Active Module KPI Widgets">
                         <i class="bi bi-kanban-fill"></i>
                         <span class="alstar-nav-text">KPI Widgets</span>
                     </a>
+
+                    <div class="alstar-nav-section-label mt-3">GLOBAL DIRECTORIES</div>
+                    <a href="/HubJobs" class="alstar-nav-link @(activeController.Equals("HubJobs", StringComparison.OrdinalIgnoreCase) ? "active" : "")" title="AlstarHUB Global Active Job Log (Strictly 6-Digit Job #s)">
+                        <i class="bi bi-briefcase-fill text-primary"></i>
+                        <span class="alstar-nav-text">Global Job Log</span>
+                    </a>
+                    @if (activePersona.CanManageHubUsers)
+                    {
+                        <a href="/HubUsers" class="alstar-nav-link @(activeController.Equals("HubUsers", StringComparison.OrdinalIgnoreCase) ? "active" : "")" title="AlstarHUB Global User &amp; Permissions Log (HR / IT / Dev)">
+                            <i class="bi bi-people-fill text-info"></i>
+                            <span class="alstar-nav-text">Global User Log</span>
+                        </a>
+                    }
+                    @if (activePersona.CanAccessDataStudio)
+                    {
+                        var gSyncSvcHub = Context.RequestServices.GetService(typeof(MaterialsAlstar.Services.GoogleSheetsSyncService)) as MaterialsAlstar.Services.GoogleSheetsSyncService;
+                        int driftPausedHub = gSyncSvcHub?.PausedDriftCount ?? 0;
+                        <a href="/DataStudio" class="alstar-nav-link @(activeController.Equals("DeveloperDatabase", StringComparison.OrdinalIgnoreCase) ? "active" : "")" title="AlstarHUB Global Data Studio: Switch Live/Test DB, Smart CSV/XML Importer &amp; Google Sheets Sync">
+                            <i class="bi bi-database-fill-gear text-warning"></i>
+                            <span class="alstar-nav-text">Data Studio</span>
+                            @if (driftPausedHub > 0)
+                            {
+                                <span class="badge bg-danger ms-auto" style="font-size: 0.6rem;" title="@driftPausedHub Google Sheet integration(s) paused for schema drift">! @driftPausedHub</span>
+                            }
+                            else
+                            {
+                                <span class="badge @(isLiveDb ? "bg-success" : "bg-warning text-dark") ms-auto" style="font-size: 0.6rem;">@(isLiveDb ? "LIVE" : "TEST")</span>
+                            }
+                        </a>
+                    }
 
                     <div class="alstar-nav-section-label mt-3">AUTHORIZED MODULES</div>
                     @foreach (var mod in enabledModules)
@@ -207,27 +241,37 @@
                         <span class="alstar-nav-text">Scan QR / BOL</span>
                     </button>
 
-                    @if (activePersona.IsDevAdmin)
+                    @if (activePersona.IsDevAdmin || activePersona.CanAccessDataStudio)
                     {
                         var gSyncSvc = Context.RequestServices.GetService(typeof(MaterialsAlstar.Services.GoogleSheetsSyncService)) as MaterialsAlstar.Services.GoogleSheetsSyncService;
                         int driftPaused = gSyncSvc?.PausedDriftCount ?? 0;
-                        <div class="alstar-nav-section-label mt-3">DEVELOPER</div>
-                        <a asp-controller="Materials" asp-action="Index" class="alstar-nav-link @(activePage == "/Index" ? "active" : "")" title="Education &amp; Information Guide: Pipeline Stages, Unique IDs, Keys &amp; Stakeholders">
-                            <i class="bi bi-diagram-3-fill"></i>
-                            <span class="alstar-nav-text">Pipeline Breakdown</span>
+                        <div class="alstar-nav-section-label mt-3">HUB GOVERNANCE</div>
+                        @if (activePersona.IsDevAdmin)
+                        {
+                            <a asp-controller="Materials" asp-action="Index" class="alstar-nav-link @(activePage == "/Index" ? "active" : "")" title="Education &amp; Information Guide: Pipeline Stages, Unique IDs, Keys &amp; Stakeholders">
+                                <i class="bi bi-diagram-3-fill"></i>
+                                <span class="alstar-nav-text">Pipeline Breakdown</span>
+                            </a>
+                        }
+                        <a href="/HubJobs" class="alstar-nav-link" title="AlstarHUB Global Job Log">
+                            <i class="bi bi-briefcase-fill"></i>
+                            <span class="alstar-nav-text">Global Job Log</span>
                         </a>
-                        <a asp-controller="DeveloperDatabase" asp-action="Index" class="alstar-nav-link @(activePage == "/DeveloperDatabase" ? "active" : "")" title="Dev Only: Edit Database Mode, Custom Fields, CSV/XML Importer &amp; Google Sheets Sync">
-                            <i class="bi bi-database-fill-gear"></i>
-                            <span class="alstar-nav-text">Database Studio</span>
-                            @if (driftPaused > 0)
-                            {
-                                <span class="badge bg-danger ms-auto" style="font-size: 0.6rem;" title="@driftPaused Google Sheet integration(s) paused for schema drift">! @driftPaused</span>
-                            }
-                            else
-                            {
-                                <span class="badge @(isLiveDb ? "bg-success" : "bg-warning text-dark") ms-auto" style="font-size: 0.6rem;">@(isLiveDb ? "LIVE" : "TEST")</span>
-                            }
-                        </a>
+                        @if (activePersona.CanAccessDataStudio)
+                        {
+                            <a href="/DataStudio" class="alstar-nav-link" title="AlstarHUB Global Data Studio: Switch Live/Test DB, Smart CSV/XML Importer &amp; Google Sheets Sync">
+                                <i class="bi bi-database-fill-gear"></i>
+                                <span class="alstar-nav-text">AlstarHUB Data Studio</span>
+                                @if (driftPaused > 0)
+                                {
+                                    <span class="badge bg-danger ms-auto" style="font-size: 0.6rem;" title="@driftPaused Google Sheet integration(s) paused for schema drift">! @driftPaused</span>
+                                }
+                                else
+                                {
+                                    <span class="badge @(isLiveDb ? "bg-success" : "bg-warning text-dark") ms-auto" style="font-size: 0.6rem;">@(isLiveDb ? "LIVE" : "TEST")</span>
+                                }
+                            </a>
+                        }
                     }
                 }
             </nav>
@@ -292,7 +336,7 @@
                             </div>
                         </div>
 
-                        @if (!isHubHome)
+                        @if (!isHubPortal)
                         {
                             <form method="post" action="/scope/switch" id="globalScopeForm" class="alstar-scope-cluster d-flex align-items-center gap-1">
                                 @Html.AntiForgeryToken()
@@ -337,9 +381,20 @@
                             <kbd class="alstar-kbd d-none d-md-inline">Ctrl+K</kbd>
                         </button>
 
-                        @if (activePersona.IsDevAdmin)
+                        <a href="/HubJobs" class="badge bg-body-secondary text-body border text-decoration-none d-none d-xl-inline-flex align-items-center gap-1 py-1 px-2" title="AlstarHUB Global Active Job Log">
+                            <i class="bi bi-briefcase-fill text-primary"></i>
+                            <span>Job Log</span>
+                        </a>
+                        @if (activePersona.CanManageHubUsers)
                         {
-                            <a asp-controller="DeveloperDatabase" asp-action="Index" class="badge @(isLiveDb ? "bg-success-subtle text-success-emphasis border border-success-subtle" : "bg-warning-subtle text-warning-emphasis border border-warning-subtle") text-decoration-none d-none d-md-inline-flex align-items-center gap-1 py-1 px-2" title="Switch Live / Test Database or Import CSV/XML">
+                            <a href="/HubUsers" class="badge bg-body-secondary text-body border text-decoration-none d-none d-xl-inline-flex align-items-center gap-1 py-1 px-2" title="AlstarHUB Global User &amp; Permissions Log">
+                                <i class="bi bi-people-fill text-info"></i>
+                                <span>User Log</span>
+                            </a>
+                        }
+                        @if (activePersona.CanAccessDataStudio)
+                        {
+                            <a href="/DataStudio" class="badge @(isLiveDb ? "bg-success-subtle text-success-emphasis border border-success-subtle" : "bg-warning-subtle text-warning-emphasis border border-warning-subtle") text-decoration-none d-none d-md-inline-flex align-items-center gap-1 py-1 px-2" title="AlstarHUB Data Studio — Switch Live / Test Database, Import CSV/XML &amp; Google Sheets Sync">
                                 <i class="bi @(isLiveDb ? "bi-database-check" : "bi-flask")"></i>
                                 <span>@(isLiveDb ? "LIVE DB" : "TEST DB")</span>
                             </a>
@@ -620,13 +675,16 @@
                 <i class="bi bi-truck"></i><span>Shipping</span>
             </a>
         }
-        @if (activePersona.IsDevAdmin)
+        @if (activePersona.IsDevAdmin || activePersona.CanAccessDataStudio)
         {
-            <a asp-controller="Materials" asp-action="Index" class="alstar-mob-item @(activePage == "/Index" ? "active" : "")" title="Pipeline Breakdown">
-                <i class="bi bi-diagram-3-fill"></i><span>Pipeline</span>
-            </a>
-            <a asp-controller="DeveloperDatabase" asp-action="Index" class="alstar-mob-item @(activePage == "/DeveloperDatabase" ? "active" : "")">
-                <i class="bi bi-database-fill-gear"></i><span>DB</span>
+            @if (activePersona.IsDevAdmin)
+            {
+                <a asp-controller="Materials" asp-action="Index" class="alstar-mob-item @(activePage == "/Index" ? "active" : "")" title="Pipeline Breakdown">
+                    <i class="bi bi-diagram-3-fill"></i><span>Pipeline</span>
+                </a>
+            }
+            <a href="/DataStudio" class="alstar-mob-item @(activePage == "/DeveloperDatabase" ? "active" : "")">
+                <i class="bi bi-database-fill-gear"></i><span>Studio</span>
             </a>
         }
     </nav>
@@ -700,7 +758,7 @@
         <div class="alstar-cmd-body" id="alstarCmdResults">
             <div class="alstar-cmd-empty">
                 <div class="fw-semibold mb-1">Type at least 2 characters to search across all 5 logs</div>
-                <div class="small text-muted">Try <code>251078C</code>, <code>AO26.BOL</code>, <code>HT-SN-01</code>, or <code>FLG2</code> • Click any <strong>Trace Heat #</strong> badge for instant ABSA/B31.3 Chain-of-Custody.</div>
+                <div class="small text-muted">Try <code>251078</code>, <code>AO26.BOL</code>, <code>HT-SN-01</code>, or <code>FLG2</code> • Click any <strong>Trace Heat #</strong> badge for instant ABSA/B31.3 Chain-of-Custody.</div>
             </div>
         </div>
     </div>

@@ -50,7 +50,8 @@ public static class DbInitializer
                     new BillOfLading
                     {
                         BolNumber = "BOL-251078-SN-S-0001",
-                        JobNumber = "251078C",
+                        JobNumber = "251078",
+                        OrderSuffix = "C",
                         OriginYard = "Shep North",
                         DestinationYard = null,
                         ShipFrom = "Alstar Group - Shep North Yard\n8700 Venture Ave\nCalgary, AB T3S 0A2",
@@ -87,7 +88,8 @@ public static class DbInitializer
                     new BillOfLading
                     {
                         BolNumber = "BOL-251078-F-S-0002",
-                        JobNumber = "251078C",
+                        JobNumber = "251078",
+                        OrderSuffix = "C",
                         OriginYard = "Fulton",
                         DestinationYard = null,
                         ShipFrom = "Alstar Group - Fulton Fab Yard\nEdmonton, AB",
@@ -112,7 +114,8 @@ public static class DbInitializer
                     new BillOfLading
                     {
                         BolNumber = "BOL-251078-L-S-0003",
-                        JobNumber = "251078C",
+                        JobNumber = "251078",
+                        OrderSuffix = "L",
                         OriginYard = "Leduc",
                         DestinationYard = null,
                         ShipFrom = "Alstar Group - Leduc Yard\nLeduc, AB",
@@ -132,7 +135,8 @@ public static class DbInitializer
                     new BillOfLading
                     {
                         BolNumber = "BOL-251078-SN-SS-0004",
-                        JobNumber = "251078C",
+                        JobNumber = "251078",
+                        OrderSuffix = "C",
                         OriginYard = "Shep North",
                         DestinationYard = "Shep South",
                         ShipFrom = "Alstar Group - Shep North Yard\n8700 Venture Ave\nCalgary, AB",
@@ -235,11 +239,13 @@ public static class DbInitializer
             // Explicit multi-yard showcase items demonstrating identical bin names ("1A11", "1W Pad", "Walkway", "Quarantine") in each yard
             foreach (var yard in yards)
             {
+                var yardSuffix = HUB.Core.Services.JobNumberNormalizer.ResolveYardOrderSuffix(yard);
                 context.Materials.AddRange(new[]
                 {
                     new MaterialItem
                     {
-                        JobNumber = "251078C",
+                        JobNumber = "251078",
+                        OrderSuffix = yardSuffix,
                         PoNumber = "251078C0435",
                         ReceiverId = $"REC-{yard.Replace(" ", "")}-01",
                         VendorName = "Comco Pipe and Supply Company",
@@ -262,7 +268,8 @@ public static class DbInitializer
                     },
                     new MaterialItem
                     {
-                        JobNumber = "251078C",
+                        JobNumber = "251078",
+                        OrderSuffix = yardSuffix,
                         PoNumber = "251078C0431",
                         ReceiverId = $"REC-{yard.Replace(" ", "")}-02",
                         VendorName = "CFP Industries",
@@ -289,7 +296,8 @@ public static class DbInitializer
             // Explicit Kitting exit example for Spool 10101A (Priority 101 - Fabrication)
             context.Materials.Add(new MaterialItem
             {
-                JobNumber = "251078C",
+                JobNumber = "251078",
+                OrderSuffix = "C",
                 PoNumber = "251078C0435",
                 ReceiverId = "KIT-10101A",
                 VendorName = "Alstar Fabrication",
@@ -318,7 +326,8 @@ public static class DbInitializer
             {
                 context.Materials.Add(new MaterialItem
                 {
-                    JobNumber = "251078C",
+                    JobNumber = "251078",
+                    OrderSuffix = "C",
                     PoNumber = "251078C0013",
                     ReceiverId = "REC-SN-CHV01",
                     VendorName = "Master Flo Valve",
@@ -343,7 +352,8 @@ public static class DbInitializer
 
                 context.Materials.Add(new MaterialItem
                 {
-                    JobNumber = "251078C",
+                    JobNumber = "251078",
+                    OrderSuffix = "C",
                     PoNumber = bol001.BolNumber,
                     ReceiverId = bol001.BolNumber,
                     VendorName = "Master Flo Valve",
@@ -376,7 +386,8 @@ public static class DbInitializer
             {
                 context.Materials.Add(new MaterialItem
                 {
-                    JobNumber = "251078C",
+                    JobNumber = "251078",
+                    OrderSuffix = "C",
                     PoNumber = interYardOutboundBol.BolNumber,
                     ReceiverId = interYardOutboundBol.BolNumber,
                     VendorName = "Alstar Yard Transfer (Shep North)",
@@ -405,12 +416,13 @@ public static class DbInitializer
                 });
             }
 
-            // Multi-client & multi-job inventory showcase records (CNRL Job 251082C & Cenovus Job 261073C)
+            // Multi-client & multi-job inventory showcase records (CNRL Job 251082 & Cenovus Job 261073)
             context.Materials.AddRange(new[]
             {
                 new MaterialItem
                 {
-                    JobNumber = "251082C",
+                    JobNumber = "251082",
+                    OrderSuffix = "C",
                     PoNumber = "251082C0105",
                     ReceiverId = "REC-CNRL2-01",
                     VendorName = "Trans Am Piping Products Ltd",
@@ -432,7 +444,8 @@ public static class DbInitializer
                 },
                 new MaterialItem
                 {
-                    JobNumber = "261073C",
+                    JobNumber = "261073",
+                    OrderSuffix = "C",
                     PoNumber = "261073C0088",
                     ReceiverId = "REC-CEN-01",
                     VendorName = "Master Flo Valve",
@@ -475,7 +488,6 @@ public static class DbInitializer
             context.SaveChanges();
         }
 
-        // 3. Seed Expected Orders across all 4 Yards + incoming Inter-Yard transfer to Shep South
         if (!context.ExpectedOrders.Any())
         {
             var importService = new ShipmentImportService();
@@ -497,7 +509,8 @@ public static class DbInitializer
                 var yard = yards[y];
                 context.ExpectedOrders.Add(new ExpectedOrder
                 {
-                    JobNumber = "251078C",
+                    JobNumber = "251078",
+                    OrderSuffix = HUB.Core.Services.JobNumberNormalizer.ResolveYardOrderSuffix(yard),
                     PoNumber = $"09{y + 1}0",
                     VendorName = y switch
                     {
@@ -530,7 +543,8 @@ public static class DbInitializer
             {
                 context.ExpectedOrders.Add(new ExpectedOrder
                 {
-                    JobNumber = "251078C",
+                    JobNumber = "251078",
+                    OrderSuffix = "C",
                     PoNumber = interYardOutboundBol.BolNumber,
                     VendorName = "Alstar Yard Transfer (Shep North)",
                     PackingSlipNumber = interYardOutboundBol.BolNumber,
@@ -552,12 +566,13 @@ public static class DbInitializer
                 });
             }
 
-            // Multi-client & multi-job expected deliveries (CNRL 251082C & Cenovus 261073C)
+            // Multi-client & multi-job expected deliveries (CNRL 251082 & Cenovus 261073)
             context.ExpectedOrders.AddRange(new[]
             {
                 new ExpectedOrder
                 {
-                    JobNumber = "251082C",
+                    JobNumber = "251082",
+                    OrderSuffix = "C",
                     PoNumber = "0110",
                     VendorName = "Trans Am Piping Products Ltd",
                     PackingSlipNumber = "PS-82C-110",
@@ -572,7 +587,8 @@ public static class DbInitializer
                 },
                 new ExpectedOrder
                 {
-                    JobNumber = "261073C",
+                    JobNumber = "261073",
+                    OrderSuffix = "C",
                     PoNumber = "0092",
                     VendorName = "Spartan Controls",
                     PackingSlipNumber = "PS-CEN-092",
@@ -775,7 +791,8 @@ public static class DbInitializer
             {
                 ReceivingLogEntryId = 0,
                 JpKey = "251078C-XFER-01",
-                JobNumber = "251078C",
+                JobNumber = "251078",
+                OrderSuffix = "C",
                 PoNumber = "BOL-251078-SN-SS-0000",
                 VendorName = "Alstar Yard Transfer (Shep North)",
                 PackingSlipNumber = "BOL-251078-SN-SS-0000",

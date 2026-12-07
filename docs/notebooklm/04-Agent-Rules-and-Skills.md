@@ -32,16 +32,16 @@ Before reading or editing module files, load the corresponding scope skill in `.
 | `kitting-log` | `.agents/skills/kitting-log-scope/SKILL.md` | `HUB.Modules.Materials/Controllers/KittingLogController.cs`, `Views/KittingLog/Index.cshtml`, `ViewModels/KittingLogViewModel.cs`, `Models/KittingLogEntry.cs`, `Models/KittingLineItem.cs`, `Services/KittingMockDataSeeder.cs`, `wwwroot/css/kitting-log.css` | `KittingLogTests` |
 | `shipping-log` | `.agents/skills/shipping-log-scope/SKILL.md` | `HUB.Modules.Materials/Controllers/ShippingController.cs`, `Views/Shipping/Index.cshtml`, `ViewModels/ShippingViewModel.cs`, `Models/BillOfLading.cs`, `Models/BolLineItem.cs`, `Services/Shipping*.cs`, `wwwroot/css/shipping-log.css` | `ShippingLogTests` |
 | `reporting-dashboard` | `.agents/skills/reporting-dashboard-scope/SKILL.md` | `HUB.Modules.Materials/Controllers/ReportingDashboardController.cs`, `MaterialsController.cs`, `Views/ReportingDashboard/Index.cshtml`, `Views/Materials/Index.cshtml`, `ViewModels/ReportingDashboardViewModel.cs`, `ViewModels/MaterialsViewModels.cs`, `wwwroot/css/reporting-dashboard.css`, `wwwroot/css/pipeline-home.css` | `PipelineReportingAndRelationalTests` |
-| `hub-portal` | `.agents/skills/hub-portal-scope/SKILL.md` | `Controllers/HubHomeController.cs`, `ViewModels/HubPortalViewModel.cs`, `Views/HubHome/Index.cshtml`, `wwwroot/css/alstar-hub.css` | `SharedContractSmokeTests` |
+| `hub-portal` | `.agents/skills/hub-portal-scope/SKILL.md` | `Controllers/HubHomeController.cs`, `HubJobsController.cs`, `HubUsersController.cs`, `ViewModels/HubPortalViewModel.cs`, `HubJobsViewModel.cs`, `HubUsersViewModel.cs`, `Views/HubHome/Index.cshtml`, `Views/HubJobs/Index.cshtml`, `Views/HubUsers/Index.cshtml`, `wwwroot/css/alstar-hub.css` | `SharedContractSmokeTests`, `HubGlobalLogsAndCsvValidationTests` |
 
 ## 4. Coordinator-Owned Shared Files (Read-Only for Workers)
 To prevent multi-worker conflicts and preserve RCL decoupling, workers **MUST NOT** edit these shared files unless explicitly instructed:
 - Host shell & wiring: `Program.cs`, `Views/Shared/_Layout.cshtml`, `wwwroot/css/site.css`, `wwwroot/js/site.js`
-- Core contract: `HUB.Core/**` (`IHUBModule`, `DynamicModuleDiscovery`, `ModelBuilderExtensions`)
-- Module shared core: `HUB.Modules.Materials/MaterialsModule.cs`, `Data/AppDbContext.cs`, `Data/DbInitializer.cs`, `Services/UserPersonaService.cs`, `Services/KittingSyncService.cs`, `Services/ShipmentImportService.cs`, `Controllers/DeveloperDatabaseController.cs`
+- Core contract: `HUB.Core/**` (`IHUBModule`, `DynamicModuleDiscovery`, `ModelBuilderExtensions`, `HubDbContext`, `HubJobRecord`, `HubUserRecord`, `JobNumberNormalizer`, `IHubJobService`, `IHubUserService`)
+- Module shared core & Global Data Studio: `HUB.Modules.Materials/MaterialsModule.cs`, `Data/AppDbContext.cs`, `Data/DbInitializer.cs`, `Data/HubDbInitializer.cs`, `Services/UserPersonaService.cs`, `Services/HubDirectoryService.cs`, `Services/KittingSyncService.cs`, `Services/ShipmentImportService.cs`, `Controllers/DeveloperDatabaseController.cs` (`/DataStudio`)
 
 ## 5. Database & API Contract Invariants
-- **Zero SQLite:** Strictly use **`MySql.EntityFrameworkCore`** (`materials_*` snake_case tables via `ApplyModuleTableNamingConvention("materials")`, `DECIMAL(18,4)`) plus EF Core InMemory fallback. Never add `UseSqlite`, SQLite NuGet packages, or `.db` file strings.
+- **Zero SQLite:** Strictly use **`MySql.EntityFrameworkCore`** (`materials_*` and `hub_*` snake_case tables via `ApplyModuleTableNamingConvention("materials" | "hub")`, `DECIMAL(18,4)`) plus EF Core InMemory fallback. Never add `UseSqlite`, SQLite NuGet packages, or `.db` file strings.
 - **Additive-Only Public Contracts (Hyrum's Law):** Never rename, remove, or change the type of existing public properties/signatures on `HUB.Modules.Materials/Models/*.cs` or `HUB.Core/**`. Only add new properties with safe defaults (or store ad-hoc fields in `CustomFieldsJson`).
 - **Idempotent Yard Mutations:** Guard state-changing POST endpoints (`Receive`, `Approve`, `Kit`, `Dispatch`, `CreateBOL`) against double-submissions over spotty yard Wi-Fi.
 
@@ -58,10 +58,10 @@ To prevent multi-worker conflicts and preserve RCL decoupling, workers **MUST NO
 - Run scoped tests via `dotnet test MaterialsAlstar.Tests/MaterialsAlstar.Tests.csproj --no-build --filter FullyQualifiedName~<ModuleTests>` during iteration, and the full suite before committing.
 
 ## 8. Domain Invariants
-- Test/seed data baseline is **CNRL Job `251078` / `251078C`** across all 4 yards (`Shep North`, `Shep South`, `Fulton`, `Leduc`).
-- **Exclude structural steel** (handled by a separate receiving team).
-- Relational cross-log key: **`JpKey`** (`JobNumber + PoNumber`, e.g., `251078C0435`).
-- Enforce **`CanApproveDepartmentExit`** (Yard Admin / Dev Admin) before out-of-department custody exits, and **`CanApproveQaAudit`** (QA Lead / Dev Admin) before releasing pressurized materials to VISTA.
+- **Strictly 6-digit `JobNumber` (`251078`, never `251078C`):** Enforced via `JobNumberNormalizer` across `hub_jobs` (`HubJobRecord`) and all 4 yards (`Shep North`, `Shep South`, `Fulton`, `Leduc`). Billing/province codes live separately in `OrderSuffix` / `RegionSuffix` (`C` = Shep N/S & Fulton, `L` = Leduc, `A` = Alberta, `B` = BC, `S` = Saskatchewan, `U` = United States, `Z` = Alstar Internal).
+- **Exclude structural steel** (handled by a separate receiving team; CSV uploader rejects `Structural` rows and incomplete `ExpectedOrders` missing required fields).
+- Relational cross-log key: **`JpKey`** (`JobNumber + OrderSuffix + PoNumber`, e.g., `251078C0435` or `251078L0088`).
+- Enforce **`CanApproveDepartmentExit`** (Yard Admin / Dev Admin) before custody exits, **`CanApproveQaAudit`** (QA Lead / Dev Admin) before VISTA release, **`CanEditHubJobs`** for Global Job Log mutations, **`CanManageHubUsers`** (`HR`/`IT`/`DevAdmin`) for `/HubUsers`, and **`CanAccessDataStudio`** (`IT`/`DevAdmin`) for `/DataStudio`.
 
 ## 9. Live Engineering Journal & NotebookLM Auto-Sync
 - When shipping major features, refactors, or architectural milestones, append a cross-referenced `Entry #NN` to `docs/ENGINEERING_JOURNAL_AND_PLAYBOOK.md` (`Builds on Entry #...`, `Refines Entry #...`) and write informative git commit messages.
@@ -422,15 +422,15 @@ dotnet test MaterialsAlstar.Tests/MaterialsAlstar.Tests.csproj --no-build --filt
 # AlstarHUB Employee Portal Scope (`hub-portal`)
 
 ## Owned Files (Read & Write)
-- `Controllers/HubHomeController.cs`
-- `ViewModels/HubPortalViewModel.cs`
-- `Views/HubHome/Index.cshtml`
+- `Controllers/HubHomeController.cs`, `Controllers/HubJobsController.cs`, `Controllers/HubUsersController.cs`
+- `ViewModels/HubPortalViewModel.cs`, `ViewModels/HubJobsViewModel.cs`, `ViewModels/HubUsersViewModel.cs`
+- `Views/HubHome/Index.cshtml`, `Views/HubJobs/Index.cshtml`, `Views/HubUsers/Index.cshtml`
 - `wwwroot/css/alstar-hub.css`
-- `MaterialsAlstar.Tests/SharedContractSmokeTests.cs`
+- `MaterialsAlstar.Tests/SharedContractSmokeTests.cs`, `MaterialsAlstar.Tests/HubGlobalLogsAndCsvValidationTests.cs`
 
 ## Allowed Read-Only Contract Files
-- `HUB.Core/Interfaces/IHUBModule.cs`, `HUB.Core/Models/HubNavigationModels.cs`
-- `HUB.Modules.Materials/Services/UserPersonaService.cs` (`CanAccessHubModule`, `HubDepartmentBadge`, `IsHubDepartmentOnlyRole`)
+- `HUB.Core/Interfaces/IHUBModule.cs`, `HUB.Core/Interfaces/IHubDirectoryServices.cs`, `HUB.Core/Models/HubNavigationModels.cs`, `HUB.Core/Models/HubJobRecord.cs`, `HUB.Core/Models/HubUserRecord.cs`, `HUB.Core/Data/HubDbContext.cs`, `HUB.Core/Services/JobNumberNormalizer.cs`
+- `HUB.Modules.Materials/Services/UserPersonaService.cs` (`CanAccessHubModule`, `CanManageHubUsers`, `CanEditHubJobs`, `CanAccessDataStudio`, `HubDepartmentBadge`)
 - `Views/Shared/_Layout.cshtml`, `wwwroot/css/site.css`, `wwwroot/js/site.js` (Host shell files — coordinate edits carefully)
 
 ## Off-Limits Files
@@ -445,6 +445,10 @@ dotnet test MaterialsAlstar.Tests/MaterialsAlstar.Tests.csproj --no-build --filt
   - `Estimating` / `AccountsPayable`: `estimating` only, `0` Materials widgets
   - `Fabrication`: `fabrication` only, `0` Materials widgets
 - Keep `.hub-modules-single` clean for single-module users and preserve `#hubHrisSidebarTrigger` + `#alstarHrisFlyout` collapse behavior.
+- Global Directory & Governance RBAC:
+  - `/HubJobs` (`hub_jobs`, 6-digit `JobNumber` + `C`/`L`/`A`/`B`/`S`/`U`/`Z` suffixes): readable by all HUB roles, editable only by `CanEditHubJobs` (`PM`, `SCM`, `Admin`, `Estimating`, `IT`, `DevAdmin`).
+  - `/HubUsers` (`hub_users`): GET and POST restricted strictly to `CanManageHubUsers` (`HR`, `IT`, `DevAdmin`).
+  - `/DataStudio` (promoted `DeveloperDatabaseController`): restricted strictly to `CanAccessDataStudio` (`IT`, `DevAdmin`).
 
 ## Red Flags
 - Showing Materials widgets or links to `IsHubDepartmentOnlyRole` users, or letting `.hub-hris-sidebar-box` squish inside `.alstar-shell.sidebar-collapsed`.
@@ -610,6 +614,8 @@ Verify `docs/notebooklm/*.md` and `docs/notebooklm/notebooklm-sync.json` list al
 ## Key Capabilities & Domain Rules
 - Upstream procurement workspace for Requests, Quotes, Purchase Orders, BOM tie-ins, and duplicate PO/import conflict prevention.
 - Upstream roles (`SCM`, `PM`, `Drafting`) view global procurement pipelines (`IsUpstreamRole`), while only `CanManageScmOrders` roles (`SCM`, Yard `Admin`, `DevAdmin`) mutate PO scheduling and order stage transitions.
+- Enforce strictly 6-digit `JobNumber` (e.g., `251078`) decoupled from `OrderSuffix` (`C` = Shep N/S/Fulton, `L` = Leduc, `A`/`B`/`S`/`U` = Site AB/BC/SK/USA), normalized via `JobNumberNormalizer`.
+- CSV uploads into `ExpectedOrders` reject rows missing `JobNumber`, `PoNumber` (except `Requested`/`Quoting` or `CS`/`IY`), `VendorName`, or `LoadType`, exclude `Structural` rows, and ignore blank trailing Google Sheet `FALSE` checkbox rows.
 - Enforce `<colgroup>` fixed table layout (`#orderingDashboardTable`) with no modals inside `<table>` elements.
 
 ## Red Flags
