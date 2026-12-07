@@ -47,7 +47,7 @@
   --hs-row-hover: var(--bg-row-hover);
   --hs-card-shadow: 0 1px 2px rgba(15, 23, 42, 0.06);
 
-  --sidebar-width: 224px;
+  --sidebar-width: 272px;
   --sidebar-collapsed: 68px;
   --topbar-height: 54px;
   --mob-nav-height: 62px;
@@ -155,30 +155,45 @@ code,
 .alstar-shell.sidebar-collapsed .alstar-brand-copy,
 .alstar-shell.sidebar-collapsed .alstar-nav-text,
 .alstar-shell.sidebar-collapsed .alstar-nav-section-label,
-.alstar-shell.sidebar-collapsed .alstar-kbd {
+.alstar-shell.sidebar-collapsed .alstar-kbd,
+.alstar-shell.sidebar-collapsed .alstar-nav-link .badge {
   display: none !important;
 }
 .alstar-shell.sidebar-collapsed .alstar-nav-link {
+  width: 42px;
+  height: 40px;
+  margin: 0 auto;
+  padding: 0;
   justify-content: center;
-  padding-left: 0;
-  padding-right: 0;
+  gap: 0;
 }
 .alstar-shell.sidebar-collapsed .alstar-sidebar-brand {
+  flex-direction: column;
   justify-content: center;
-  padding: 12px 8px;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 6px;
+}
+.alstar-shell.sidebar-collapsed .alstar-brand-link {
+  justify-content: center;
+  gap: 0;
+  margin: 0;
 }
 .alstar-shell.sidebar-collapsed .alstar-rail-toggle {
-  position: absolute;
-  right: 4px;
-  top: 14px;
-  opacity: 0.65;
+  position: static;
+  right: auto;
+  top: auto;
+  width: 32px;
+  height: 28px;
+  opacity: 0.9;
 }
 
 .alstar-sidebar-brand {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 12px 14px;
+  gap: 8px;
+  padding: 12px 12px;
   border-bottom: 1px solid rgba(148, 163, 184, 0.14);
   min-height: var(--topbar-height);
   position: relative;
@@ -189,6 +204,8 @@ code,
   align-items: center;
   gap: 10px;
   color: #fff;
+  min-width: 0;
+  flex: 1 1 auto;
 }
 
 .alstar-brand-mark {
@@ -210,6 +227,8 @@ code,
   display: flex;
   flex-direction: column;
   line-height: 1.15;
+  min-width: 0;
+  overflow-wrap: break-word;
 }
 .alstar-brand-title { font-weight: 800; font-size: 14.5px; letter-spacing: -0.02em; color: #f8fafc; }
 .alstar-brand-sub { font-size: 10px; color: #94a3b8; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; }
@@ -224,17 +243,20 @@ code,
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  flex-shrink: 0;
   cursor: pointer;
   transition: all 0.15s ease;
 }
 .alstar-rail-toggle:hover { color: #fff; border-color: rgba(245, 158, 11, 0.6); }
 
 .alstar-sidebar-nav {
-  padding: 12px 10px;
+  padding: 10px 8px;
   display: flex;
   flex-direction: column;
   gap: 3px;
   overflow-y: auto;
+  overflow-x: hidden;
+  scrollbar-width: thin;
 }
 
 .alstar-nav-section-label {
@@ -243,21 +265,26 @@ code,
   letter-spacing: 0.08em;
   color: #64748b;
   padding: 4px 10px 4px;
+  white-space: normal;
+  overflow-wrap: break-word;
 }
 
 .alstar-nav-link {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 9px 11px;
+  gap: 9px;
+  padding: 8px 10px;
   border-radius: 8px;
   color: var(--text-sidebar);
   text-decoration: none;
-  font-size: 13px;
+  font-size: 12.75px;
   font-weight: 600;
   border: 1px solid transparent;
   transition: all 0.14s ease;
-  white-space: nowrap;
+  white-space: normal;
+  line-height: 1.25;
+  min-width: 0;
+  max-width: 100%;
 }
 .alstar-nav-btn {
   background: transparent;
@@ -266,6 +293,15 @@ code,
   cursor: pointer;
 }
 .alstar-nav-link i { font-size: 15px; width: 18px; text-align: center; flex-shrink: 0; }
+.alstar-nav-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: break-word;
+}
+.alstar-nav-link .badge,
+.alstar-nav-link .alstar-kbd {
+  flex-shrink: 0;
+}
 .alstar-nav-link:hover {
   color: #ffffff;
   background: var(--bg-sidebar-hover);
@@ -291,6 +327,22 @@ code,
   font-weight: 700;
   background: rgba(255, 255, 255, 0.06);
   color: #f8fafc;
+  min-width: 0;
+  max-width: 100%;
+  white-space: normal;
+  line-height: 1.25;
+}
+.alstar-shell.sidebar-collapsed .alstar-sidebar-footer {
+  padding: 10px 8px;
+  display: flex;
+  justify-content: center;
+}
+.alstar-shell.sidebar-collapsed .alstar-yard-indicator {
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  justify-content: center;
+  gap: 0;
 }
 .alstar-yard-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; background: #f59e0b; }
 

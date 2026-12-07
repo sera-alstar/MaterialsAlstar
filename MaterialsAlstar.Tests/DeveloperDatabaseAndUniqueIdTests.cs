@@ -303,8 +303,9 @@ public class DeveloperDatabaseAndUniqueIdTests
         Assert.Equal(2, importedOrders.Count);
         Assert.Equal("ORD-251078-AS-SN-0001", importedOrders[0].OrderId);
         Assert.Equal("ORD-261030-CS-SN-0001", importedOrders[1].OrderId);
-        Assert.Equal(importedOrders[0].Notes, importedOrders[0].LoadType); // Verified 1-to-Many populated both fields
-        Assert.DoesNotContain(importedOrders, o => o.JobNumber == "999999C");
+        Assert.Equal("2\" Flange CL150", importedOrders[0].Notes);
+        Assert.Equal("Flanges & Fittings", importedOrders[0].LoadType);
+        Assert.DoesNotContain(importedOrders, o => o.JobNumber == "999999" || o.JobNumber == "999999C");
 
         // 2. Verify SpreadsheetML Excel XML parsing with ss:Index
         var excelXml = @"<?xml version=""1.0""?>
@@ -364,7 +365,9 @@ public class DeveloperDatabaseAndUniqueIdTests
     public void DatabaseSchemaCatalog_ProvidesDescriptionsAndPipelineUsageForAllTables()
     {
         var catalog = new DatabaseSchemaCatalog();
-        Assert.Equal(9, catalog.Tables.Count);
+        Assert.Equal(11, catalog.Tables.Count);
+        Assert.Contains(catalog.Tables, t => t.TableKey == "HubJobs");
+        Assert.Contains(catalog.Tables, t => t.TableKey == "HubUsers");
         Assert.All(catalog.Fields, f =>
         {
             Assert.False(string.IsNullOrWhiteSpace(f.Description));

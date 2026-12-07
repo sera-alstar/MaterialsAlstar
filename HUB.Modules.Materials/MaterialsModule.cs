@@ -1,3 +1,4 @@
+using HUB.Core.Data;
 using HUB.Core.Interfaces;
 using HUB.Core.Models;
 using MaterialsAlstar.Data;
@@ -113,14 +114,6 @@ public class MaterialsModule : IHUBModule
                 Action = "Index",
                 Icon = "bi-diagram-3-fill",
                 RequiredRole = "DevAdmin"
-            },
-            new NavigationMenuItem
-            {
-                Title = "Database Studio",
-                Controller = "DeveloperDatabase",
-                Action = "Index",
-                Icon = "bi-database-fill-gear",
-                RequiredRole = "DevAdmin"
             }
         };
     }
@@ -214,13 +207,17 @@ public class MaterialsModule : IHUBModule
         services.TryAddSingleton<GoogleSheetsSyncService>();
 
         services.TryAddScoped<SpreadsheetImportEngine>();
+        services.TryAddScoped<IHubJobService, HubDirectoryService>();
+        services.TryAddScoped<IHubUserService, HubDirectoryService>();
         services.TryAddScoped<IUserPersonaService>(sp =>
         {
             var accessor = sp.GetService<IHttpContextAccessor>();
             var env = sp.GetService<IWebHostEnvironment>();
+            var hubDb = sp.GetService<HubDbContext>();
+            var modeService = sp.GetService<IDatabaseModeService>();
             return accessor != null && env != null
-                ? new UserPersonaService(accessor, env)
-                : new UserPersonaService();
+                ? new UserPersonaService(accessor, env, hubDb, modeService)
+                : new UserPersonaService(hubDb: hubDb, modeService: modeService);
         });
         services.TryAddScoped<IErrorLogService, ErrorLogService>();
         services.TryAddScoped<ShippingService>();
@@ -235,6 +232,7 @@ public class MaterialsModule : IHUBModule
         if (useMySql)
         {
             services.AddDbContext<AppDbContext>(options => options.UseMySQL(connectionString!));
+            services.AddDbContext<HubDbContext>(options => options.UseMySQL(connectionString!));
         }
         else
         {
@@ -242,6 +240,12 @@ public class MaterialsModule : IHUBModule
             {
                 var modeService = sp.GetRequiredService<IDatabaseModeService>();
                 options.UseInMemoryDatabase(modeService.ActiveStoreName);
+            });
+
+            services.AddDbContext<HubDbContext>((sp, options) =>
+            {
+                var modeService = sp.GetRequiredService<IDatabaseModeService>();
+                options.UseInMemoryDatabase(modeService.ActiveHubStoreName);
             });
 
             services.AddScoped<AppDbContext>(sp =>
@@ -254,6 +258,20 @@ public class MaterialsModule : IHUBModule
                     var livePersistence = sp.GetRequiredService<LiveDatabasePersistenceService>();
                     ctx.OnSavedAsync = db => livePersistence.SaveFromLiveContextAsync(db);
                     ctx.OnSaved = db => livePersistence.SaveFromLiveContextAsync(db).GetAwaiter().GetResult();
+                }
+                return ctx;
+            });
+
+            services.AddScoped<HubDbContext>(sp =>
+            {
+                var opts = sp.GetRequiredService<DbContextOptions<HubDbContext>>();
+                var ctx = new HubDbContext(opts);
+                var modeService = sp.GetRequiredService<IDatabaseModeService>();
+                if (modeService.IsLiveMode)
+                {
+                    var livePersistence = sp.GetRequiredService<LiveDatabasePersistenceService>();
+                    ctx.OnSavedAsync = hdb => livePersistence.SaveFromHubLiveContextAsync(hdb);
+                    ctx.OnSaved = hdb => livePersistence.SaveFromHubLiveContextAsync(hdb).GetAwaiter().GetResult();
                 }
                 return ctx;
             });
@@ -275,6 +293,11 @@ public class MaterialsModule : IHUBModule
                 var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
                 EnsureTablesCreated(db);
                 DbInitializer.Initialize(db);
+
+                var hubDb = scope.ServiceProvider.GetRequiredService<HubDbContext>();
+                EnsureHubTablesCreated(hubDb);
+                HubDbInitializer.Initialize(hubDb);
+                HubDbInitializer.EnsureProtectedDevUser(hubDb);
             }
             else
             {
@@ -288,6 +311,14 @@ public class MaterialsModule : IHUBModule
                     DbInitializer.Initialize(testContext);
                 }
 
+                var hubTestOpts = new DbContextOptionsBuilder<HubDbContext>()
+                    .UseInMemoryDatabase(DatabaseModeService.HubTestStoreName)
+                    .Options;
+                using (var hubTestContext = new HubDbContext(hubTestOpts))
+                {
+                    HubDbInitializer.Initialize(hubTestContext);
+                }
+
                 var liveOpts = new DbContextOptionsBuilder<AppDbContext>()
                     .UseInMemoryDatabase(DatabaseModeService.LiveStoreName)
                     .Options;
@@ -295,7 +326,45 @@ public class MaterialsModule : IHUBModule
                 {
                     livePersistence.LoadIntoLiveContext(liveContext);
                 }
+
+                var hubLiveOpts = new DbContextOptionsBuilder<HubDbContext>()
+                    .UseInMemoryDatabase(DatabaseModeService.HubLiveStoreName)
+                    .Options;
+                using (var hubLiveContext = new HubDbContext(hubLiveOpts))
+                {
+                    livePersistence.LoadIntoHubLiveContext(hubLiveContext);
+                }
             }
+        }
+    }
+
+    public static void EnsureHubTablesCreated(HubDbContext hubDb)
+    {
+        if (string.Equals(hubDb.Database.ProviderName, "Microsoft.EntityFrameworkCore.InMemory", StringComparison.OrdinalIgnoreCase))
+        {
+            hubDb.Database.EnsureCreated();
+            return;
+        }
+
+        var databaseCreator = hubDb.Database.GetService<IDatabaseCreator>() as RelationalDatabaseCreator;
+        if (databaseCreator == null)
+        {
+            hubDb.Database.EnsureCreated();
+            return;
+        }
+
+        if (!databaseCreator.Exists())
+        {
+            databaseCreator.Create();
+        }
+
+        try
+        {
+            databaseCreator.CreateTables();
+        }
+        catch
+        {
+            // Tables already exist in target MySQL schema
         }
     }
 
@@ -334,6 +403,7 @@ public class MaterialsModule : IHUBModule
         endpoints.MapPost("/persona/switch", (
             HttpContext http,
             IWebHostEnvironment env,
+            IUserPersonaService personaService,
             [FromForm] string personaId,
             [FromForm] string? returnUrl) =>
         {
@@ -342,9 +412,17 @@ public class MaterialsModule : IHUBModule
                 return Results.Forbid();
             }
 
-            if (UserPersonaService.IsValidPersonaId(personaId))
+            UserPersona? resolved = null;
+            var svcConcrete = personaService as UserPersonaService;
+            bool isValid = svcConcrete != null
+                ? svcConcrete.IsEffectivePersonaId(personaId)
+                : personaService.AvailablePersonas.Any(p => string.Equals(p.Id, personaId?.Trim(), StringComparison.OrdinalIgnoreCase));
+
+            if (isValid)
             {
-                var resolved = UserPersonaService.ResolvePersona(personaId);
+                resolved = svcConcrete != null
+                    ? svcConcrete.ResolveEffectivePersona(personaId)
+                    : UserPersonaService.ResolvePersona(personaId);
                 http.Response.Cookies.Append(
                     UserPersonaService.PersonaCookieName,
                     resolved.Id,
@@ -360,6 +438,16 @@ public class MaterialsModule : IHUBModule
             var target = UrlSafetyHelper.IsSafeLocalReturnUrl(returnUrl)
                 ? returnUrl!.Trim()
                 : "/";
+            if (resolved != null &&
+                !resolved.CanAccessHubModule("materials") &&
+                !string.Equals(target, "/", StringComparison.Ordinal) &&
+                !target.StartsWith("/Hub", StringComparison.OrdinalIgnoreCase) &&
+                !target.StartsWith("/Jobs", StringComparison.OrdinalIgnoreCase) &&
+                !target.StartsWith("/Users", StringComparison.OrdinalIgnoreCase) &&
+                !target.StartsWith("/DataStudio", StringComparison.OrdinalIgnoreCase))
+            {
+                target = "/";
+            }
             return Results.LocalRedirect(target);
         });
 

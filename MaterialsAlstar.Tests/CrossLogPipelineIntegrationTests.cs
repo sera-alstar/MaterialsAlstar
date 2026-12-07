@@ -927,7 +927,7 @@ public class CrossLogPipelineIntegrationTests
         await southOrderPage.OnGetAsync();
         var incomingOrder = Assert.Single(southOrderPage.Orders);
         Assert.Equal("CONOCO", incomingOrder.ClientName);
-        Assert.Equal("261037C", incomingOrder.JobNumber);
+        Assert.Equal("261037", incomingOrder.JobNumber);
 
         // STEP 4: Shep South accepts arrival -> submits inspection -> approves -> QA MTR releases
         await southOrderPage.OnPostAcceptShipmentAsync(
@@ -935,7 +935,7 @@ public class CrossLogPipelineIntegrationTests
 
         var recEntry = await db.ReceivingLogs.SingleAsync(r => r.SourceBolId == bol.Id);
         Assert.Equal("CONOCO", recEntry.ClientName);
-        Assert.Equal("261037C", recEntry.JobNumber);
+        Assert.Equal("261037", recEntry.JobNumber);
         var lineItem = await db.InspectionLines.SingleAsync(l => l.ReceivingLogEntryId == recEntry.Id);
 
         var southRec = new ReceivingLogModel(db, env, shepSouthConoco);
@@ -1020,7 +1020,7 @@ public class CrossLogPipelineIntegrationTests
             Assert.Contains(db.Materials, m => m.JobNumber == jobNumber);
             Assert.Contains(db.BillsOfLading, b => b.JobNumber == jobNumber);
             bool hasErrorOrBaseline = db.InspectionErrors.Any(e => e.JobNumber == jobNumber) ||
-                                      string.Equals(jobNumber, "251078C", StringComparison.OrdinalIgnoreCase);
+                                      string.Equals(jobNumber, "251078", StringComparison.OrdinalIgnoreCase);
             Assert.True(hasErrorOrBaseline, $"Job {jobNumber} missing Error Log records.");
         }
 
@@ -1030,7 +1030,7 @@ public class CrossLogPipelineIntegrationTests
         Assert.All(quarantinedMats, qm => Assert.True(qm.LinkedErrorId.HasValue && qm.LinkedErrorId.Value > 0, $"Quarantine row {qm.Id} ({qm.JobNumber}) missing LinkedErrorId."));
 
         // Verify completed shuttle AOxx.BOL105 has a completed ReceivingLogEntry
-        Assert.Contains(db.ReceivingLogs, r => r.JobNumber == "251071C" && r.Status == "Complete" && r.OriginYard == "Fulton");
+        Assert.Contains(db.ReceivingLogs, r => r.JobNumber == "251071" && r.Status == "Complete" && r.OriginYard == "Fulton");
 
         // 2. Global Conservation of Mass: EVERY (Yard, BOM ID) rollup group must have AvailableOnHand >= 0
         var devAdmin = new UserPersonaService("dev-admin");
@@ -1043,7 +1043,7 @@ public class CrossLogPipelineIntegrationTests
                 $"Negative AvailableOnHand detected at {r.YardName} for {r.BomId} ({r.Description}): {r.AvailableOnHand}"));
 
         // Specifically verify CONOCO 261037C at Shep North reflects 64 - 10 Outbound = 54 Available, Shipped 10, Outbound 10
-        var devConoco = new InventoryLogModel(db, new UserPersonaService("dev-admin", activeClient: "CONOCO", activeJob: "261037C"))
+        var devConoco = new InventoryLogModel(db, new UserPersonaService("dev-admin", activeClient: "CONOCO", activeJob: "261037"))
         {
             SelectedTab = "rollup"
         };
@@ -1056,7 +1056,7 @@ public class CrossLogPipelineIntegrationTests
         Assert.Equal(10m, conocoRollup.OutboundQty);
 
         // Completed transfer Suncor AOxx.BOL105 (Fulton -> Shep North) shows Shipped (10 transfer + 4 kitted = 14) and OutboundQty 0 at Origin, plus 10 Transfer In at Shep North
-        var devSuncor = new InventoryLogModel(db, new UserPersonaService("dev-admin", activeClient: "Suncor", activeJob: "251071C"))
+        var devSuncor = new InventoryLogModel(db, new UserPersonaService("dev-admin", activeClient: "Suncor", activeJob: "251071"))
         {
             SelectedTab = "rollup"
         };
@@ -1126,9 +1126,13 @@ public class CrossLogPipelineIntegrationTests
         await using var db = new AppDbContext(options);
         var env = new StubWebHostEnvironment();
 
-        // Confirm exact 21 personas exist: 1 DevAdmin + 3 Upstream (SCM, PM, Drafting) + 1 QA Lead + 4 Yards x (Admin, Unloader, Receiver, Kitter)
+        // Confirm 22 Materials/IT personas (1 DevAdmin + 1 IT Admin + 3 Upstream + 1 QA Lead + 4 Yards x 4) plus 5 non-Materials HUB department test personas
         var devAdmin = new UserPersonaService("dev-admin");
-        Assert.Equal(21, devAdmin.AvailablePersonas.Count);
+        Assert.Equal(22, devAdmin.AvailablePersonas.Count(p => !p.IsHubDepartmentOnlyRole));
+        Assert.Equal(5, devAdmin.AvailablePersonas.Count(p => p.IsHubDepartmentOnlyRole));
+        Assert.Equal(27, devAdmin.AvailablePersonas.Count);
+        Assert.All(devAdmin.AvailablePersonas.Where(p => p.IsHubDepartmentOnlyRole),
+            p => Assert.False(new UserPersonaService(p.Id).CanPerformFloorOps("Shep North")));
         var qa = devAdmin.AvailablePersonas.Single(p => p.IsQaRole);
         Assert.Equal("qa-lead", qa.Id);
         Assert.False(new UserPersonaService(qa.Id).CanPerformFloorOps("Shep North"));

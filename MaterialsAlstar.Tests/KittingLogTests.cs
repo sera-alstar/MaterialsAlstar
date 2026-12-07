@@ -628,14 +628,14 @@ public class KittingLogTests
 
         // Page OnGetAsync honors yard/client/job scope, search, and openId deep link
         var inProgressConflict = await db.KittingLogs.FirstAsync(k => k.Status == "In Progress - Kitting");
-        var page = CreatePage(db, "shep-north-kitter", activeClient: "CNRL", activeJob: "251078C");
+        var page = CreatePage(db, "shep-north-kitter", activeClient: "CNRL", activeJob: "251078");
         page.OpenId = inProgressConflict.Id;
         await page.OnGetAsync();
 
         Assert.All(page.Entries, e =>
         {
             Assert.Equal("Shep North", e.OriginYard);
-            Assert.Equal("251078C", e.JobNumber);
+            Assert.Equal("251078", e.JobNumber);
         });
         Assert.NotNull(page.ActiveEntry);
         Assert.Equal(inProgressConflict.Id, page.ActiveEntry!.Id);

@@ -34,6 +34,7 @@ public class MaterialItem
     public int? LinkedBolId { get; set; }
 
     // Multi-yard location, inter-yard transit loop, and kitting exit fields
+    public string OrderSuffix { get; set; } = "C";
     public string YardName { get; set; } = "Shep North";
     public string? OriginYard { get; set; }
     public string? DestinationYard { get; set; }

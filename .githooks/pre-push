@@ -1,0 +1,5 @@
+#!/bin/sh
+if command -v powershell.exe >/dev/null 2>&1; then
+    powershell.exe -NoProfile -ExecutionPolicy Bypass -File "./scripts/sync-notebooklm-docs.ps1" -TempOutput -Graceful
+fi
+exit 0

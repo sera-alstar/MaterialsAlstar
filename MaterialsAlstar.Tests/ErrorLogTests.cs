@@ -914,11 +914,11 @@ public class ErrorLogTests
         Assert.Equal(2, cnrlClientPage.Errors.Count);
         Assert.All(cnrlClientPage.Errors, e => Assert.NotEqual("261073C0303", e.JpKey));
 
-        // 3. Job-level filter: CNRL -> 251078C -> only 1 error
+        // 3. Job-level filter: CNRL -> 251078C (normalized to 251078) -> only 1 error
         var cnrlJobPage = new ErrorLogModel(db, service, new UserPersonaService("dev-admin", true, activeClient: "CNRL", activeJob: "251078C"));
         await cnrlJobPage.OnGetAsync();
         Assert.Equal("CNRL", cnrlJobPage.ActiveClient);
-        Assert.Equal("251078C", cnrlJobPage.ActiveJob);
+        Assert.Equal("251078", cnrlJobPage.ActiveJob);
         Assert.Equal(1, cnrlJobPage.TotalErrorsCount);
         Assert.Single(cnrlJobPage.Errors);
         Assert.Equal("251078C0101", cnrlJobPage.Errors[0].JpKey);
@@ -1123,12 +1123,12 @@ public class ErrorLogTests
 
         Assert.NotEmpty(seededErrors);
 
-        // 1. Must NOT duplicate baseline 251078C errors
-        Assert.DoesNotContain(seededErrors, e => string.Equals(e.JobNumber, "251078C", StringComparison.OrdinalIgnoreCase));
+        // 1. Must NOT duplicate baseline 251078 errors
+        Assert.DoesNotContain(seededErrors, e => string.Equals(e.JobNumber, "251078", StringComparison.OrdinalIgnoreCase) || string.Equals(e.JobNumber, "251078C", StringComparison.OrdinalIgnoreCase));
 
         // 2. Every other ActiveJobsCatalog job is represented
         var expectedNonBaselineJobs = ActiveJobsCatalog.Jobs
-            .Where(j => !string.Equals(j.JobNumber, "251078C", StringComparison.OrdinalIgnoreCase))
+            .Where(j => !string.Equals(j.JobNumber, "251078", StringComparison.OrdinalIgnoreCase))
             .Select(j => j.JobNumber)
             .ToList();
         foreach (var jobNum in expectedNonBaselineJobs)
@@ -1245,9 +1245,9 @@ public class ErrorLogTests
         db.InspectionErrors.AddRange(seeded);
         await db.SaveChangesAsync();
 
-        // 1. Shep South (OriginYard) -> Leduc (YardName) AltaGas 251048C landed inter-yard quarantine error
+        // 1. Shep South (OriginYard) -> Leduc (YardName) AltaGas 251048 landed inter-yard quarantine error
         var algXfer = await db.InspectionErrors.SingleAsync(e =>
-            e.JobNumber == "251048C" && e.OriginYard == "Shep South" && e.YardName == "Leduc");
+            e.JobNumber == "251048" && e.OriginYard == "Shep South" && e.YardName == "Leduc");
 
         // Shep South (non-owning origin yard) sees it, but gets Forbid() trying to route or resolve Leduc's quarantine
         var shepSouthPage = new ErrorLogModel(db, service, new UserPersonaService("shep-south"));
@@ -1278,9 +1278,9 @@ public class ErrorLogTests
         Assert.Equal("Leduc", leducReleased.YardName);
         Assert.Equal("Warehouse Bin: B2", leducReleased.BinLocation);
 
-        // 2. Fulton Cenovus 261072C quarantine error disposed via RMA -> Transfer Out
+        // 2. Fulton Cenovus 261072 quarantine error disposed via RMA -> Transfer Out
         var cenovusErr = await db.InspectionErrors.SingleAsync(e =>
-            e.JobNumber == "261072C" && e.QuarantineMaterialItemId == qFulton.Id);
+            e.JobNumber == "261072" && e.QuarantineMaterialItemId == qFulton.Id);
         var fultonPage = new ErrorLogModel(db, service, new UserPersonaService("fulton"));
 
         await fultonPage.OnPostResolveErrorAsync(
@@ -1326,16 +1326,16 @@ public class ErrorLogTests
         }
         await db.SaveChangesAsync();
 
-        // 2. Seed ErrorLogMockDataSeeder (excluding baseline 251078C lines which DbInitializer handles separately)
-        var nonBaselineEntries = await db.ReceivingLogs.Where(r => r.JobNumber != "251078C").ToListAsync();
+        // 2. Seed ErrorLogMockDataSeeder (excluding baseline 251078 lines which DbInitializer handles separately)
+        var nonBaselineEntries = await db.ReceivingLogs.Where(r => r.JobNumber != "251078" && r.JobNumber != "251078C").ToListAsync();
         var quarantineMats = await db.Materials.Where(m => m.TransactionType == "Quarantine").ToListAsync();
 
         var seededErrors = ErrorLogMockDataSeeder.BuildActiveJobsMockErrors(nonBaselineEntries, quarantineMats, now);
         db.InspectionErrors.AddRange(seededErrors);
         await db.SaveChangesAsync();
 
-        // Remove 251078C HasError line so OnGetAsync reconcile tests only the non-baseline ReceivingMockDataSeeder entries
-        var baselineLines = await db.InspectionLines.Where(l => l.JpKey.StartsWith("251078C")).ToListAsync();
+        // Remove 251078 HasError line so OnGetAsync reconcile tests only the non-baseline ReceivingMockDataSeeder entries
+        var baselineLines = await db.InspectionLines.Where(l => l.JpKey.StartsWith("251078")).ToListAsync();
         db.InspectionLines.RemoveRange(baselineLines);
         await db.SaveChangesAsync();
 

@@ -696,7 +696,8 @@ public class ShippingService
                     SourceBolId = bol.Id,
                     OriginYard = effectiveOriginYard,
                     DestinationYard = destYard,
-                    JobNumber = string.IsNullOrWhiteSpace(bol.JobNumber) ? "251078C" : bol.JobNumber.Trim(),
+                    JobNumber = string.IsNullOrWhiteSpace(bol.JobNumber) ? "251078" : HUB.Core.Services.JobNumberNormalizer.NormalizeSixDigitJob(bol.JobNumber),
+                    OrderSuffix = bol.OrderSuffix,
                     PoNumber = bol.BolNumber,
                     BolNumber = bol.BolNumber,
                     PackingSlipNumber = bol.BolNumber,
@@ -983,7 +984,7 @@ public class ShippingService
         IList<string>? existingInventoryIds = null)
     {
         bool isIy = bol.IsInterYardTransfer;
-        string job = string.IsNullOrWhiteSpace(bol.JobNumber) ? "251078C" : bol.JobNumber.Trim();
+        string job = string.IsNullOrWhiteSpace(bol.JobNumber) ? "251078" : HUB.Core.Services.JobNumberNormalizer.NormalizeSixDigitJob(bol.JobNumber);
         string purch = isIy ? "IY" : "AS";
         var invPool = existingInventoryIds ?? _context.Materials.Select(m => m.InventoryId).Where(id => !string.IsNullOrEmpty(id)).ToList();
         string invId = UniqueIdService.GenerateInventoryId(invPool, job, purch, originYard, isIy);

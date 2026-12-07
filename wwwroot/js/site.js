@@ -19,6 +19,7 @@
     document.addEventListener("DOMContentLoaded", () => {
         initThemeToggle();
         initSidebarCollapse();
+        initHrisSidebarFlyout();
         initNetworkSyncPill();
         initCommandPalette();
         initSlideOverDrawer();
@@ -59,17 +60,80 @@
         const toggle = document.getElementById("alstarSidebarToggle");
         if (!shell || !toggle) return;
 
+        function syncToggleMeta() {
+            const collapsed = shell.classList.contains("sidebar-collapsed");
+            toggle.setAttribute("aria-expanded", collapsed ? "false" : "true");
+            toggle.setAttribute("title", collapsed ? "Expand Sidebar" : "Collapse Sidebar");
+        }
+
         try {
             if (localStorage.getItem("alstar_sidebar") === "collapsed") {
                 shell.classList.add("sidebar-collapsed");
             }
         } catch (e) {}
 
+        syncToggleMeta();
+
         toggle.addEventListener("click", () => {
             shell.classList.toggle("sidebar-collapsed");
+            syncToggleMeta();
+            const flyout = document.getElementById("alstarHrisFlyout");
+            if (flyout) flyout.hidden = true;
             try {
                 localStorage.setItem("alstar_sidebar", shell.classList.contains("sidebar-collapsed") ? "collapsed" : "expanded");
             } catch (e) {}
+        });
+    }
+
+    function initHrisSidebarFlyout() {
+        const trigger = document.getElementById("hubHrisSidebarTrigger");
+        const flyout = document.getElementById("alstarHrisFlyout");
+        if (!trigger || !flyout) return;
+
+        let hideTimer = null;
+
+        function positionFlyout() {
+            const rect = trigger.getBoundingClientRect();
+            const flyoutHeight = flyout.offsetHeight || 260;
+            const maxTop = Math.max(12, window.innerHeight - flyoutHeight - 12);
+            const top = Math.min(Math.max(12, Math.round(rect.top - 4)), maxTop);
+            flyout.style.left = `${Math.round(rect.right + 12)}px`;
+            flyout.style.top = `${top}px`;
+        }
+
+        function showFlyout() {
+            if (hideTimer) {
+                clearTimeout(hideTimer);
+                hideTimer = null;
+            }
+            flyout.hidden = false;
+            positionFlyout();
+        }
+
+        function scheduleHide() {
+            if (hideTimer) clearTimeout(hideTimer);
+            hideTimer = setTimeout(() => {
+                flyout.hidden = true;
+            }, 130);
+        }
+
+        trigger.addEventListener("mouseenter", showFlyout);
+        trigger.addEventListener("focusin", showFlyout);
+        trigger.addEventListener("mouseleave", scheduleHide);
+        trigger.addEventListener("focusout", scheduleHide);
+
+        flyout.addEventListener("mouseenter", () => {
+            if (hideTimer) {
+                clearTimeout(hideTimer);
+                hideTimer = null;
+            }
+        });
+        flyout.addEventListener("mouseleave", scheduleHide);
+
+        window.addEventListener("resize", () => { flyout.hidden = true; });
+        window.addEventListener("scroll", () => { flyout.hidden = true; }, true);
+        document.addEventListener("keydown", (e) => {
+            if (e.key === "Escape") flyout.hidden = true;
         });
     }
 

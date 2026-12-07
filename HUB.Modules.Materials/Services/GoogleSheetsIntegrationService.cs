@@ -10,6 +10,7 @@ using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using HUB.Core.Data;
 using MaterialsAlstar.Data;
 
 namespace MaterialsAlstar.Services;
@@ -963,8 +964,21 @@ public sealed class GoogleSheetsSyncService
                 .Options;
             await using var liveDb = new AppDbContext(liveOpts);
 
+            var hubLiveOpts = new DbContextOptionsBuilder<HubDbContext>()
+                .UseInMemoryDatabase(DatabaseModeService.HubLiveStoreName)
+                .Options;
+            await using var hubLiveDb = new HubDbContext(hubLiveOpts);
+
             var persistence = scope.ServiceProvider.GetService<LiveDatabasePersistenceService>();
             persistence?.LoadIntoLiveContext(liveDb);
+            persistence?.LoadIntoHubLiveContext(hubLiveDb);
+
+            if (persistence != null)
+            {
+                var p = persistence;
+                var appRef = liveDb;
+                hubLiveDb.OnSavedAsync = h => p.SaveFromHubLiveContextAsync(h, appRef);
+            }
 
             var importEngine = scope.ServiceProvider.GetRequiredService<SpreadsheetImportEngine>();
             var execResult = await importEngine.ExecuteIncrementalGridSyncAsync(
@@ -982,7 +996,8 @@ public sealed class GoogleSheetsSyncService
                     Mappings = profile.Mappings
                 },
                 profile.RowStates,
-                persistLiveSnapshot: persistence != null);
+                persistLiveSnapshot: persistence != null,
+                hubDb: hubLiveDb);
 
             if (!execResult.Success)
             {

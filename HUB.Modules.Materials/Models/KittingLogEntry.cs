@@ -23,6 +23,8 @@ public class KittingLogEntry
     [Required]
     public string OriginYard { get; set; } = "Shep North";
 
+    public string OrderSuffix { get; set; } = "C";
+
     public string? DestinationYard { get; set; }
 
     /// <summary>

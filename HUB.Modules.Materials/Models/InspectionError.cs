@@ -58,6 +58,7 @@ public class InspectionError
     public int? QuarantineMaterialItemId { get; set; }
 
     // Multi-yard & inter-yard transfer error visibility
+    public string OrderSuffix { get; set; } = "C";
     public string YardName { get; set; } = "Shep North";
     public string? OriginYard { get; set; }
     public int? SourceBolId { get; set; }

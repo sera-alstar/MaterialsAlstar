@@ -53,6 +53,7 @@ public class ReceivingLogEntry
     public string? InspectionNotes { get; set; } // Inspector notes on completion
 
     // Multi-yard & inter-yard transfer fields
+    public string OrderSuffix { get; set; } = "C";
     public string YardName { get; set; } = "Shep North";
     public string? OriginYard { get; set; }
     public int? SourceBolId { get; set; }

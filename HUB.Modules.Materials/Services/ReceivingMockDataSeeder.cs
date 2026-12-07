@@ -169,6 +169,7 @@ public static class ReceivingMockDataSeeder
                 Id = 0,
                 JpKey = jpKey,
                 JobNumber = job.JobNumber,
+                OrderSuffix = job.PrimaryOrderSuffix,
                 PoNumber = poNumber,
                 VendorName = job.VendorName,
                 PackingSlipNumber = $"PS-{job.JobNumber}-{poNumber}",
@@ -207,14 +208,15 @@ public static class ReceivingMockDataSeeder
             bundles.Add(new MockReceivingBundle(entry, lines));
         }
 
-        // Add completed inter-yard transfer receipt for AOxx.BOL105 (Fulton -> Shep North, Suncor 251071C)
+        // Add completed inter-yard transfer receipt for BOL-251071-F-SN-0001 (Fulton -> Shep North, Suncor 251071)
         var completedTemplate = ActiveJobsCatalog
             .GetInterYardTransferTemplates(now.ToString("yy"))
             .FirstOrDefault(t => t.IsCompleted);
 
         if (completedTemplate != null)
         {
-            var xferJpKey = $"{completedTemplate.JobNumber}{completedTemplate.BolNumber}";
+            var destSuffix = HUB.Core.Services.JobNumberNormalizer.ResolveYardOrderSuffix(completedTemplate.OriginYard);
+            var xferJpKey = HUB.Core.Services.JobNumberNormalizer.BuildJpKey(completedTemplate.JobNumber, destSuffix, completedTemplate.BolNumber);
             var xferArrival = now.AddDays(-2);
             var xferJobDef = ActiveJobsCatalog.FindByJob(completedTemplate.JobNumber);
 
@@ -264,6 +266,7 @@ public static class ReceivingMockDataSeeder
                 Id = 0,
                 JpKey = xferJpKey,
                 JobNumber = completedTemplate.JobNumber,
+                OrderSuffix = destSuffix,
                 PoNumber = completedTemplate.BolNumber,
                 VendorName = $"Alstar Yard Transfer ({completedTemplate.OriginYard})",
                 PackingSlipNumber = completedTemplate.BolNumber,

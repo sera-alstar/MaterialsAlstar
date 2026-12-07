@@ -138,4 +138,61 @@ public class ResponsiveLayoutAndShippingButtonsTests
         Assert.Contains("1279.98px", css);
         Assert.Contains("767.98px", css);
     }
+
+    [Fact]
+    public void SidebarCollapse_PreventsLogoToggleOverlap_CentersAlstarHubIcons_AndRendersHrisAntennaHoverFlyout()
+    {
+        var root = FindRepoRoot();
+        var siteCss = File.ReadAllText(Path.Combine(root.FullName, "wwwroot", "css", "site.css"));
+        var hubCss = File.ReadAllText(Path.Combine(root.FullName, "wwwroot", "css", "alstar-hub.css"));
+        var layout = File.ReadAllText(Path.Combine(root.FullName, "Views", "Shared", "_Layout.cshtml"));
+        var siteJs = File.ReadAllText(Path.Combine(root.FullName, "wwwroot", "js", "site.js"));
+
+        Assert.Contains(".alstar-shell.sidebar-collapsed .alstar-sidebar-brand", siteCss);
+        Assert.Contains("flex-direction: column;", siteCss);
+        Assert.Contains(".alstar-shell.sidebar-collapsed .alstar-rail-toggle", siteCss);
+        Assert.Contains("position: static;", siteCss);
+        Assert.Contains(".alstar-shell.sidebar-collapsed .alstar-nav-link .badge", siteCss);
+
+        Assert.DoesNotContain(".alstar-sidebar-collapsed", hubCss);
+        Assert.Contains(".alstar-shell.sidebar-collapsed .alstar-hub-back-link", hubCss);
+        Assert.Contains(".alstar-shell.sidebar-collapsed .hub-hris-sidebar-box", hubCss);
+        Assert.Contains(".hub-hris-flyout", hubCss);
+        Assert.Contains("position: fixed;", hubCss);
+
+        Assert.Contains("id=\"hubHrisSidebarTrigger\"", layout);
+        Assert.Contains("bi-broadcast-pin", layout);
+        var asideEndIdx = layout.IndexOf("</aside>", StringComparison.Ordinal);
+        var flyoutIdx = layout.IndexOf("id=\"alstarHrisFlyout\"", StringComparison.Ordinal);
+        Assert.True(asideEndIdx > 0 && flyoutIdx > asideEndIdx, "HRIS flyout must live outside <aside> so sidebar overflow never clips it.");
+        Assert.Contains("HRIS Live Feed", layout[flyoutIdx..]);
+        Assert.Contains("Safety &amp; HSE", layout[flyoutIdx..]);
+        Assert.Contains("QA / ABSA", layout[flyoutIdx..]);
+        Assert.Contains("AlstarHUB Timeclock", layout[flyoutIdx..]);
+
+        Assert.Contains("initHrisSidebarFlyout();", siteJs);
+        Assert.Contains("function initHrisSidebarFlyout()", siteJs);
+    }
+
+    [Fact]
+    public void ExpandedSidebar_FitsLongModuleTitlesWithinColumnConfines_WithoutNowrapClipping()
+    {
+        var root = FindRepoRoot();
+        var siteCss = File.ReadAllText(Path.Combine(root.FullName, "wwwroot", "css", "site.css"));
+
+        Assert.Contains("--sidebar-width: 272px;", siteCss);
+
+        var navLinkStart = siteCss.IndexOf(".alstar-nav-link {", StringComparison.Ordinal);
+        var navLinkEnd = siteCss.IndexOf(".alstar-nav-btn {", navLinkStart, StringComparison.Ordinal);
+        Assert.True(navLinkStart > 0 && navLinkEnd > navLinkStart);
+        var navLinkBlock = siteCss[navLinkStart..navLinkEnd];
+        Assert.Contains("white-space: normal;", navLinkBlock);
+        Assert.Contains("max-width: 100%;", navLinkBlock);
+        Assert.DoesNotContain("white-space: nowrap;", navLinkBlock);
+
+        Assert.Contains(".alstar-nav-text {", siteCss);
+        Assert.Contains("overflow-wrap: break-word;", siteCss);
+        Assert.Contains(".alstar-nav-link .badge", siteCss);
+        Assert.Contains("flex-shrink: 0;", siteCss);
+    }
 }

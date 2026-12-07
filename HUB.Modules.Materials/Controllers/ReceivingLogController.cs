@@ -514,8 +514,12 @@ public class ReceivingLogController : Controller
 
         if (!string.IsNullOrWhiteSpace(jobNumber))
         {
-            entry.JobNumber = jobNumber.Trim();
-            entry.JpKey = $"{jobNumber.Trim()}{entry.PoNumber}";
+            var jNorm = HUB.Core.Services.JobNumberNormalizer.NormalizeSixDigitJob(jobNumber);
+            HUB.Core.Services.JobNumberNormalizer.TryParseJobAndSuffix(jobNumber, out _, out var jSuf);
+            entry.JobNumber = jNorm;
+            if (!string.IsNullOrWhiteSpace(jSuf)) entry.OrderSuffix = jSuf;
+            else if (string.IsNullOrWhiteSpace(entry.OrderSuffix)) entry.OrderSuffix = HUB.Core.Services.JobNumberNormalizer.ResolveYardOrderSuffix(entry.YardName);
+            entry.JpKey = HUB.Core.Services.JobNumberNormalizer.BuildJpKey(entry.JobNumber, entry.OrderSuffix, entry.PoNumber);
             if (string.IsNullOrWhiteSpace(entry.ClientName))
             {
                 entry.ClientName = ActiveJobsCatalog.FindByJob(entry.JobNumber)?.ClientName

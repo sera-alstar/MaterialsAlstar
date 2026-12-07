@@ -1,5 +1,6 @@
 using System.ComponentModel.DataAnnotations.Schema;
 using System.Text.Json;
+using HUB.Core.Services;
 
 namespace MaterialsAlstar.Models;
 
@@ -47,7 +48,8 @@ public class ExpectedOrder
     public string RecId { get; set; } = string.Empty;
     public string DriveLink { get; set; } = string.Empty;
     public bool IsStructural { get; set; }
-    public string JpKey => string.IsNullOrEmpty(JobNumber) ? PoNumber : $"{JobNumber}{PoNumber}";
+    public string OrderSuffix { get; set; } = "C"; // Yard billing/region suffix: C (SN/SS/F), L (Leduc), A/B/S/U (Site)
+    public string JpKey => JobNumberNormalizer.BuildJpKey(JobNumber, OrderSuffix, PoNumber);
     public string? BolNumber { get; set; }
     public string? StagingLocation { get; set; }
     public int? PalletCount { get; set; }

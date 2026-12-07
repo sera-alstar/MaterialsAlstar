@@ -13,6 +13,7 @@ public interface IDatabaseModeService
     DatabaseMode ActiveMode { get; }
     bool IsLiveMode { get; }
     string ActiveStoreName { get; }
+    string ActiveHubStoreName => IsLiveMode ? DatabaseModeService.HubLiveStoreName : DatabaseModeService.HubTestStoreName;
     string AppDataDirectory { get; }
     void SetMode(DatabaseMode mode);
 }
@@ -26,6 +27,8 @@ public sealed class DatabaseModeService : IDatabaseModeService
 {
     public const string LiveStoreName = "MaterialsAlstarDb_Live";
     public const string TestStoreName = "MaterialsAlstarDb_Test";
+    public const string HubLiveStoreName = "MaterialsAlstarHubCore_Live";
+    public const string HubTestStoreName = "MaterialsAlstarHubCore_Test";
 
     private readonly object _gate = new();
     private readonly string _modeFilePath;

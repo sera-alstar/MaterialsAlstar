@@ -234,7 +234,7 @@ public class SharedContractSmokeTests
         Assert.False(string.IsNullOrWhiteSpace(module.IconClass));
 
         var menus = module.GetMenuItems().ToList();
-        Assert.Equal(11, menus.Count);
+        Assert.Equal(10, menus.Count);
         Assert.Equal(
             new[]
             {
@@ -247,13 +247,12 @@ public class SharedContractSmokeTests
                 "InventoryLog",
                 "KittingLog",
                 "Shipping",
-                "Materials",
-                "DeveloperDatabase"
+                "Materials"
             },
             menus.Select(m => m.Controller).ToArray());
         Assert.All(menus, m => Assert.Equal("Index", m.Action));
         Assert.Equal("DevAdmin", menus.Single(m => m.Controller == "Materials").RequiredRole);
-        Assert.Equal("DevAdmin", menus.Single(m => m.Controller == "DeveloperDatabase").RequiredRole);
+        Assert.DoesNotContain(menus, m => m.Controller == "DeveloperDatabase");
 
         var invMenu = menus.Single(m => m.Controller == "InventoryLog");
         Assert.NotEmpty(invMenu.SubMenuItems);
@@ -413,6 +412,255 @@ public class SharedContractSmokeTests
         finally
         {
             if (Directory.Exists(tempDir)) Directory.Delete(tempDir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task AlstarHub_HubHomeController_DiscoversMaterialsModuleAndHydratesWidgets()
+    {
+        var options = new DbContextOptionsBuilder<AppDbContext>()
+            .UseInMemoryDatabase($"HubHomeSmoke_{Guid.NewGuid()}")
+            .Options;
+
+        await using var db = new AppDbContext(options);
+        DbInitializer.Initialize(db);
+
+        var registry = new ModuleRegistry();
+        registry.RegisterModule(new MaterialsModule());
+
+        var tempDir = Path.Combine(Path.GetTempPath(), $"AlstarHubHomeTest_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            var modeSvc = new DatabaseModeService(tempDir);
+            var persona = new UserPersonaService("dev-admin");
+            var controller = new HubHomeController(registry, persona, modeSvc, db);
+
+            var res = Assert.IsType<ViewResult>(await controller.Index());
+            var vm = Assert.IsType<HubPortalViewModel>(res.Model);
+
+            Assert.Contains(vm.ModuleCards, m =>
+                m.ModuleId == "materials" &&
+                m.IsInstalledAndActive &&
+                m.EntryController == "ReportingDashboard" &&
+                m.EntryAction == "Index");
+            Assert.Equal(5, vm.ModuleCards.Count); // 1 active RCL + 4 sibling AlstarHUB module previews
+            Assert.Equal(6, vm.Widgets.Count);
+            Assert.All(vm.Widgets, w => Assert.StartsWith("materials_", w.Definition.WidgetId));
+
+            var tcRes = Assert.IsType<JsonResult>(controller.TimeclockStatus());
+            var tcStatus = Assert.IsType<TimeclockUserStatus>(tcRes.Value);
+            Assert.Equal("Clocked In", tcStatus.Status);
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir)) Directory.Delete(tempDir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task AlstarHub_HubHomeController_FiltersModulesAndWidgetsByUserRole()
+    {
+        var options = new DbContextOptionsBuilder<AppDbContext>()
+            .UseInMemoryDatabase($"HubHomeRoleScope_{Guid.NewGuid()}")
+            .Options;
+
+        await using var db = new AppDbContext(options);
+        DbInitializer.Initialize(db);
+
+        var registry = new ModuleRegistry();
+        registry.RegisterModule(new MaterialsModule());
+
+        var tempDir = Path.Combine(Path.GetTempPath(), $"AlstarHubRoleScope_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            var modeSvc = new DatabaseModeService(tempDir);
+
+            async Task<HubPortalViewModel> RenderForAsync(string personaId)
+            {
+                var persona = new UserPersonaService(personaId);
+                var controller = new HubHomeController(registry, persona, modeSvc, db);
+                var res = Assert.IsType<ViewResult>(await controller.Index());
+                return Assert.IsType<HubPortalViewModel>(res.Model);
+            }
+
+            // 1. Dev Admin sees all 5 modules (Materials + IT + Administration + Estimating + Shop Fab) and 6 widgets
+            var devVm = await RenderForAsync("dev-admin");
+            Assert.Equal(
+                new[] { "materials", "ithelpdesk", "administration", "estimating", "fabrication" },
+                devVm.ModuleCards.Select(m => m.ModuleId).ToArray());
+            Assert.Equal(6, devVm.Widgets.Count);
+
+            // 2. Materials Admin, Unloader, Receiver, Kitter, SCM, PM, Drafting & QA see ONLY Materials & Logistics
+            foreach (var matPersonaId in new[] { "shep-north", "shep-north-unloader", "shep-north-receiver", "shep-north-kitter", "scm-lead", "pm-lead", "drafting-lead", "qa-lead" })
+            {
+                var matVm = await RenderForAsync(matPersonaId);
+                var single = Assert.Single(matVm.ModuleCards);
+                Assert.Equal("materials", single.ModuleId);
+                Assert.Equal(6, matVm.Widgets.Count);
+            }
+
+            // 3. HR & Payroll see ONLY Administration & Governance and 0 Materials widgets
+            foreach (var adminDeptId in new[] { "hr-specialist", "payroll-specialist" })
+            {
+                var adminVm = await RenderForAsync(adminDeptId);
+                var single = Assert.Single(adminVm.ModuleCards);
+                Assert.Equal("administration", single.ModuleId);
+                Assert.Empty(adminVm.Widgets);
+            }
+
+            // 4. Estimating & Accounts Payable see ONLY Estimating & Proposals and 0 Materials widgets
+            foreach (var estDeptId in new[] { "estimating-lead", "accounts-payable" })
+            {
+                var estVm = await RenderForAsync(estDeptId);
+                var single = Assert.Single(estVm.ModuleCards);
+                Assert.Equal("estimating", single.ModuleId);
+                Assert.Empty(estVm.Widgets);
+            }
+
+            // 5. Shop Fabrication sees ONLY Shop Fabrication and 0 Materials widgets
+            var fabVm = await RenderForAsync("shop-fab");
+            var fabOnly = Assert.Single(fabVm.ModuleCards);
+            Assert.Equal("fabrication", fabOnly.ModuleId);
+            Assert.Empty(fabVm.Widgets);
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir)) Directory.Delete(tempDir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void WorkspaceCustomizations_SkillsAgentsMdAndAdrs_HaveValidFrontmatterAndMvcPaths()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir != null && !File.Exists(Path.Combine(dir.FullName, "AGENTS.md")))
+        {
+            dir = dir.Parent;
+        }
+        Assert.NotNull(dir);
+        var root = dir!.FullName;
+
+        // 1. Verify AGENTS.md size, rules format, MVC branch/module paths, and MySQL invariant
+        var agentsPath = Path.Combine(root, "AGENTS.md");
+        var agentsBytes = File.ReadAllBytes(agentsPath);
+        Assert.InRange(agentsBytes.Length, 1000, 23_999);
+        var agentsText = File.ReadAllText(agentsPath);
+        Assert.False(agentsText.TrimStart().StartsWith("---", StringComparison.Ordinal), "AGENTS.md must not contain YAML frontmatter.");
+        Assert.Contains("Redesign_v2_MVC", agentsText);
+        Assert.Contains("HUB.Modules.Materials", agentsText);
+        Assert.Contains("Zero SQLite", agentsText);
+
+        // 2. Verify all 17 expected skills (10 MVC module scopes + 7 Priority 1 workflow skills)
+        var scopeSkills = new[]
+        {
+            "order-log-scope",
+            "ordering-dashboard-scope",
+            "receiving-log-scope",
+            "audit-log-scope",
+            "error-log-scope",
+            "inventory-log-scope",
+            "kitting-log-scope",
+            "shipping-log-scope",
+            "reporting-dashboard-scope",
+            "hub-portal-scope"
+        };
+        var workflowSkills = new[]
+        {
+            "test-driven-development",
+            "frontend-ui-engineering",
+            "deprecation-and-migration",
+            "security-and-hardening",
+            "code-review-and-quality",
+            "debugging-and-error-recovery",
+            "documentation-and-adrs",
+            "notebooklm-sync"
+        };
+
+        var skillsRoot = Path.Combine(root, ".agents", "skills");
+        foreach (var skillName in scopeSkills.Concat(workflowSkills))
+        {
+            var skillFile = Path.Combine(skillsRoot, skillName, "SKILL.md");
+            Assert.True(File.Exists(skillFile), $"Missing expected SKILL.md for '{skillName}'.");
+            var content = File.ReadAllText(skillFile);
+            Assert.StartsWith("---", content.TrimStart());
+            Assert.Contains($"name: {skillName}", content);
+            Assert.Contains("description:", content);
+        }
+
+        // Scope skills must point Owned Files to MVC/RCL paths (not legacy Razor Pages/)
+        foreach (var scopeName in scopeSkills)
+        {
+            var content = File.ReadAllText(Path.Combine(skillsRoot, scopeName, "SKILL.md"));
+            var ownedStart = content.IndexOf("## Owned Files", StringComparison.Ordinal);
+            var nextSection = content.IndexOf("## Allowed Read-Only", ownedStart, StringComparison.Ordinal);
+            Assert.True(ownedStart > 0 && nextSection > ownedStart, $"Invalid Owned Files section in {scopeName}.");
+            var ownedBlock = content[ownedStart..nextSection];
+            Assert.DoesNotContain("Pages/", ownedBlock);
+        }
+
+        // Verify all 8 excluded Priority 3 skills were omitted cleanly
+        foreach (var excluded in new[]
+        {
+            "git-workflow-and-versioning",
+            "idea-refine",
+            "spec-driven-development",
+            "source-driven-development",
+            "code-simplification",
+            "ci-cd-and-automation",
+            "observability-and-instrumentation",
+            "shipping-and-launch"
+        })
+        {
+            Assert.False(Directory.Exists(Path.Combine(skillsRoot, excluded)), $"Excluded Priority 3 skill '{excluded}' should not exist.");
+        }
+
+        // 3. Verify all 5 baseline ADRs exist with required architecture record sections
+        var adrDir = Path.Combine(root, "docs", "adr");
+        foreach (var adrFile in new[]
+        {
+            "ADR-001-modular-rcl-architecture.md",
+            "ADR-002-mysql-provider-and-zero-sqlite.md",
+            "ADR-003-module-prefixed-snake-case-tables.md",
+            "ADR-004-rbac-module-visibility-and-custody-gates.md",
+            "ADR-005-global-hub-directories-and-six-digit-job-validation.md"
+        })
+        {
+            var adrPath = Path.Combine(adrDir, adrFile);
+            Assert.True(File.Exists(adrPath), $"Missing baseline ADR: {adrFile}");
+            var adr = File.ReadAllText(adrPath);
+            Assert.Contains("## Status", adr);
+            Assert.Contains("## Context", adr);
+            Assert.Contains("## Decision", adr);
+            Assert.Contains("## Consequences", adr);
+        }
+
+        // 4. Verify NotebookLM sync manifest, ecosystem journal, LF pre-push hook, and 5 generated source bundles
+        var journalPath = Path.Combine(root, "docs", "ENGINEERING_JOURNAL_AND_PLAYBOOK.md");
+        Assert.True(File.Exists(journalPath), "Missing docs/ENGINEERING_JOURNAL_AND_PLAYBOOK.md");
+
+        var hookPath = Path.Combine(root, ".githooks", "pre-push");
+        Assert.True(File.Exists(hookPath), "Missing .githooks/pre-push");
+        var hookText = File.ReadAllText(hookPath);
+        Assert.DoesNotContain("\r\n", hookText);
+        Assert.Contains("sync-notebooklm-docs.ps1", hookText);
+
+        var nlmManifestPath = Path.Combine(root, "docs", "notebooklm", "notebooklm-sync.json");
+        Assert.True(File.Exists(nlmManifestPath), "Missing docs/notebooklm/notebooklm-sync.json");
+        var nlmManifestJson = System.Text.Json.JsonDocument.Parse(File.ReadAllText(nlmManifestPath));
+        var nlmDocs = nlmManifestJson.RootElement.GetProperty("documents").EnumerateArray().ToList();
+        Assert.Equal(5, nlmDocs.Count);
+        foreach (var entry in nlmDocs)
+        {
+            var localRel = entry.GetProperty("localPath").GetString()!;
+            var docId = entry.GetProperty("documentId").GetString()!;
+            var docUrl = entry.GetProperty("url").GetString()!;
+            Assert.False(string.IsNullOrWhiteSpace(docId));
+            Assert.StartsWith("https://docs.google.com/document/d/", docUrl);
+            var localFull = Path.Combine(root, localRel);
+            Assert.True(File.Exists(localFull), $"Missing NotebookLM bundle: {localRel}");
+            Assert.DoesNotContain("file:///", File.ReadAllText(localFull));
         }
     }
 }

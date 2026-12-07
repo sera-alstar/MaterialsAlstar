@@ -435,3 +435,6 @@ appsettings.Development.json
 
 # Live database mode state & JSON snapshots
 App_Data/
+
+# Local SHA-256 cache for incremental NotebookLM Google Docs sync
+docs/notebooklm/.sync-hashes.json

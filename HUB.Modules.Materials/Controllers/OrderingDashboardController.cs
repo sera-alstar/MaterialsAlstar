@@ -259,16 +259,21 @@ public class OrderingDashboardController : Controller
         string? SortBy = null,
         string SortDir = "desc")
     {
-        if (string.IsNullOrWhiteSpace(jobNumber))
+        if (!HUB.Core.Services.JobNumberNormalizer.TryParseJobAndSuffix(jobNumber, out var cleanJob, out var jobSuf))
         {
-            SafeSetTempData("WarningMessage", "Job # is required to create an Order Request.");
+            SafeSetTempData("WarningMessage", "Job # is required and must be a 6-digit job number (e.g. 251078).");
             return RedirectWithState(Tab, SearchTerm, PurchaserFilter, YardCodeFilter, SortBy, SortDir);
         }
 
-        string cleanJob = jobNumber.Trim().ToUpperInvariant();
         string purchCode = UniqueIdService.ToPurchaserCode(purchaserType, isInterYard: false);
         string yardCode = UniqueIdService.ToYardCode(orderingYard, "SN");
         string destYard = OrderingDashboardViewModel.ResolveFullYardName(yardCode);
+        var cleanPo = HUB.Core.Services.JobNumberNormalizer.NormalizePoNumber(poNumber, cleanJob, out var poSuf);
+        var knownJob = ActiveJobsCatalog.FindByJob(cleanJob);
+        string orderSuffix = HUB.Core.Services.JobNumberNormalizer.ResolveOrderSuffix(
+            jobSuf ?? poSuf,
+            destYard,
+            knownJob?.RegionSuffix ?? "A");
         string effectiveStage = string.IsNullOrWhiteSpace(orderStage) ? "Requested" : orderStage.Trim();
 
         if (!CanManageScm && (string.Equals(effectiveStage, "Ordered", StringComparison.OrdinalIgnoreCase) ||
@@ -297,7 +302,6 @@ public class OrderingDashboardController : Controller
 
         string newOrderId = UniqueIdService.GenerateOrderId(existingOrderIds, cleanJob, purchCode, yardCode);
 
-        var knownJob = ActiveJobsCatalog.FindByJob(cleanJob);
         string resolvedClient = !string.IsNullOrWhiteSpace(clientName)
             ? clientName.Trim()
             : (knownJob?.ClientName ?? UserPersonaService.InferClientForJob(cleanJob) ?? "CNRL");
@@ -327,7 +331,8 @@ public class OrderingDashboardController : Controller
             RequestedBy = string.IsNullOrWhiteSpace(requestedBy) ? _personaService.CurrentPersona.DisplayName : requestedBy.Trim(),
             QuoteNumber = quoteNumber?.Trim() ?? string.Empty,
             JobNumber = cleanJob,
-            PoNumber = poNumber?.Trim() ?? string.Empty,
+            OrderSuffix = orderSuffix,
+            PoNumber = cleanPo,
             VendorName = vendorName?.Trim() ?? string.Empty,
             LoadType = string.IsNullOrWhiteSpace(loadType) ? "Flanges & Fittings" : loadType.Trim(),
             OrderDate = DateTime.Today,

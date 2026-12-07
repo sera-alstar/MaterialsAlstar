@@ -1393,7 +1393,7 @@ public class ReceivingLogTests
         var completedTpl = ActiveJobsCatalog.GetInterYardTransferTemplates(now.ToString("yy")).First(t => t.IsCompleted);
         var bol105Bundle = Assert.Single(bundles, b => b.Entry.BolNumber == completedTpl.BolNumber);
         Assert.Equal("Suncor", bol105Bundle.Entry.ClientName);
-        Assert.Equal("251071C", bol105Bundle.Entry.JobNumber);
+        Assert.Equal("251071", bol105Bundle.Entry.JobNumber);
         Assert.Equal("Fulton", bol105Bundle.Entry.OriginYard);
         Assert.Equal("Shep North", bol105Bundle.Entry.YardName);
         Assert.Equal($"Alstar Yard Transfer ({completedTpl.OriginYard})", bol105Bundle.Entry.VendorName);

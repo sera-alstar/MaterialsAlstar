@@ -1,0 +1,583 @@
+@model MaterialsAlstar.ViewModels.HubUsersViewModel
+@inject MaterialsAlstar.Services.IUserPersonaService PersonaService
+@{
+    ViewData["Title"] = "Global User & Permissions Log — AlstarHUB";
+    var activePersona = PersonaService.CurrentPersona;
+}
+
+<div class="container-fluid px-3 px-md-4 py-3">
+    <div class="d-flex flex-wrap justify-content-between align-items-start gap-3 mb-3">
+        <div>
+            <nav aria-label="breadcrumb">
+                <ol class="breadcrumb mb-1 small">
+                    <li class="breadcrumb-item"><a asp-controller="HubHome" asp-action="Index">AlstarHUB Portal</a></li>
+                    <li class="breadcrumb-item active" aria-current="page">Global User Log</li>
+                </ol>
+            </nav>
+            <h1 class="h3 fw-bold mb-1 d-flex align-items-center gap-2">
+                <i class="bi bi-people-fill text-primary"></i>
+                Global User &amp; Permissions Log
+                <span class="badge @(Model.ActiveDatabaseMode == "Live" ? "bg-success-subtle text-success border border-success-subtle" : "bg-warning-subtle text-warning-emphasis border border-warning-subtle") fs-6">
+                    @Model.ActiveDatabaseMode DB
+                </span>
+            </h1>
+            <p class="text-secondary small mb-0">
+                Enterprise RBAC directory (<code>hub_users</code>) managed strictly by <strong>HR, IT &amp; Dev Admin</strong>. Controls module access, yard scope, SCM write access, and custody/QA approvals across AlstarHUB.
+            </p>
+        </div>
+
+        <div class="d-flex flex-wrap gap-2">
+            <a asp-action="ExportCsv"
+               asp-route-search="@Model.SearchQuery"
+               asp-route-department="@Model.DepartmentFilter"
+               asp-route-role="@Model.RoleFilter"
+               asp-route-yard="@Model.YardFilter"
+               asp-route-activeOnly="@Model.ActiveOnly"
+               class="btn btn-outline-secondary btn-sm">
+                <i class="bi bi-download me-1"></i> Export CSV
+            </a>
+            @if (activePersona.CanAccessDataStudio)
+            {
+                <a href="/DataStudio" class="btn btn-outline-primary btn-sm">
+                    <i class="bi bi-cloud-upload me-1"></i> Bulk Import Users
+                </a>
+            }
+            <button type="button" class="btn btn-primary btn-sm" data-bs-toggle="modal" data-bs-target="#createHubUserModal">
+                <i class="bi bi-person-plus-fill me-1"></i> Add Employee
+            </button>
+        </div>
+    </div>
+
+    @if (TempData["HubUsersSuccess"] is string okMsg)
+    {
+        <div class="alert alert-success alert-dismissible fade show py-2 small" role="alert">
+            <i class="bi bi-check-circle-fill me-1"></i> @okMsg
+            <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+        </div>
+    }
+    @if (TempData["HubUsersError"] is string errMsg)
+    {
+        <div class="alert alert-danger alert-dismissible fade show py-2 small" role="alert">
+            <i class="bi bi-exclamation-triangle-fill me-1"></i> @errMsg
+            <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+        </div>
+    }
+
+    <!-- KPI Strip -->
+    <div class="row g-2 mb-3">
+        <div class="col-6 col-md-3">
+            <div class="card border-0 shadow-sm h-100">
+                <div class="card-body py-2 px-3">
+                    <div class="text-secondary small">Total Directory Accounts</div>
+                    <div class="fs-4 fw-bold">@Model.TotalUsers</div>
+                    <div class="text-success small">@Model.ActiveUsersCount active accounts</div>
+                </div>
+            </div>
+        </div>
+        <div class="col-6 col-md-3">
+            <div class="card border-0 shadow-sm h-100">
+                <div class="card-body py-2 px-3">
+                    <div class="text-secondary small">DevAdmin / IT / Yard Admin</div>
+                    <div class="fs-4 fw-bold text-primary">@Model.AdminAndItCount</div>
+                    <div class="text-secondary small">Elevated oversight roles</div>
+                </div>
+            </div>
+        </div>
+        <div class="col-6 col-md-3">
+            <div class="card border-0 shadow-sm h-100">
+                <div class="card-body py-2 px-3">
+                    <div class="text-secondary small">Yard Operations Personnel</div>
+                    <div class="fs-4 fw-bold text-info-emphasis">@Model.YardStaffCount</div>
+                    <div class="text-secondary small">Unloader / Receiver / Kitter / Admin</div>
+                </div>
+            </div>
+        </div>
+        <div class="col-6 col-md-3">
+            <div class="card border-0 shadow-sm h-100">
+                <div class="card-body py-2 px-3">
+                    <div class="text-secondary small">Department Portals</div>
+                    <div class="fs-4 fw-bold text-success">@Model.DepartmentPortalCount</div>
+                    <div class="text-secondary small">HR, Payroll, Estimating, AP, Fab</div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Filter Bar -->
+    <div class="card border-0 shadow-sm mb-3">
+        <div class="card-body py-2 px-3">
+            <form method="get" asp-action="Index" class="row g-2 align-items-end">
+                <div class="col-12 col-md-3">
+                    <label class="form-label small text-secondary mb-1">Search Name, Email, Employee #</label>
+                    <input type="text" name="search" value="@Model.SearchQuery" class="form-control form-control-sm" placeholder="e.g. Ryan Kallis, HR, Shep..." />
+                </div>
+                <div class="col-6 col-md-2">
+                    <label class="form-label small text-secondary mb-1">Department</label>
+                    <select name="department" class="form-select form-select-sm">
+                        <option value="">All Departments</option>
+                        @foreach (var dept in Model.AvailableDepartments)
+                        {
+                            <option value="@dept" selected="@(string.Equals(Model.DepartmentFilter, dept, StringComparison.OrdinalIgnoreCase))">@dept</option>
+                        }
+                    </select>
+                </div>
+                <div class="col-6 col-md-2">
+                    <label class="form-label small text-secondary mb-1">Role Category</label>
+                    <select name="role" class="form-select form-select-sm">
+                        <option value="">All Roles</option>
+                        @foreach (var role in Model.AvailableRoles)
+                        {
+                            <option value="@role" selected="@(string.Equals(Model.RoleFilter, role, StringComparison.OrdinalIgnoreCase))">@role</option>
+                        }
+                    </select>
+                </div>
+                <div class="col-6 col-md-2">
+                    <label class="form-label small text-secondary mb-1">Assigned Yard</label>
+                    <select name="yard" class="form-select form-select-sm">
+                        <option value="">All Yards</option>
+                        <option value="Global" selected="@(string.Equals(Model.YardFilter, "Global", StringComparison.OrdinalIgnoreCase))">Global (All Yards)</option>
+                        @foreach (var y in Model.Yards)
+                        {
+                            <option value="@y" selected="@(string.Equals(Model.YardFilter, y, StringComparison.OrdinalIgnoreCase))">@y</option>
+                        }
+                    </select>
+                </div>
+                <div class="col-6 col-md-1">
+                    <div class="form-check form-switch mb-1">
+                        <input class="form-check-input" type="checkbox" name="activeOnly" value="true" id="activeOnlySwitch" checked="@Model.ActiveOnly" />
+                        <label class="form-check-label small" for="activeOnlySwitch">Active</label>
+                    </div>
+                </div>
+                <div class="col-12 col-md-2 d-flex gap-2">
+                    <button type="submit" class="btn btn-primary btn-sm flex-grow-1">
+                        <i class="bi bi-funnel me-1"></i> Filter
+                    </button>
+                    <a asp-action="Index" class="btn btn-outline-secondary btn-sm" title="Reset filters">
+                        <i class="bi bi-x-lg"></i>
+                    </a>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Users Table -->
+    <div class="card border-0 shadow-sm">
+        <div class="card-header bg-transparent d-flex justify-content-between align-items-center py-2 px-3">
+            <span class="fw-semibold small">Showing @Model.Users.Count of @Model.TotalUsers Directory Accounts</span>
+            <span class="text-secondary small">Access restricted to HR, IT &amp; DevAdmin</span>
+        </div>
+        <div class="table-responsive">
+            <table class="table table-hover table-sm align-middle mb-0">
+                <thead class="table-light">
+                    <tr class="small text-uppercase text-secondary">
+                        <th>Employee</th>
+                        <th>Email &amp; Key</th>
+                        <th>Role &amp; Title</th>
+                        <th>Department &amp; Yard</th>
+                        <th>Module Access</th>
+                        <th>Approval &amp; Write Gates</th>
+                        <th>Status</th>
+                        <th class="text-end">Actions</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @if (Model.Users.Count == 0)
+                    {
+                        <tr>
+                            <td colspan="8" class="text-center py-4 text-secondary">
+                                <i class="bi bi-person-x fs-4 d-block mb-1"></i>
+                                No users match the selected filters.
+                            </td>
+                        </tr>
+                    }
+                    else
+                    {
+                        @foreach (var u in Model.Users)
+                        {
+                            <tr>
+                                <td>
+                                    <div class="d-flex align-items-center gap-2">
+                                        <span class="rounded-circle d-inline-flex align-items-center justify-content-center text-white fw-bold small flex-shrink-0"
+                                              style="width: 32px; height: 32px; background-color: @u.AvatarBg;">
+                                            @u.Initials
+                                        </span>
+                                        <div>
+                                            <div class="fw-semibold">@u.DisplayName</div>
+                                            <div class="text-secondary small font-monospace">@u.EmployeeCode</div>
+                                        </div>
+                                    </div>
+                                </td>
+                                <td class="small">
+                                    <div>@u.Email</div>
+                                    <div class="text-secondary font-monospace">@u.UserKey</div>
+                                </td>
+                                <td class="small">
+                                    <span class="badge bg-primary-subtle text-primary border border-primary-subtle">@u.RoleCategory</span>
+                                    <div class="text-secondary mt-1">@u.RoleTitle</div>
+                                </td>
+                                <td class="small">
+                                    <div class="fw-medium">@u.Department</div>
+                                    <div class="text-secondary">@(string.IsNullOrWhiteSpace(u.AssignedYard) ? "Global (All Yards)" : u.AssignedYard)</div>
+                                </td>
+                                <td class="small">
+                                    @foreach (var mod in (u.AllowedModulesCsv ?? "materials").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+                                    {
+                                        <span class="badge bg-body-secondary text-body border me-1 mb-1">@mod</span>
+                                    }
+                                </td>
+                                <td class="small">
+                                    <div class="d-flex flex-wrap gap-1">
+                                        @if (u.CanManageScmOrders)
+                                        {
+                                            <span class="badge bg-info-subtle text-info-emphasis border border-info-subtle">SCM Orders</span>
+                                        }
+                                        @if (u.CanApproveDepartmentExit)
+                                        {
+                                            <span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle">Custody Exit</span>
+                                        }
+                                        @if (u.CanApproveQaAudit)
+                                        {
+                                            <span class="badge bg-danger-subtle text-danger border border-danger-subtle">QA Audit</span>
+                                        }
+                                        @if (u.CanApproveMaterialsAdminAudit)
+                                        {
+                                            <span class="badge bg-success-subtle text-success border border-success-subtle">Admin VISTA</span>
+                                        }
+                                        @if (!u.CanManageScmOrders && !u.CanApproveDepartmentExit && !u.CanApproveQaAudit && !u.CanApproveMaterialsAdminAudit)
+                                        {
+                                            <span class="text-secondary">Standard Floor / Read</span>
+                                        }
+                                    </div>
+                                </td>
+                                <td>
+                                    @if (u.IsActive)
+                                    {
+                                        <span class="badge bg-success-subtle text-success border border-success-subtle">Active</span>
+                                    }
+                                    else
+                                    {
+                                        <span class="badge bg-secondary-subtle text-secondary-emphasis border border-secondary-subtle">Inactive</span>
+                                    }
+                                </td>
+                                <td class="text-end text-nowrap">
+                                    <button type="button"
+                                            class="btn btn-outline-primary btn-sm py-0 px-2"
+                                            onclick="openEditHubUserModal(this)"
+                                            data-id="@u.Id"
+                                            data-user-key="@u.UserKey"
+                                            data-emp-code="@u.EmployeeCode"
+                                            data-display-name="@u.DisplayName"
+                                            data-email="@u.Email"
+                                            data-initials="@u.Initials"
+                                            data-role-title="@u.RoleTitle"
+                                            data-role-category="@u.RoleCategory"
+                                            data-department="@u.Department"
+                                            data-yard="@(u.AssignedYard ?? string.Empty)"
+                                            data-modules="@u.AllowedModulesCsv"
+                                            data-scm="@u.CanManageScmOrders.ToString().ToLowerInvariant()"
+                                            data-exit="@u.CanApproveDepartmentExit.ToString().ToLowerInvariant()"
+                                            data-qa="@u.CanApproveQaAudit.ToString().ToLowerInvariant()"
+                                            data-admin-audit="@u.CanApproveMaterialsAdminAudit.ToString().ToLowerInvariant()"
+                                            data-active="@u.IsActive.ToString().ToLowerInvariant()"
+                                            data-avatar="@u.AvatarBg"
+                                            data-notes="@u.Notes">
+                                        <i class="bi bi-pencil"></i> Edit
+                                    </button>
+                                    @if (string.Equals(u.UserKey, "dev-admin", StringComparison.OrdinalIgnoreCase))
+                                    {
+                                        <span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle ms-1" title="Protected System Dev Admin account">
+                                            <i class="bi bi-shield-lock-fill me-1"></i>Protected
+                                        </span>
+                                    }
+                                    else
+                                    {
+                                        <form method="post" asp-action="ToggleActive" class="d-inline">
+                                            @Html.AntiForgeryToken()
+                                            <input type="hidden" name="id" value="@u.Id" />
+                                            <button type="submit" class="btn btn-outline-secondary btn-sm py-0 px-2">
+                                                @(u.IsActive ? "Disable" : "Enable")
+                                            </button>
+                                        </form>
+                                    }
+                                </td>
+                            </tr>
+                        }
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+<!-- Create User Modal (strictly outside table) -->
+<div class="modal fade" id="createHubUserModal" tabindex="-1" aria-labelledby="createHubUserModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-scrollable">
+        <div class="modal-content">
+            <form method="post" asp-action="Create">
+                @Html.AntiForgeryToken()
+                <div class="modal-header">
+                    <h5 class="modal-title fw-bold" id="createHubUserModalLabel">
+                        <i class="bi bi-person-plus me-1 text-primary"></i> Add AlstarHUB Employee
+                    </h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="row g-3">
+                        <div class="col-md-6">
+                            <label class="form-label small fw-semibold">Display Name <span class="text-danger">*</span></label>
+                            <input type="text" name="DisplayName" class="form-control form-control-sm" required placeholder="e.g. Jordan Mercer" />
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label small fw-semibold">Work Email <span class="text-danger">*</span></label>
+                            <input type="email" name="Email" class="form-control form-control-sm" required placeholder="name@alstar.ca" />
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label small fw-semibold">Employee Code</label>
+                            <input type="text" name="EmployeeCode" class="form-control form-control-sm font-monospace" placeholder="Auto-generated if blank" />
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label small fw-semibold">User Key / Persona ID</label>
+                            <input type="text" name="UserKey" class="form-control form-control-sm font-monospace" placeholder="Auto-slug if blank" />
+                        </div>
+                        <div class="col-md-2">
+                            <label class="form-label small fw-semibold">Initials</label>
+                            <input type="text" name="Initials" class="form-control form-control-sm text-uppercase" maxlength="4" placeholder="Auto" />
+                        </div>
+                        <div class="col-md-2">
+                            <label class="form-label small fw-semibold">Badge Color</label>
+                            <input type="color" name="AvatarBg" class="form-control form-control-color form-control-sm w-100" value="#0d6efd" />
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label small fw-semibold">Role Category <span class="text-danger">*</span></label>
+                            <select name="RoleCategory" class="form-select form-select-sm" required>
+                                @foreach (var role in Model.AvailableRoles)
+                                {
+                                    <option value="@role" selected="@(role == "Unloader")">@role</option>
+                                }
+                            </select>
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label small fw-semibold">Job Title</label>
+                            <input type="text" name="RoleTitle" class="form-control form-control-sm" placeholder="e.g. Material Coordinator" />
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label small fw-semibold">Department</label>
+                            <input type="text" name="Department" class="form-control form-control-sm" placeholder="e.g. Materials &amp; Logistics" />
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label small fw-semibold">Assigned Yard</label>
+                            <select name="AssignedYard" class="form-select form-select-sm">
+                                <option value="">Global (All Yards)</option>
+                                @foreach (var y in Model.Yards)
+                                {
+                                    <option value="@y">@y</option>
+                                }
+                            </select>
+                        </div>
+                        <div class="col-md-8">
+                            <label class="form-label small fw-semibold">Allowed AlstarHUB Modules</label>
+                            <div class="d-flex flex-wrap gap-3 border rounded p-2 bg-body-tertiary">
+                                @foreach (var mod in Model.AvailableModules)
+                                {
+                                    <div class="form-check">
+                                        <input class="form-check-input" type="checkbox" name="SelectedModules" value="@mod.Id" id="createMod_@mod.Id" checked="@(mod.Id == "materials")" />
+                                        <label class="form-check-label small" for="createMod_@mod.Id">@mod.Label</label>
+                                    </div>
+                                }
+                            </div>
+                        </div>
+                        <div class="col-12">
+                            <label class="form-label small fw-semibold">Custody &amp; Audit Permission Gates</label>
+                            <div class="d-flex flex-wrap gap-3 border rounded p-2">
+                                <div class="form-check">
+                                    <input class="form-check-input" type="checkbox" name="CanManageScmOrders" value="true" id="createPermScm" />
+                                    <label class="form-check-label small" for="createPermScm">Can Manage SCM Orders</label>
+                                </div>
+                                <div class="form-check">
+                                    <input class="form-check-input" type="checkbox" name="CanApproveDepartmentExit" value="true" id="createPermExit" />
+                                    <label class="form-check-label small" for="createPermExit">Can Approve Custody Exit</label>
+                                </div>
+                                <div class="form-check">
+                                    <input class="form-check-input" type="checkbox" name="CanApproveQaAudit" value="true" id="createPermQa" />
+                                    <label class="form-check-label small" for="createPermQa">Can Approve QA Pressure Audit</label>
+                                </div>
+                                <div class="form-check">
+                                    <input class="form-check-input" type="checkbox" name="CanApproveMaterialsAdminAudit" value="true" id="createPermAdmin" />
+                                    <label class="form-check-label small" for="createPermAdmin">Can Approve Admin VISTA Audit</label>
+                                </div>
+                                <div class="form-check">
+                                    <input class="form-check-input" type="checkbox" name="IsActive" value="true" id="createPermActive" checked />
+                                    <input type="hidden" name="IsActive" value="false" />
+                                    <label class="form-check-label small fw-semibold" for="createPermActive">Account Active</label>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="col-12">
+                            <label class="form-label small fw-semibold">Notes</label>
+                            <textarea name="Notes" rows="2" class="form-control form-control-sm"></textarea>
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-dismiss="modal">Cancel</button>
+                    <button type="submit" class="btn btn-primary btn-sm">
+                        <i class="bi bi-check2-circle me-1"></i> Create User Account
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- Edit User Modal (strictly outside table) -->
+<div class="modal fade" id="editHubUserModal" tabindex="-1" aria-labelledby="editHubUserModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-scrollable">
+        <div class="modal-content">
+            <form method="post" asp-action="Update">
+                @Html.AntiForgeryToken()
+                <input type="hidden" name="Id" id="editUser_Id" />
+                <div class="modal-header">
+                    <h5 class="modal-title fw-bold" id="editHubUserModalLabel">
+                        <i class="bi bi-pencil-square me-1 text-primary"></i> Edit Employee &amp; Permissions
+                    </h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="row g-3">
+                        <div class="col-md-6">
+                            <label class="form-label small fw-semibold">Display Name <span class="text-danger">*</span></label>
+                            <input type="text" name="DisplayName" id="editUser_DisplayName" class="form-control form-control-sm" required />
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label small fw-semibold">Work Email <span class="text-danger">*</span></label>
+                            <input type="email" name="Email" id="editUser_Email" class="form-control form-control-sm" required />
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label small fw-semibold">Employee Code</label>
+                            <input type="text" name="EmployeeCode" id="editUser_EmployeeCode" class="form-control form-control-sm font-monospace" />
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label small fw-semibold">User Key / Persona ID</label>
+                            <input type="text" name="UserKey" id="editUser_UserKey" class="form-control form-control-sm font-monospace" />
+                        </div>
+                        <div class="col-md-2">
+                            <label class="form-label small fw-semibold">Initials</label>
+                            <input type="text" name="Initials" id="editUser_Initials" class="form-control form-control-sm text-uppercase" maxlength="4" />
+                        </div>
+                        <div class="col-md-2">
+                            <label class="form-label small fw-semibold">Badge Color</label>
+                            <input type="color" name="AvatarBg" id="editUser_AvatarBg" class="form-control form-control-color form-control-sm w-100" />
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label small fw-semibold">Role Category <span class="text-danger">*</span></label>
+                            <select name="RoleCategory" id="editUser_RoleCategory" class="form-select form-select-sm" required>
+                                @foreach (var role in Model.AvailableRoles)
+                                {
+                                    <option value="@role">@role</option>
+                                }
+                            </select>
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label small fw-semibold">Job Title</label>
+                            <input type="text" name="RoleTitle" id="editUser_RoleTitle" class="form-control form-control-sm" />
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label small fw-semibold">Department</label>
+                            <input type="text" name="Department" id="editUser_Department" class="form-control form-control-sm" />
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label small fw-semibold">Assigned Yard</label>
+                            <select name="AssignedYard" id="editUser_AssignedYard" class="form-select form-select-sm">
+                                <option value="">Global (All Yards)</option>
+                                @foreach (var y in Model.Yards)
+                                {
+                                    <option value="@y">@y</option>
+                                }
+                            </select>
+                        </div>
+                        <div class="col-md-8">
+                            <label class="form-label small fw-semibold">Allowed AlstarHUB Modules</label>
+                            <div class="d-flex flex-wrap gap-3 border rounded p-2 bg-body-tertiary">
+                                @foreach (var mod in Model.AvailableModules)
+                                {
+                                    <div class="form-check">
+                                        <input class="form-check-input edit-user-module-cb" type="checkbox" name="SelectedModules" value="@mod.Id" id="editMod_@mod.Id" />
+                                        <label class="form-check-label small" for="editMod_@mod.Id">@mod.Label</label>
+                                    </div>
+                                }
+                            </div>
+                        </div>
+                        <div class="col-12">
+                            <label class="form-label small fw-semibold">Custody &amp; Audit Permission Gates</label>
+                            <div class="d-flex flex-wrap gap-3 border rounded p-2">
+                                <div class="form-check">
+                                    <input class="form-check-input" type="checkbox" name="CanManageScmOrders" value="true" id="editUser_CanManageScmOrders" />
+                                    <label class="form-check-label small" for="editUser_CanManageScmOrders">Can Manage SCM Orders</label>
+                                </div>
+                                <div class="form-check">
+                                    <input class="form-check-input" type="checkbox" name="CanApproveDepartmentExit" value="true" id="editUser_CanApproveDepartmentExit" />
+                                    <label class="form-check-label small" for="editUser_CanApproveDepartmentExit">Can Approve Custody Exit</label>
+                                </div>
+                                <div class="form-check">
+                                    <input class="form-check-input" type="checkbox" name="CanApproveQaAudit" value="true" id="editUser_CanApproveQaAudit" />
+                                    <label class="form-check-label small" for="editUser_CanApproveQaAudit">Can Approve QA Pressure Audit</label>
+                                </div>
+                                <div class="form-check">
+                                    <input class="form-check-input" type="checkbox" name="CanApproveMaterialsAdminAudit" value="true" id="editUser_CanApproveMaterialsAdminAudit" />
+                                    <label class="form-check-label small" for="editUser_CanApproveMaterialsAdminAudit">Can Approve Admin VISTA Audit</label>
+                                </div>
+                                <div class="form-check">
+                                    <input class="form-check-input" type="checkbox" name="IsActive" value="true" id="editUser_IsActive" />
+                                    <input type="hidden" name="IsActive" value="false" />
+                                    <label class="form-check-label small fw-semibold" for="editUser_IsActive">Account Active</label>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="col-12">
+                            <label class="form-label small fw-semibold">Notes</label>
+                            <textarea name="Notes" id="editUser_Notes" rows="2" class="form-control form-control-sm"></textarea>
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-dismiss="modal">Cancel</button>
+                    <button type="submit" class="btn btn-primary btn-sm">
+                        <i class="bi bi-save me-1"></i> Save User Changes
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<script>
+    function openEditHubUserModal(btn) {
+        const d = btn.dataset;
+        document.getElementById('editUser_Id').value = d.id || '';
+        document.getElementById('editUser_UserKey').value = d.userKey || '';
+        document.getElementById('editUser_EmployeeCode').value = d.empCode || '';
+        document.getElementById('editUser_DisplayName').value = d.displayName || '';
+        document.getElementById('editUser_Email').value = d.email || '';
+        document.getElementById('editUser_Initials').value = d.initials || '';
+        document.getElementById('editUser_RoleTitle').value = d.roleTitle || '';
+        document.getElementById('editUser_RoleCategory').value = d.roleCategory || 'Unloader';
+        document.getElementById('editUser_Department').value = d.department || '';
+        document.getElementById('editUser_AssignedYard').value = d.yard || '';
+        document.getElementById('editUser_AvatarBg').value = d.avatar || '#0d6efd';
+        document.getElementById('editUser_Notes').value = d.notes || '';
+
+        document.getElementById('editUser_CanManageScmOrders').checked = d.scm === 'true';
+        document.getElementById('editUser_CanApproveDepartmentExit').checked = d.exit === 'true';
+        document.getElementById('editUser_CanApproveQaAudit').checked = d.qa === 'true';
+        document.getElementById('editUser_CanApproveMaterialsAdminAudit').checked = d.adminAudit === 'true';
+        document.getElementById('editUser_IsActive').checked = d.active === 'true';
+
+        const mods = (d.modules || '').split(',').map(x => x.trim().toLowerCase()).filter(Boolean);
+        document.querySelectorAll('.edit-user-module-cb').forEach(cb => {
+            cb.checked = mods.includes(cb.value.toLowerCase());
+        });
+
+        const modalEl = document.getElementById('editHubUserModal');
+        bootstrap.Modal.getOrCreateInstance(modalEl).show();
+    }
+</script>

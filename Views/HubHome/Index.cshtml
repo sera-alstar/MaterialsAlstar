@@ -1,0 +1,293 @@
+@model MaterialsAlstar.ViewModels.HubPortalViewModel
+@{
+    ViewData["Title"] = "AlstarHUB — Employee Dashboard & Modules";
+}
+
+<div class="hub-portal-wrap">
+    <!-- Executive Employee Dashboard Header + Timeclock Telemetry -->
+    <section class="hub-hero-card">
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-3">
+            <div>
+                <div class="d-flex flex-wrap align-items-center gap-2 mb-1">
+                    <span class="badge bg-warning text-dark fw-bold">AlstarHUB ENTERPRISE PORTAL</span>
+                    <span class="hub-timeclock-pill" id="hubHeroTimeclock" title="Timeclock Terminal Telemetry">
+                        <i class="bi bi-clock-fill"></i>
+                        <span>@Model.TimeclockStatus.Status • @Model.TimeclockStatus.ClockLocation (@Model.TimeclockStatus.ClockId)</span>
+                    </span>
+                    <span class="badge @(Model.IsLiveDatabase ? "bg-success-subtle text-success-emphasis border border-success-subtle" : "bg-warning-subtle text-warning-emphasis border border-warning-subtle")">
+                        @Model.ActiveDatabaseLabel
+                    </span>
+                </div>
+                <h1 class="h3 mb-1 fw-bold">
+                    Welcome back, @Model.CurrentPersona.DisplayName
+                </h1>
+                <p class="text-muted small mb-0">
+                    @Model.CurrentPersona.RoleTitle • Select an active AlstarHUB module below to enter its dedicated contextual workspace, or jump straight into live departmental widgets.
+                </p>
+            </div>
+            <div class="d-flex flex-wrap align-items-center gap-2">
+                @if (Model.CurrentPersona.CanAccessHubModule("materials"))
+                {
+                    <a asp-controller="ReportingDashboard" asp-action="Index" class="btn btn-warning fw-bold text-dark shadow-sm d-flex align-items-center gap-2 px-3">
+                        <i class="bi bi-box-seam-fill"></i>
+                        <span>Enter Materials &amp; Logistics</span>
+                        <i class="bi bi-arrow-right"></i>
+                    </a>
+                }
+                else
+                {
+                    <span class="badge bg-primary-subtle text-primary-emphasis border border-primary-subtle py-2 px-3">
+                        <i class="bi bi-shield-check me-1"></i>Assigned Department: @Model.CurrentPersona.HubDepartmentBadge
+                    </span>
+                }
+            </div>
+        </div>
+    </section>
+
+    <!-- HRIS Persistent Notification Ticker (Section 6) -->
+    @if (Model.HrisNotices.Any())
+    {
+        <div class="hub-hris-bar" id="hubHrisTicker" aria-label="HRIS & Operations Notices">
+            <div class="d-flex align-items-center gap-2 min-w-0 flex-grow-1">
+                <span class="badge bg-dark flex-shrink-0"><i class="bi bi-megaphone-fill text-warning me-1"></i>HRIS</span>
+                <div class="min-w-0 flex-grow-1" id="hubHrisSlideHost">
+                    @for (int i = 0; i < Model.HrisNotices.Count; i++)
+                    {
+                        var n = Model.HrisNotices[i];
+                        <div class="hub-hris-slide @(i == 0 ? "" : "d-none")" data-hris-idx="@i">
+                            <span class="badge @n.BadgeClass me-1">@n.Category</span>
+                            <strong class="small">@n.Title</strong>
+                            <span class="text-muted small d-none d-md-inline"> — @n.Summary</span>
+                            <span class="text-muted ms-1" style="font-size: 0.7rem;">(@n.PostedAgo)</span>
+                        </div>
+                    }
+                </div>
+            </div>
+            <div class="d-flex align-items-center gap-1 flex-shrink-0">
+                <button type="button" class="btn btn-sm btn-outline-secondary py-0 px-2" id="hubHrisPrev" title="Previous notice" aria-label="Previous notice">&lsaquo;</button>
+                <button type="button" class="btn btn-sm btn-outline-secondary py-0 px-2" id="hubHrisNext" title="Next notice" aria-label="Next notice">&rsaquo;</button>
+            </div>
+        </div>
+    }
+
+    <!-- Section 1: Dynamic Departmental Modules Directory -->
+    <section id="hubModulesDirectory">
+        <div class="hub-section-heading">
+            <div>
+                <h2 class="h5 fw-bold mb-0"><i class="bi bi-grid-3x3-gap-fill text-amber me-2"></i>Departmental Modules Launcher</h2>
+                <div class="small text-muted">Modules displayed below are filtered strictly to your active role &amp; department permissions.</div>
+            </div>
+            <span class="badge bg-secondary-subtle text-secondary-emphasis border">
+                @Model.ModuleCards.Count Authorized @(Model.ModuleCards.Count == 1 ? "Module" : "Modules") • @Model.CurrentPersona.HubDepartmentBadge
+            </span>
+        </div>
+
+        <div class="hub-modules-grid @(Model.ModuleCards.Count == 1 ? "hub-modules-single" : "")">
+            @foreach (var mod in Model.ModuleCards)
+            {
+                if (mod.IsInstalledAndActive)
+                {
+                    <div class="hub-module-card hub-module-featured hub-module-active" style="border-top: 4px solid @mod.AccentColor;">
+                        <div>
+                            <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-2">
+                                <div class="d-flex align-items-center gap-3">
+                                    <span class="hub-module-icon text-dark" style="background: rgba(245, 158, 11, 0.2);">
+                                        <i class="bi @mod.IconClass"></i>
+                                    </span>
+                                    <div>
+                                        <div class="d-flex flex-wrap align-items-center gap-2">
+                                            <h3 class="h5 fw-bold mb-0">@mod.DisplayName</h3>
+                                            <span class="badge bg-success">@mod.StatusBadge</span>
+                                        </div>
+                                        <div class="small text-muted mt-1">@mod.PrimaryMetricText</div>
+                                    </div>
+                                </div>
+                                <a asp-controller="@mod.EntryController" asp-action="@mod.EntryAction" class="btn btn-warning btn-sm fw-bold text-dark px-3">
+                                    Open Module <i class="bi bi-arrow-right ms-1"></i>
+                                </a>
+                            </div>
+                            <p class="small text-muted mb-2">@mod.Description</p>
+                            @if (!string.IsNullOrWhiteSpace(mod.AllowedRolesSummary))
+                            {
+                                <div class="mb-3">
+                                    <span class="badge bg-body-secondary text-secondary-emphasis border text-wrap text-start lh-sm" style="font-size: 0.65rem;">
+                                        <i class="bi bi-person-check me-1"></i>@mod.AllowedRolesSummary
+                                    </span>
+                                </div>
+                            }
+                        </div>
+
+                        <div>
+                            <div class="small fw-bold text-uppercase text-muted mb-2" style="font-size: 0.68rem;">Direct Log &amp; Page Shortcuts</div>
+                            <div class="hub-sublink-grid">
+                                @foreach (var link in mod.TopLinks)
+                                {
+                                    <a asp-controller="@link.Controller" asp-action="@link.Action" class="hub-sublink-pill">
+                                        <i class="bi @link.Icon text-amber"></i>
+                                        <span>@link.Title</span>
+                                        @if (!string.IsNullOrWhiteSpace(link.BadgeText))
+                                        {
+                                            <span class="badge @link.BadgeClass" style="font-size: 0.6rem;">@link.BadgeText</span>
+                                        }
+                                    </a>
+                                }
+                            </div>
+                        </div>
+                    </div>
+                }
+                else
+                {
+                    <div class="hub-module-card hub-module-preview" style="border-top: 3px solid @mod.AccentColor;">
+                        <div>
+                            <div class="d-flex justify-content-between align-items-start gap-2 mb-2">
+                                <div class="d-flex align-items-center gap-2">
+                                    <span class="hub-module-icon" style="background: rgba(148, 163, 184, 0.16); color: @mod.AccentColor;">
+                                        <i class="bi @mod.IconClass"></i>
+                                    </span>
+                                    <div>
+                                        <h3 class="h6 fw-bold mb-0">@mod.DisplayName</h3>
+                                        <span class="badge bg-secondary-subtle text-secondary-emphasis border" style="font-size: 0.64rem;">@mod.StatusBadge</span>
+                                    </div>
+                                </div>
+                            </div>
+                            <p class="small text-muted mb-2">@mod.Description</p>
+                            @if (!string.IsNullOrWhiteSpace(mod.AllowedRolesSummary))
+                            {
+                                <div class="mb-2">
+                                    <span class="badge bg-body-secondary text-secondary-emphasis border text-wrap text-start lh-sm" style="font-size: 0.64rem;">
+                                        <i class="bi bi-person-check me-1"></i>@mod.AllowedRolesSummary
+                                    </span>
+                                </div>
+                            }
+                        </div>
+                        <div class="d-flex justify-content-between align-items-center pt-2 border-top small text-muted">
+                            <code style="font-size: 0.7rem;">@mod.PrimaryMetricText</code>
+                            <span class="badge bg-light text-muted border">Standalone Host Preview</span>
+                        </div>
+                    </div>
+                }
+            }
+        </div>
+    </section>
+
+    <!-- Section 1B: Enterprise Directories & Data Governance -->
+    @if (Model.GlobalDirectoryCards.Any())
+    {
+        <section id="hubGlobalDirectories" class="mt-4">
+            <div class="hub-section-heading">
+                <div>
+                    <h2 class="h5 fw-bold mb-0"><i class="bi bi-building-gear text-info me-2"></i>Enterprise Directories &amp; Data Governance</h2>
+                    <div class="small text-muted">Shared AlstarHUB global tables (<code>hub_jobs</code>, <code>hub_users</code>) and cross-module Data Studio.</div>
+                </div>
+                <span class="badge bg-info-subtle text-info-emphasis border border-info-subtle">
+                    HUB Global Layer
+                </span>
+            </div>
+
+            <div class="hub-modules-grid">
+                @foreach (var dir in Model.GlobalDirectoryCards)
+                {
+                    <div class="hub-module-card @(dir.IsInstalledAndActive ? "hub-module-active" : "hub-module-preview")" style="border-top: 4px solid @dir.AccentColor;">
+                        <div>
+                            <div class="d-flex justify-content-between align-items-start gap-2 mb-2">
+                                <div class="d-flex align-items-center gap-3">
+                                    <span class="hub-module-icon" style="background: rgba(148, 163, 184, 0.16); color: @dir.AccentColor;">
+                                        <i class="bi @dir.IconClass"></i>
+                                    </span>
+                                    <div>
+                                        <div class="d-flex flex-wrap align-items-center gap-2">
+                                            <h3 class="h6 fw-bold mb-0">@dir.DisplayName</h3>
+                                            <span class="badge @(dir.IsInstalledAndActive ? "bg-success-subtle text-success border border-success-subtle" : "bg-secondary-subtle text-secondary-emphasis border")">@dir.StatusBadge</span>
+                                        </div>
+                                        <div class="small text-muted mt-1">@dir.PrimaryMetricText</div>
+                                    </div>
+                                </div>
+                                @if (dir.IsInstalledAndActive)
+                                {
+                                    <a asp-controller="@dir.EntryController" asp-action="@dir.EntryAction" class="btn btn-outline-primary btn-sm fw-semibold text-nowrap">
+                                        Open <i class="bi bi-arrow-right ms-1"></i>
+                                    </a>
+                                }
+                            </div>
+                            <p class="small text-muted mb-2">@dir.Description</p>
+                        </div>
+                        <div class="d-flex justify-content-between align-items-center pt-2 border-top small text-muted">
+                            <span class="text-truncate" title="@dir.AllowedRolesSummary"><i class="bi bi-shield-check me-1"></i>@dir.AllowedRolesSummary</span>
+                        </div>
+                    </div>
+                }
+            </div>
+        </section>
+    }
+
+    <!-- Section 2: Personalized Module KPI Widgets (IHUBModule.GetDashboardWidgets) -->
+    <section id="hubWidgetsGrid">
+        <div class="hub-section-heading">
+            <div>
+                <h2 class="h5 fw-bold mb-0"><i class="bi bi-speedometer2 text-amber me-2"></i>Active Module KPI Widgets</h2>
+                <div class="small text-muted">Live metrics registered dynamically by <code>MaterialsModule.GetDashboardWidgets()</code>. Click any card to drill in.</div>
+            </div>
+        </div>
+
+        @if (Model.Widgets.Any())
+        {
+            <div class="hub-widgets-grid">
+                @foreach (var w in Model.Widgets)
+                {
+                    <a asp-controller="@(w.Definition.Controller ?? "ReportingDashboard")"
+                       asp-action="@(w.Definition.Action ?? "Index")"
+                       class="hub-widget-card"
+                       style="border-left: 4px solid @w.AccentColor;">
+                        <div class="d-flex justify-content-between align-items-start gap-2">
+                            <div>
+                                <div class="text-uppercase fw-bold text-muted" style="font-size: 0.68rem;">@w.ModuleDisplayName</div>
+                                <div class="fw-bold">@w.Definition.Title</div>
+                            </div>
+                            <span class="badge rounded-pill fs-6 fw-bold" style="background: rgba(148, 163, 184, 0.15); color: @w.AccentColor;">
+                                @w.MetricValue
+                            </span>
+                        </div>
+                        <div class="small text-muted">@w.Definition.Description</div>
+                        <div class="d-flex justify-content-between align-items-center small pt-2 border-top">
+                            <span class="text-muted">@w.MetricSubtext</span>
+                            <span class="fw-semibold text-primary">Open <i class="bi bi-chevron-right"></i></span>
+                        </div>
+                    </a>
+                }
+            </div>
+        }
+        else
+        {
+            <div class="hub-module-card hub-module-preview">
+                <div class="d-flex align-items-center gap-3">
+                    <span class="hub-module-icon" style="background: rgba(148, 163, 184, 0.16); color: var(--accent-amber);">
+                        <i class="bi bi-speedometer2"></i>
+                    </span>
+                    <div>
+                        <div class="fw-bold">KPI Widgets Scoped to @(Model.ModuleCards.FirstOrDefault()?.DisplayName ?? Model.CurrentPersona.HubDepartmentBadge)</div>
+                        <div class="small text-muted">Materials &amp; Logistics operational widgets are hidden for this role and will populate here when your department RCL is mounted.</div>
+                    </div>
+                </div>
+            </div>
+        }
+    </section>
+</div>
+
+@section Scripts {
+<script>
+    (function () {
+        const slides = Array.from(document.querySelectorAll('[data-hris-idx]'));
+        if (slides.length <= 1) return;
+        let idx = 0;
+
+        function showSlide(next) {
+            idx = (next + slides.length) % slides.length;
+            slides.forEach((el, i) => el.classList.toggle('d-none', i !== idx));
+        }
+
+        document.getElementById('hubHrisPrev')?.addEventListener('click', () => showSlide(idx - 1));
+        document.getElementById('hubHrisNext')?.addEventListener('click', () => showSlide(idx + 1));
+        setInterval(() => showSlide(idx + 1), 15000);
+    })();
+</script>
+}

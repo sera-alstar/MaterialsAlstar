@@ -217,13 +217,15 @@ public class KittingSyncService
             return (false, jobErr, null, null);
         }
 
-        string resolvedJob = !string.IsNullOrWhiteSpace(request.JobNumber)
+        string rawResolvedJob = !string.IsNullOrWhiteSpace(request.JobNumber)
             ? request.JobNumber.Trim()
             : validLines.Where(l => !l.IsCustomLine && !string.IsNullOrWhiteSpace(l.JobNumber))
                 .Select(l => l.JobNumber!.Trim())
                 .FirstOrDefault()
               ?? validLines.FirstOrDefault(l => !string.IsNullOrWhiteSpace(l.JobNumber))?.JobNumber?.Trim()
-              ?? "251078C";
+              ?? "251078";
+        string resolvedJob = HUB.Core.Services.JobNumberNormalizer.NormalizeSixDigitJob(rawResolvedJob);
+        string resolvedSuffix = HUB.Core.Services.JobNumberNormalizer.ResolveYardOrderSuffix(originYard);
 
         string clientName = UserPersonaService.InferClientForJob(resolvedJob) ?? "CNRL";
         string destDept = string.IsNullOrWhiteSpace(request.DestinationDepartment)
@@ -290,6 +292,7 @@ public class KittingSyncService
         {
             BolNumber = bolNumber,
             JobNumber = resolvedJob,
+            OrderSuffix = resolvedSuffix,
             OriginYard = originYard,
             DestinationYard = destYard,
             DestinationDepartment = destDept,
@@ -367,6 +370,7 @@ public class KittingSyncService
             BolNumber = bol.BolNumber,
             ClientName = clientName,
             JobNumber = resolvedJob,
+            OrderSuffix = resolvedSuffix,
             OriginYard = originYard,
             DestinationYard = destYard,
             DestinationDepartment = destDept,

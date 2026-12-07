@@ -97,7 +97,7 @@ public static class InventoryMockDataSeeder
 
         foreach (var job in ActiveJobsCatalog.Jobs)
         {
-            string fullPo = $"{job.JobNumber}{job.PrimaryPoNumber}";
+            string fullPo = job.PrimaryJpKey;
             string packingSlip = $"PS-{job.JobNumber}-{job.PrimaryPoNumber}";
             string heatPrimary = $"{job.HeatPrefix}-01\n{job.HeatPrefix}-02";
             decimal reserved = GetReserved(job.PrimaryYard, job.JobNumber, job.BomId);
@@ -109,6 +109,7 @@ public static class InventoryMockDataSeeder
             items.Add(new MaterialItem
             {
                 JobNumber = job.JobNumber,
+                OrderSuffix = job.PrimaryOrderSuffix,
                 PoNumber = fullPo,
                 ReceiverId = $"REC-{job.JobNumber}-01",
                 VendorName = job.VendorName,
@@ -148,6 +149,7 @@ public static class InventoryMockDataSeeder
                     items.Add(new MaterialItem
                     {
                         JobNumber = job.JobNumber,
+                        OrderSuffix = job.PrimaryOrderSuffix,
                         PoNumber = fullPo,
                         ReceiverId = ctrlNum != null ? $"KIT-{ctrlNum}" : $"KIT-{job.JobNumber}",
                         VendorName = "Alstar Shop Kitting",
@@ -179,12 +181,13 @@ public static class InventoryMockDataSeeder
             // Add secondary yard stock every 3rd job so every job family has multi-yard presence without colliding with primary
             if (job.Index % 3 == 1)
             {
-                string secPo = $"{job.JobNumber}{job.SecondaryPoNumber}";
+                string secPo = job.SecondaryJpKey;
                 string secBom = $"{job.BomId}-SEC";
                 decimal secQty = 16m;
                 items.Add(new MaterialItem
                 {
                     JobNumber = job.JobNumber,
+                    OrderSuffix = job.SecondaryOrderSuffix,
                     PoNumber = secPo,
                     ReceiverId = $"REC-{job.JobNumber}-02",
                     VendorName = job.VendorName,
@@ -432,10 +435,10 @@ public static class InventoryMockDataSeeder
         //    so ErrorLogMockDataSeeder links every Quarantine row 1:1 with open OS&D discrepancies
         var quarantineShowcases = new (string JobNumber, decimal Qty, string Reason)[]
         {
-            ("251079C", 2m, "Short count and damaged gasket face flagged during Shep North inspection."),
-            ("251054C", 3m, "Missing MTR paperwork for heat verification during Shep South receiving."),
-            ("241143C", 2m, "Damaged bevel end noticed during Fulton receiving inspection."),
-            ("261041C", 1m, "Hydrotest seal nick awaiting admin disposition at Leduc.")
+            ("251079", 2m, "Short count and damaged gasket face flagged during Shep North inspection."),
+            ("251054", 3m, "Missing MTR paperwork for heat verification during Shep South receiving."),
+            ("241143", 2m, "Damaged bevel end noticed during Fulton receiving inspection."),
+            ("261041", 1m, "Hydrotest seal nick awaiting admin disposition at Leduc.")
         };
 
         foreach (var q in quarantineShowcases)
@@ -445,7 +448,7 @@ public static class InventoryMockDataSeeder
 
             string primaryYard = job.PrimaryYard;
             string packingSlip = $"PS-{job.JobNumber}-{job.PrimaryPoNumber}";
-            string poNumber = $"{job.JobNumber}{job.PrimaryPoNumber}";
+            string poNumber = job.PrimaryJpKey;
 
             var quarRecKey = (primaryYard, job.JobNumber, job.BomId);
             if (seededRecKeys.Add(quarRecKey))
