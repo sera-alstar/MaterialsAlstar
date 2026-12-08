@@ -1193,9 +1193,9 @@
                                 <th style="width: 100px; text-align: center;">Ord / Prev / Due</th>
                                 <th style="width: 70px; text-align: center;" title="Confirm physical item matches description">Match</th>
                                 <th style="width: 130px; text-align: center;">Qty Rec'd</th>
-                                <th style="width: 160px;">Heat # (HT#)</th>
+                                <th style="width: 175px;">Heat # (HT#)</th>
                                 <th style="width: 150px;">Serial / Tag #</th>
-                                <th style="width: 140px;">Bin Location</th>
+                                <th style="min-width: 155px;">Bin Location</th>
                                 <th style="min-width: 130px;">Line Notes</th>
                                 <th style="width: 75px; text-align: center;" title="Flag inspection discrepancy/error for the Error Log">Error</th>
                                 <th style="width: 40px; text-align: center;"></th>
@@ -2355,10 +2355,33 @@
             : (parsed.base === 'Warehouse Floor' || parsed.base === 'Warehouse Bin' || parsed.base === 'Other');
         var detailPlaceholder = window.AlstarLocations
             ? window.AlstarLocations.placeholderFor(parsed.base)
-            : 'Location detail';
+            : 'Enter bin or location detail';
         var selectId = 'insp_' + prefix + '_storageBase_' + idx;
         var detailWrapId = 'insp_' + prefix + '_storageDetailWrap_' + idx;
-        var detailId = 'insp_' + prefix + '_storageDetail_' + idx;
+        var binDatalistId = 'dl_bin_sugg_' + prefix + '_' + idx;
+
+        // Resolve bin suggestions for this item / line (catalog bins + inventory bins)
+        var bomKey = (line.bomId || '').trim().toLowerCase();
+        var catEntry = window.inventoryAutocomplete && window.inventoryAutocomplete.catalog ? window.inventoryAutocomplete.catalog[bomKey] : null;
+        var lineBins = (catEntry && catEntry.binLocations && catEntry.binLocations.length > 0)
+            ? catEntry.binLocations
+            : [];
+        var allBins = (window.inventoryAutocomplete && window.inventoryAutocomplete.binLocations)
+            ? window.inventoryAutocomplete.binLocations
+            : ['4D22', '1C23', '1A11', '2B14'];
+
+        var distinctBins = [];
+        function addBinOption(b) {
+            if (!b) return;
+            var clean = b.replace(/^Warehouse Bin:\s*/i, '').trim();
+            if (clean && !distinctBins.includes(clean)) distinctBins.push(clean);
+        }
+        lineBins.forEach(addBinOption);
+        allBins.forEach(addBinOption);
+
+        var binOptionsHtml = distinctBins.map(function(b) {
+            return '<option value="' + escapeHtml(b) + '"></option>';
+        }).join('');
 
         return '<div class="d-flex flex-column gap-1" data-yard-location-group>' +
             '<select class="form-select form-select-sm font-monospace" ' +
@@ -2368,15 +2391,19 @@
                 'onchange="updateLineLocationFromControls(' + idx + ', \'' + prefix + '\')">' +
                 opts +
             '</select>' +
-            '<div id="' + detailWrapId + '" data-yard-location-detail-wrap class="' + (needsDetail ? '' : 'd-none') + '"' + (needsDetail ? '' : ' hidden') + '>' +
-                '<input type="text" class="form-control form-control-sm font-monospace" ' +
-                    'id="' + detailId + '" ' +
-                    'data-yard-location-detail ' +
-                    'placeholder="' + escapeHtml(detailPlaceholder) + '" ' +
-                    'value="' + escapeHtml(parsed.detail || '') + '" ' +
-                    (needsDetail ? 'required ' : '') +
-                    'oninput="updateLineLocationFromControls(' + idx + ', \'' + prefix + '\')" />' +
-            '</div>' +
+            '<input type="text" class="form-control form-control-sm font-monospace ' + (needsDetail ? '' : 'd-none') + '" ' +
+                'id="' + detailWrapId + '" ' +
+                'data-yard-location-detail ' +
+                'data-yard-location-detail-wrap ' +
+                (needsDetail ? '' : 'hidden ') +
+                'list="' + binDatalistId + '" ' +
+                'placeholder="' + escapeHtml(detailPlaceholder) + '" ' +
+                'value="' + escapeHtml(parsed.detail || '') + '" ' +
+                (needsDetail ? 'required ' : '') +
+                'oninput="updateLineLocationFromControls(' + idx + ', \'' + prefix + '\')" />' +
+            '<datalist id="' + binDatalistId + '">' +
+                binOptionsHtml +
+            '</datalist>' +
         '</div>';
     }
 
@@ -2384,7 +2411,8 @@
         if (!window.currentInspectionLines || !window.currentInspectionLines[idx]) return;
         var line = window.currentInspectionLines[idx];
         var baseEl = document.getElementById('insp_' + sourcePrefix + '_storageBase_' + idx);
-        var detailEl = document.getElementById('insp_' + sourcePrefix + '_storageDetail_' + idx);
+        var detailEl = document.getElementById('insp_' + sourcePrefix + '_storageDetailWrap_' + idx) ||
+                       document.getElementById('insp_' + sourcePrefix + '_storageDetail_' + idx);
         var baseVal = baseEl ? baseEl.value : 'Walkway';
         var detailVal = detailEl ? detailEl.value.trim() : '';
 
@@ -2406,7 +2434,8 @@
 
         var otherPrefix = sourcePrefix === 'line' ? 'card' : 'line';
         var otherBase = document.getElementById('insp_' + otherPrefix + '_storageBase_' + idx);
-        var otherDetail = document.getElementById('insp_' + otherPrefix + '_storageDetail_' + idx);
+        var otherDetail = document.getElementById('insp_' + otherPrefix + '_storageDetailWrap_' + idx) ||
+                          document.getElementById('insp_' + otherPrefix + '_storageDetail_' + idx);
         if (otherBase) {
             otherBase.value = baseVal;
             if (otherDetail) otherDetail.value = detailVal;
@@ -2420,21 +2449,32 @@
         var bomKey = (line.bomId || '').trim().toLowerCase();
         var catEntry = window.inventoryAutocomplete && window.inventoryAutocomplete.catalog ? window.inventoryAutocomplete.catalog[bomKey] : null;
 
-        // Suggested Heat Numbers
+        // Suggested Heat Numbers for Dropdown & Autocomplete
         var suggestedHts = (catEntry && catEntry.heatNumbers && catEntry.heatNumbers.length > 0)
             ? catEntry.heatNumbers
-            : (window.inventoryAutocomplete ? window.inventoryAutocomplete.heatNumbers.slice(0, 3) : []);
+            : [];
+        var globalHts = (window.inventoryAutocomplete && window.inventoryAutocomplete.heatNumbers)
+            ? window.inventoryAutocomplete.heatNumbers
+            : [];
 
-        var htChipsHtml = '';
-        if (suggestedHts && suggestedHts.length > 0) {
-            htChipsHtml = '<div class="mt-1 d-flex flex-wrap gap-1 align-items-center" style="font-size: 10px;">' +
-                '<span class="text-muted" style="font-size: 9.5px;">Prev:</span>' +
-                suggestedHts.slice(0, 2).map(function(ht) {
-                    var safeHt = escapeHtml(ht).replace(/'/g, "\\'");
-                    return '<span class="insp-chip-pill" role="button" onclick="autofillField(' + idx + ', \'heatNumber\', \'' + safeHt + '\')" title="Autofill HT#">' + escapeHtml(ht) + '</span>';
-                }).join('') +
-            '</div>';
+        var dropdownHts = [];
+        suggestedHts.forEach(function(h) { if (h && !dropdownHts.includes(h)) dropdownHts.push(h); });
+        globalHts.forEach(function(h) { if (h && !dropdownHts.includes(h) && dropdownHts.length < 15) dropdownHts.push(h); });
+
+        var htLineDatalistId = 'insp_line_heatList_' + idx;
+        var htDropdownItemsHtml = '';
+        if (dropdownHts.length > 0) {
+            htDropdownItemsHtml = dropdownHts.map(function(ht) {
+                var safeHt = escapeHtml(ht).replace(/'/g, "\\'");
+                return '<li><a class="dropdown-item font-monospace small" href="javascript:void(0)" onclick="autofillField(' + idx + ', \'heatNumber\', \'' + safeHt + '\')">' + escapeHtml(ht) + '</a></li>';
+            }).join('');
+        } else {
+            htDropdownItemsHtml = '<li><span class="dropdown-item text-muted small fst-italic">No suggestions</span></li>';
         }
+
+        var htDatalistOptionsHtml = dropdownHts.map(function(ht) {
+            return '<option value="' + escapeHtml(ht) + '"></option>';
+        }).join('');
 
         // Suggested Serial Numbers
         var suggestedSerials = (catEntry && catEntry.serialNumbers && catEntry.serialNumbers.length > 0)
@@ -2450,18 +2490,6 @@
                 }).join('') +
             '</div>';
         }
-
-        // Suggested Storage Bins (Prioritizing 4 D 2 2 and catalog bins)
-        var suggestedBins = (catEntry && catEntry.binLocations && catEntry.binLocations.length > 0)
-            ? catEntry.binLocations
-            : ['Warehouse Bin: 4D22', 'Warehouse Bin: 1C23', 'Walkway', '1W Pad'];
-        var binChipsHtml = '<div class="mt-1 d-flex flex-wrap gap-1 align-items-center" style="font-size: 10px;">' +
-            '<span class="text-muted" style="font-size: 9.5px;">Bins:</span>' +
-            suggestedBins.slice(0, 3).map(function(b) {
-                var safeB = escapeHtml(b).replace(/'/g, "\\'");
-                return '<span class="insp-chip-pill chip-bin" role="button" onclick="autofillField(' + idx + ', \'storageLocation\', \'' + safeB + '\')" title="Autofill Bin">' + escapeHtml(b) + '</span>';
-            }).join('') +
-        '</div>';
 
         var rowClass = isFullyReceived ? 'table-secondary opacity-75' : '';
         var dueBadgeClass = line.quantityDue > 0 ? 'bg-primary-subtle text-primary border border-primary-subtle' : 'bg-secondary-subtle text-muted border';
@@ -2504,13 +2532,25 @@
                         'onclick="fillDueQty(' + idx + ', ' + line.quantityDue + ')" title="Receive all due (' + line.quantityDue + ')">All</button>' +
                 '</div>' +
             '</td>' +
-            // Heat #
+            // Heat # (Manual input + Dropdown of suggestions)
             '<td>' +
-                '<input type="text" class="form-control form-control-sm font-monospace" list="dl_all_heat_numbers" ' +
-                    'id="insp_line_heatNumber_' + idx + '" ' +
-                    'placeholder="HT #" value="' + escapeHtml(line.heatNumber || '') + '" ' +
-                    'oninput="updateLineField(' + idx + ', \'heatNumber\', this.value)" />' +
-                htChipsHtml +
+                '<div class="input-group input-group-sm">' +
+                    '<input type="text" class="form-control form-control-sm font-monospace" list="' + htLineDatalistId + '" ' +
+                        'id="insp_line_heatNumber_' + idx + '" ' +
+                        'placeholder="HT #" value="' + escapeHtml(line.heatNumber || '') + '" ' +
+                        'oninput="updateLineField(' + idx + ', \'heatNumber\', this.value)" />' +
+                    '<button type="button" class="btn btn-outline-secondary dropdown-toggle dropdown-toggle-split px-1" ' +
+                        'data-bs-toggle="dropdown" aria-expanded="false" title="Suggested Heat Numbers" ' +
+                        (dropdownHts.length === 0 ? 'disabled' : '') + '>' +
+                        '<span class="visually-hidden">Heat Suggestions</span>' +
+                    '</button>' +
+                    '<ul class="dropdown-menu dropdown-menu-end shadow-sm" style="max-height: 220px; overflow-y: auto;">' +
+                        htDropdownItemsHtml +
+                    '</ul>' +
+                '</div>' +
+                '<datalist id="' + htLineDatalistId + '">' +
+                    htDatalistOptionsHtml +
+                '</datalist>' +
             '</td>' +
             // Serial #
             '<td>' +
@@ -2520,10 +2560,9 @@
                     'oninput="updateLineField(' + idx + ', \'serialNumber\', this.value)" />' +
                 serialChipsHtml +
             '</td>' +
-            // Bin Location (23 Canonical Locations + Conditional Detail)
+            // Bin Location (23 Canonical Locations + Detail text field with suggestions when typing)
             '<td>' +
                 buildLineLocationControlHtml('line', idx, line) +
-                binChipsHtml +
             '</td>' +
             // Line Notes
             '<td>' +
@@ -2555,19 +2594,32 @@
         var bomKey = (line.bomId || '').trim().toLowerCase();
         var catEntry = window.inventoryAutocomplete && window.inventoryAutocomplete.catalog ? window.inventoryAutocomplete.catalog[bomKey] : null;
 
+        // Suggested Heat Numbers for Dropdown & Autocomplete
         var suggestedHts = (catEntry && catEntry.heatNumbers && catEntry.heatNumbers.length > 0)
             ? catEntry.heatNumbers
-            : (window.inventoryAutocomplete ? window.inventoryAutocomplete.heatNumbers.slice(0, 3) : []);
+            : [];
+        var globalHts = (window.inventoryAutocomplete && window.inventoryAutocomplete.heatNumbers)
+            ? window.inventoryAutocomplete.heatNumbers
+            : [];
 
-        var htChipsHtml = '';
-        if (suggestedHts && suggestedHts.length > 0) {
-            htChipsHtml = '<div class="mt-1 d-flex flex-wrap gap-1 align-items-center">' +
-                suggestedHts.slice(0, 3).map(function(ht) {
-                    var safeHt = escapeHtml(ht).replace(/'/g, "\\'");
-                    return '<span class="insp-chip-pill" role="button" onclick="autofillField(' + idx + ', \'heatNumber\', \'' + safeHt + '\')" title="Autofill HT#">' + escapeHtml(ht) + '</span>';
-                }).join('') +
-            '</div>';
+        var dropdownHts = [];
+        suggestedHts.forEach(function(h) { if (h && !dropdownHts.includes(h)) dropdownHts.push(h); });
+        globalHts.forEach(function(h) { if (h && !dropdownHts.includes(h) && dropdownHts.length < 15) dropdownHts.push(h); });
+
+        var htCardDatalistId = 'insp_card_heatList_' + idx;
+        var htDropdownItemsHtml = '';
+        if (dropdownHts.length > 0) {
+            htDropdownItemsHtml = dropdownHts.map(function(ht) {
+                var safeHt = escapeHtml(ht).replace(/'/g, "\\'");
+                return '<li><a class="dropdown-item font-monospace small" href="javascript:void(0)" onclick="autofillField(' + idx + ', \'heatNumber\', \'' + safeHt + '\')">' + escapeHtml(ht) + '</a></li>';
+            }).join('');
+        } else {
+            htDropdownItemsHtml = '<li><span class="dropdown-item text-muted small fst-italic">No suggestions</span></li>';
         }
+
+        var htDatalistOptionsHtml = dropdownHts.map(function(ht) {
+            return '<option value="' + escapeHtml(ht) + '"></option>';
+        }).join('');
 
         var suggestedSerials = (catEntry && catEntry.serialNumbers && catEntry.serialNumbers.length > 0)
             ? catEntry.serialNumbers
@@ -2581,16 +2633,6 @@
                 }).join('') +
             '</div>';
         }
-
-        var suggestedBins = (catEntry && catEntry.binLocations && catEntry.binLocations.length > 0)
-            ? catEntry.binLocations
-            : ['Warehouse Bin: 4D22', 'Warehouse Bin: 1C23', 'Walkway', '1W Pad'];
-        var binChipsHtml = '<div class="mt-1 d-flex flex-wrap gap-1 align-items-center">' +
-            suggestedBins.slice(0, 4).map(function(b) {
-                var safeB = escapeHtml(b).replace(/'/g, "\\'");
-                return '<span class="insp-chip-pill chip-bin" role="button" onclick="autofillField(' + idx + ', \'storageLocation\', \'' + safeB + '\')" title="Autofill Bin">' + escapeHtml(b) + '</span>';
-            }).join('') +
-        '</div>';
 
         var cardMatchedClass = line.isDescriptionMatched ? 'is-matched' : '';
         var cardFullyRecClass = isFullyReceived ? 'is-fully-received' : '';
@@ -2653,20 +2695,31 @@
 
             // Traceability Fields Grid (Heat #, Storage Bin, Serial #, Notes)
             '<div class="row g-2 mb-1">' +
-                // Heat #
+                // Heat # (Manual input + Dropdown of suggestions)
                 '<div class="col-12 col-sm-6">' +
                     '<label class="form-label small text-muted mb-0 fw-semibold" style="font-size: 11px;">Heat # (HT#)</label>' +
-                    '<input type="text" class="form-control form-control-sm font-monospace" list="dl_all_heat_numbers" ' +
-                        'id="insp_card_heatNumber_' + idx + '" ' +
-                        'placeholder="Enter or tap HT#" value="' + escapeHtml(line.heatNumber || '') + '" ' +
-                        'oninput="updateLineField(' + idx + ', \'heatNumber\', this.value)" />' +
-                    htChipsHtml +
+                    '<div class="input-group input-group-sm">' +
+                        '<input type="text" class="form-control form-control-sm font-monospace" list="' + htCardDatalistId + '" ' +
+                            'id="insp_card_heatNumber_' + idx + '" ' +
+                            'placeholder="Enter or tap HT#" value="' + escapeHtml(line.heatNumber || '') + '" ' +
+                            'oninput="updateLineField(' + idx + ', \'heatNumber\', this.value)" />' +
+                        '<button type="button" class="btn btn-outline-secondary dropdown-toggle dropdown-toggle-split px-2" ' +
+                            'data-bs-toggle="dropdown" aria-expanded="false" title="Suggested Heat Numbers" ' +
+                            (dropdownHts.length === 0 ? 'disabled' : '') + '>' +
+                            '<span class="visually-hidden">Heat Suggestions</span>' +
+                        '</button>' +
+                        '<ul class="dropdown-menu dropdown-menu-end shadow-sm" style="max-height: 220px; overflow-y: auto;">' +
+                            htDropdownItemsHtml +
+                        '</ul>' +
+                    '</div>' +
+                    '<datalist id="' + htCardDatalistId + '">' +
+                        htDatalistOptionsHtml +
+                    '</datalist>' +
                 '</div>' +
-                // Bin Location (23 Canonical Locations + Conditional Detail)
+                // Storage Location (23 Canonical Locations + Detail text field with suggestions when typing)
                 '<div class="col-12 col-sm-6">' +
                     '<label class="form-label small text-muted mb-0 fw-semibold" style="font-size: 11px;">Storage Location (23 Yard Locations)</label>' +
                     buildLineLocationControlHtml('card', idx, line) +
-                    binChipsHtml +
                 '</div>' +
                 // Serial / Tag #
                 '<div class="col-12 col-sm-6">' +
@@ -2716,7 +2769,8 @@
         }
 
         // Synchronize Table Input (if present)
-        var tableEl = document.getElementById('insp_line_' + field + '_' + idx);
+        var tableEl = document.getElementById('insp_line_' + field + '_' + idx) ||
+                      (field === 'storageDetail' ? document.getElementById('insp_line_storageDetailWrap_' + idx) : null);
         if (tableEl) {
             if (tableEl.type === 'checkbox') {
                 tableEl.checked = !!value;
@@ -2726,7 +2780,8 @@
         }
 
         // Synchronize Mobile Card Input (if present)
-        var cardEl = document.getElementById('insp_card_' + field + '_' + idx);
+        var cardEl = document.getElementById('insp_card_' + field + '_' + idx) ||
+                     (field === 'storageDetail' ? document.getElementById('insp_card_storageDetailWrap_' + idx) : null);
         if (cardEl) {
             if (cardEl.type === 'checkbox') {
                 cardEl.checked = !!value;
@@ -2777,12 +2832,12 @@
             line.storageLocation = parsed.base || 'Walkway';
             applyParsedLocationToControls(
                 document.getElementById('insp_line_storageBase_' + idx),
-                document.getElementById('insp_line_storageDetail_' + idx),
+                document.getElementById('insp_line_storageDetailWrap_' + idx) || document.getElementById('insp_line_storageDetail_' + idx),
                 line.storageLocation,
                 !!line.hasError);
             applyParsedLocationToControls(
                 document.getElementById('insp_card_storageBase_' + idx),
-                document.getElementById('insp_card_storageDetail_' + idx),
+                document.getElementById('insp_card_storageDetailWrap_' + idx) || document.getElementById('insp_card_storageDetail_' + idx),
                 line.storageLocation,
                 !!line.hasError);
             triggerDebouncedSave();
