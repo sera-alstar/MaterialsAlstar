@@ -192,3 +192,212 @@ table.rec-pending-table tbody td {
         justify-content: flex-end;
     }
 }
+
+/* ==========================================================================
+   Shipment Inspection Modal — Filtered Comboboxes (Daylight & Control Room)
+   ========================================================================== */
+.insp-combobox {
+    position: relative;
+    border-radius: var(--bs-border-radius-sm, 0.25rem);
+    transition: box-shadow 0.15s ease;
+}
+
+.insp-combobox:focus-within {
+    box-shadow: 0 0 0 0.2rem rgba(2, 132, 199, 0.2);
+}
+
+.insp-combobox .insp-combobox-input {
+    border-right: 0;
+    min-width: 0;
+    background-color: var(--bg-surface);
+    color: var(--text-primary);
+    border-color: var(--border-strong);
+}
+
+.insp-combobox .insp-combobox-input:focus {
+    box-shadow: none;
+    border-color: var(--accent-cyan, #0284c7);
+}
+
+.insp-combobox .insp-combobox-toggle {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding-left: 0.4rem;
+    padding-right: 0.4rem;
+    background-color: var(--bg-elevated);
+    color: var(--text-secondary);
+    border-color: var(--border-strong);
+    border-left: 1px solid var(--border-subtle);
+    flex-shrink: 0;
+}
+
+.insp-combobox:focus-within .insp-combobox-toggle {
+    border-color: var(--accent-cyan, #0284c7);
+    border-left-color: var(--border-subtle);
+}
+
+.insp-combobox .insp-combobox-toggle:hover {
+    background-color: var(--bg-row-hover);
+    color: var(--text-primary);
+}
+
+.insp-combobox .insp-combobox-chevron {
+    font-size: 0.7rem;
+    transition: transform 0.16s ease;
+}
+
+.insp-combobox.is-open .insp-combobox-chevron {
+    transform: rotate(180deg);
+}
+
+/* Floating portal listbox anchored outside overflow containers */
+.insp-combobox-popover {
+    position: fixed;
+    z-index: 1085;
+    display: none;
+    flex-direction: column;
+    background-color: var(--bg-surface);
+    color: var(--text-primary);
+    border: 1px solid var(--border-strong);
+    border-radius: 0.45rem;
+    box-shadow: 0 10px 28px rgba(15, 23, 42, 0.2);
+    overflow: hidden;
+    font-size: 0.8rem;
+}
+
+.insp-combobox-popover.is-open {
+    display: flex;
+}
+
+.insp-combobox-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    padding: 0.35rem 0.65rem;
+    background-color: var(--bg-elevated);
+    border-bottom: 1px solid var(--border-subtle);
+    color: var(--text-muted);
+    font-size: 0.7rem;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    text-transform: uppercase;
+}
+
+.insp-combobox-count {
+    font-family: var(--bs-font-monospace, monospace);
+    font-size: 0.68rem;
+    font-weight: 600;
+    padding: 0.1rem 0.4rem;
+    border-radius: 999px;
+    background-color: var(--bg-surface);
+    color: var(--text-secondary);
+    border: 1px solid var(--border-subtle);
+}
+
+.insp-combobox-list {
+    list-style: none;
+    margin: 0;
+    padding: 0.25rem 0;
+    max-height: 220px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+}
+
+.insp-combobox-option {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    width: 100%;
+    padding: 0.38rem 0.65rem;
+    border: 0;
+    background: transparent;
+    color: var(--text-primary);
+    text-align: left;
+    cursor: pointer;
+    font-family: var(--bs-font-monospace, monospace);
+    font-size: 0.78rem;
+    line-height: 1.3;
+    transition: background-color 0.1s ease, color 0.1s ease;
+}
+
+.insp-combobox-option-label {
+    min-width: 0;
+    flex: 1 1 auto;
+    overflow-wrap: anywhere;
+}
+
+.insp-combobox-option-meta {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    flex-shrink: 0;
+}
+
+.insp-combobox-option:hover,
+.insp-combobox-option.is-active {
+    background-color: var(--bg-row-hover);
+    color: var(--text-primary);
+}
+
+.insp-combobox-option.is-active {
+    outline: none;
+    box-shadow: inset 3px 0 0 var(--accent-cyan, #0284c7);
+}
+
+.insp-combobox-option.is-selected {
+    font-weight: 700;
+}
+
+.insp-combobox-bom-badge {
+    font-family: var(--bs-body-font-family, sans-serif);
+    font-size: 0.65rem;
+    font-weight: 700;
+    padding: 0.08rem 0.35rem;
+    border-radius: 0.25rem;
+    background-color: rgba(2, 132, 199, 0.12);
+    color: var(--accent-cyan, #0284c7);
+    border: 1px solid rgba(2, 132, 199, 0.28);
+}
+
+.insp-combobox-check {
+    color: var(--accent-emerald, #059669);
+    font-size: 0.85rem;
+}
+
+.insp-combobox-mark {
+    padding: 0 1px;
+    border-radius: 2px;
+    background-color: rgba(245, 158, 11, 0.28);
+    color: inherit;
+    font-weight: 700;
+}
+
+.insp-combobox-empty {
+    padding: 0.65rem 0.75rem;
+    text-align: center;
+    color: var(--text-muted);
+    font-size: 0.75rem;
+    line-height: 1.35;
+}
+
+[data-theme="control-room"] .insp-combobox:focus-within {
+    box-shadow: 0 0 0 0.2rem rgba(56, 189, 248, 0.25);
+}
+
+[data-theme="control-room"] .insp-combobox-popover {
+    box-shadow: 0 14px 36px rgba(0, 0, 0, 0.55);
+}
+
+[data-theme="control-room"] .insp-combobox-bom-badge {
+    background-color: rgba(56, 189, 248, 0.16);
+    color: #7dd3fc;
+    border-color: rgba(56, 189, 248, 0.35);
+}
+
+[data-theme="control-room"] .insp-combobox-mark {
+    background-color: rgba(251, 191, 36, 0.28);
+    color: #fef3c7;
+}

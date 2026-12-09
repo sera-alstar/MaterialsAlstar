@@ -1194,7 +1194,7 @@
                                 <th style="width: 70px; text-align: center;" title="Confirm physical item matches description">Match</th>
                                 <th style="width: 130px; text-align: center;">Qty Rec'd</th>
                                 <th style="width: 175px;">Heat # (HT#)</th>
-                                <th style="width: 150px;">Serial / Tag #</th>
+                                <th style="width: 165px;">Serial / Tag #</th>
                                 <th style="min-width: 155px;">Bin Location</th>
                                 <th style="min-width: 130px;">Line Notes</th>
                                 <th style="width: 75px; text-align: center;" title="Flag inspection discrepancy/error for the Error Log">Error</th>
@@ -1237,6 +1237,18 @@
                     </button>
                 </div>
             </div>
+        </div>
+    </div>
+    <!-- Floating Combobox Popover for Shipment Inspection Modal (Inside modal focus-trap, outside overflow containers) -->
+    <div id="inspComboboxPopover" class="insp-combobox-popover" hidden>
+        <div class="insp-combobox-header">
+            <span id="inspComboboxTitle">Suggestions</span>
+            <span id="inspComboboxCount" class="insp-combobox-count">0</span>
+        </div>
+        <ul id="inspComboboxList" class="insp-combobox-list" role="listbox" aria-label="Field suggestions"></ul>
+        <div id="inspComboboxEmpty" class="insp-combobox-empty d-none">
+            <i class="bi bi-info-circle me-1 text-primary"></i>No matching suggestions.<br />
+            <span style="font-size: 0.7rem;">Keep typing to enter a custom value.</span>
         </div>
     </div>
 </div>
@@ -1362,11 +1374,6 @@
         </div>
     </div>
 </div>
-
-<!-- Datalists for Autocomplete from Job 251078 Inventory -->
-<datalist id="dl_all_heat_numbers"></datalist>
-<datalist id="dl_all_serial_numbers"></datalist>
-<datalist id="dl_all_bin_locations"></datalist>
 
 @section Scripts {
 <script>
@@ -2035,6 +2042,7 @@
 
     document.addEventListener('DOMContentLoaded', function() {
         initJobSearchableDropdown();
+        initInspectionComboboxes();
     });
 
     function safeCsvCell(raw) {
@@ -2133,6 +2141,7 @@
     window.adminReviewModalInstance = null;
 
     function switchInspectionView(mode) {
+        if (window.closeInspectionCombobox) window.closeInspectionCombobox();
         window.currentInspectionViewMode = mode;
         var btnCards = document.getElementById('btnInspViewCards');
         var btnTable = document.getElementById('btnInspViewTable');
@@ -2207,29 +2216,6 @@
                 window.currentInspectionLines = data.lines || [];
                 window.inventoryAutocomplete = data.autocomplete || { heatNumbers: [], serialNumbers: [], binLocations: [], catalog: {} };
 
-                // Populate Global Datalists for Autocomplete
-                if (window.inventoryAutocomplete) {
-                    var dlHt = document.getElementById('dl_all_heat_numbers');
-                    var dlSn = document.getElementById('dl_all_serial_numbers');
-                    var dlBin = document.getElementById('dl_all_bin_locations');
-
-                    if (dlHt && window.inventoryAutocomplete.heatNumbers) {
-                        dlHt.innerHTML = window.inventoryAutocomplete.heatNumbers.map(function(h) {
-                            return '<option value="' + escapeHtml(h) + '"></option>';
-                        }).join('');
-                    }
-                    if (dlSn && window.inventoryAutocomplete.serialNumbers) {
-                        dlSn.innerHTML = window.inventoryAutocomplete.serialNumbers.map(function(s) {
-                            return '<option value="' + escapeHtml(s) + '"></option>';
-                        }).join('');
-                    }
-                    if (dlBin && window.inventoryAutocomplete.binLocations) {
-                        dlBin.innerHTML = window.inventoryAutocomplete.binLocations.map(function(b) {
-                            return '<option value="' + escapeHtml(b) + '"></option>';
-                        }).join('');
-                    }
-                }
-
                 // Check LocalStorage Draft backup if available
                 try {
                     var localKey = 'alstar_insp_draft_' + entryId;
@@ -2269,6 +2255,7 @@
     }
 
     function renderInspectionLines() {
+        if (window.closeInspectionCombobox) window.closeInspectionCombobox();
         var tbody = document.getElementById('inspectionLinesTbody');
         var cardsList = document.getElementById('inspectionLinesCardsList');
         if (!window.currentInspectionLines) return;
@@ -2340,6 +2327,27 @@
     }
     window.renderInspectionTable = renderInspectionLines;
 
+    function buildInspectionComboboxHtml(prefix, idx, field, value, placeholder, fieldLabel) {
+        var inputId = 'insp_' + prefix + '_' + field + '_' + idx;
+        return '<div class="input-group input-group-sm insp-combobox" ' +
+            'data-combobox-idx="' + idx + '" ' +
+            'data-combobox-field="' + field + '" ' +
+            'data-combobox-prefix="' + prefix + '">' +
+            '<input type="text" class="form-control form-control-sm font-monospace insp-combobox-input" ' +
+                'id="' + inputId + '" ' +
+                'role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="inspComboboxPopover" ' +
+                'autocomplete="off" ' +
+                'placeholder="' + escapeHtml(placeholder) + '" ' +
+                'value="' + escapeHtml(value || '') + '" ' +
+                'oninput="updateLineField(' + idx + ', \'' + field + '\', this.value)" />' +
+            '<button type="button" class="btn btn-outline-secondary insp-combobox-toggle" tabindex="-1" ' +
+                'aria-label="Toggle ' + escapeHtml(fieldLabel) + ' suggestions" ' +
+                'title="Show ' + escapeHtml(fieldLabel) + ' suggestions">' +
+                '<i class="bi bi-chevron-down insp-combobox-chevron"></i>' +
+            '</button>' +
+        '</div>';
+    }
+
     function buildLineLocationControlHtml(prefix, idx, line) {
         var allowQuarantine = !!line.hasError;
         var parsed = parseYardLocation(line.storageLocation || '', allowQuarantine || String(line.storageLocation || '').trim().toLowerCase() === 'quarantine');
@@ -2358,30 +2366,8 @@
             : 'Enter bin or location detail';
         var selectId = 'insp_' + prefix + '_storageBase_' + idx;
         var detailWrapId = 'insp_' + prefix + '_storageDetailWrap_' + idx;
-        var binDatalistId = 'dl_bin_sugg_' + prefix + '_' + idx;
-
-        // Resolve bin suggestions for this item / line (catalog bins + inventory bins)
-        var bomKey = (line.bomId || '').trim().toLowerCase();
-        var catEntry = window.inventoryAutocomplete && window.inventoryAutocomplete.catalog ? window.inventoryAutocomplete.catalog[bomKey] : null;
-        var lineBins = (catEntry && catEntry.binLocations && catEntry.binLocations.length > 0)
-            ? catEntry.binLocations
-            : [];
-        var allBins = (window.inventoryAutocomplete && window.inventoryAutocomplete.binLocations)
-            ? window.inventoryAutocomplete.binLocations
-            : ['4D22', '1C23', '1A11', '2B14'];
-
-        var distinctBins = [];
-        function addBinOption(b) {
-            if (!b) return;
-            var clean = b.replace(/^Warehouse Bin:\s*/i, '').trim();
-            if (clean && !distinctBins.includes(clean)) distinctBins.push(clean);
-        }
-        lineBins.forEach(addBinOption);
-        allBins.forEach(addBinOption);
-
-        var binOptionsHtml = distinctBins.map(function(b) {
-            return '<option value="' + escapeHtml(b) + '"></option>';
-        }).join('');
+        var detailInputId = 'insp_' + prefix + '_storageDetail_' + idx;
+        var detailValue = parsed.detail || line.storageLocationDetail || '';
 
         return '<div class="d-flex flex-column gap-1" data-yard-location-group>' +
             '<select class="form-select form-select-sm font-monospace" ' +
@@ -2391,19 +2377,27 @@
                 'onchange="updateLineLocationFromControls(' + idx + ', \'' + prefix + '\')">' +
                 opts +
             '</select>' +
-            '<input type="text" class="form-control form-control-sm font-monospace ' + (needsDetail ? '' : 'd-none') + '" ' +
-                'id="' + detailWrapId + '" ' +
-                'data-yard-location-detail ' +
+            '<div id="' + detailWrapId + '" ' +
                 'data-yard-location-detail-wrap ' +
+                'class="input-group input-group-sm insp-combobox ' + (needsDetail ? '' : 'd-none') + '" ' +
                 (needsDetail ? '' : 'hidden ') +
-                'list="' + binDatalistId + '" ' +
-                'placeholder="' + escapeHtml(detailPlaceholder) + '" ' +
-                'value="' + escapeHtml(parsed.detail || '') + '" ' +
-                (needsDetail ? 'required ' : '') +
-                'oninput="updateLineLocationFromControls(' + idx + ', \'' + prefix + '\')" />' +
-            '<datalist id="' + binDatalistId + '">' +
-                binOptionsHtml +
-            '</datalist>' +
+                'data-combobox-idx="' + idx + '" ' +
+                'data-combobox-field="storageDetail" ' +
+                'data-combobox-prefix="' + prefix + '">' +
+                '<input type="text" class="form-control form-control-sm font-monospace insp-combobox-input" ' +
+                    'id="' + detailInputId + '" ' +
+                    'data-yard-location-detail ' +
+                    'role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="inspComboboxPopover" ' +
+                    'autocomplete="off" ' +
+                    'placeholder="' + escapeHtml(detailPlaceholder) + '" ' +
+                    'value="' + escapeHtml(detailValue) + '" ' +
+                    (needsDetail ? 'required ' : '') +
+                    'oninput="updateLineLocationFromControls(' + idx + ', \'' + prefix + '\')" />' +
+                '<button type="button" class="btn btn-outline-secondary insp-combobox-toggle" tabindex="-1" ' +
+                    'aria-label="Toggle Bin Location suggestions" title="Show Bin / Location suggestions">' +
+                    '<i class="bi bi-chevron-down insp-combobox-chevron"></i>' +
+                '</button>' +
+            '</div>' +
         '</div>';
     }
 
@@ -2411,10 +2405,10 @@
         if (!window.currentInspectionLines || !window.currentInspectionLines[idx]) return;
         var line = window.currentInspectionLines[idx];
         var baseEl = document.getElementById('insp_' + sourcePrefix + '_storageBase_' + idx);
-        var detailEl = document.getElementById('insp_' + sourcePrefix + '_storageDetailWrap_' + idx) ||
-                       document.getElementById('insp_' + sourcePrefix + '_storageDetail_' + idx);
+        var detailEl = document.getElementById('insp_' + sourcePrefix + '_storageDetail_' + idx) ||
+                       document.getElementById('insp_' + sourcePrefix + '_storageDetailWrap_' + idx);
         var baseVal = baseEl ? baseEl.value : 'Walkway';
-        var detailVal = detailEl ? detailEl.value.trim() : '';
+        var detailVal = detailEl && typeof detailEl.value === 'string' ? detailEl.value.trim() : '';
 
         var needsDetail = window.AlstarLocations
             ? window.AlstarLocations.requiresDetail(baseVal)
@@ -2422,7 +2416,7 @@
 
         if (!needsDetail) {
             detailVal = '';
-            if (detailEl) detailEl.value = '';
+            if (detailEl && typeof detailEl.value === 'string') detailEl.value = '';
         }
 
         line.storageLocationDetail = detailVal;
@@ -2434,63 +2428,431 @@
 
         var otherPrefix = sourcePrefix === 'line' ? 'card' : 'line';
         var otherBase = document.getElementById('insp_' + otherPrefix + '_storageBase_' + idx);
-        var otherDetail = document.getElementById('insp_' + otherPrefix + '_storageDetailWrap_' + idx) ||
-                          document.getElementById('insp_' + otherPrefix + '_storageDetail_' + idx);
+        var otherDetail = document.getElementById('insp_' + otherPrefix + '_storageDetail_' + idx) ||
+                          document.getElementById('insp_' + otherPrefix + '_storageDetailWrap_' + idx);
         if (otherBase) {
             otherBase.value = baseVal;
-            if (otherDetail) otherDetail.value = detailVal;
+            if (otherDetail && typeof otherDetail.value === 'string') otherDetail.value = detailVal;
             if (window.AlstarLocations) window.AlstarLocations.syncSelect(otherBase);
         }
 
         triggerDebouncedSave();
     }
 
+    function getInspectionComboboxCandidates(idx, field) {
+        var line = (window.currentInspectionLines && window.currentInspectionLines[idx]) ? window.currentInspectionLines[idx] : null;
+        var bomKey = (line && line.bomId ? line.bomId : '').trim().toLowerCase();
+        var ac = window.inventoryAutocomplete || { heatNumbers: [], serialNumbers: [], binLocations: [], catalog: {} };
+        var catEntry = (ac.catalog && bomKey) ? ac.catalog[bomKey] : null;
+
+        var candidates = [];
+        var seen = new Set();
+
+        function addCandidate(rawVal, isBomMatch) {
+            if (rawVal === null || rawVal === undefined) return;
+            var cleaned = String(rawVal).trim();
+            if (field === 'storageDetail') {
+                cleaned = cleaned.replace(/^Warehouse Bin:\s*/i, '').trim();
+            }
+            if (!cleaned) return;
+            var key = cleaned.toLowerCase();
+            if (seen.has(key)) return;
+            seen.add(key);
+            candidates.push({ value: cleaned, isBomMatch: !!isBomMatch });
+        }
+
+        if (field === 'heatNumber') {
+            if (catEntry && Array.isArray(catEntry.heatNumbers)) {
+                catEntry.heatNumbers.forEach(function(h) { addCandidate(h, true); });
+            }
+            if (Array.isArray(ac.heatNumbers)) {
+                ac.heatNumbers.forEach(function(h) { addCandidate(h, false); });
+            }
+        } else if (field === 'serialNumber') {
+            if (catEntry && Array.isArray(catEntry.serialNumbers)) {
+                catEntry.serialNumbers.forEach(function(s) { addCandidate(s, true); });
+            }
+            if (Array.isArray(ac.serialNumbers)) {
+                ac.serialNumbers.forEach(function(s) { addCandidate(s, false); });
+            }
+        } else if (field === 'storageDetail') {
+            if (catEntry && Array.isArray(catEntry.binLocations)) {
+                catEntry.binLocations.forEach(function(b) { addCandidate(b, true); });
+            }
+            var globalBins = (Array.isArray(ac.binLocations) && ac.binLocations.length > 0)
+                ? ac.binLocations
+                : ['4D22', '1C23', '1A11', '2B14'];
+            globalBins.forEach(function(b) { addCandidate(b, false); });
+        }
+
+        return candidates;
+    }
+
+    function initInspectionComboboxes() {
+        var modalEl = document.getElementById('inspectionModal');
+        var popover = document.getElementById('inspComboboxPopover');
+        var titleEl = document.getElementById('inspComboboxTitle');
+        var countEl = document.getElementById('inspComboboxCount');
+        var listEl = document.getElementById('inspComboboxList');
+        var emptyEl = document.getElementById('inspComboboxEmpty');
+
+        if (!modalEl || !popover || !listEl) return;
+
+        var activeWrapper = null;
+        var activeInput = null;
+        var activeIndex = -1;
+        var currentFiltered = [];
+
+        var fieldTitles = {
+            heatNumber: 'Heat # Suggestions',
+            serialNumber: 'Serial / Tag # Suggestions',
+            storageDetail: 'Bin / Location Suggestions'
+        };
+
+        function closeCombobox() {
+            if (activeWrapper) {
+                activeWrapper.classList.remove('is-open');
+            }
+            if (activeInput) {
+                activeInput.setAttribute('aria-expanded', 'false');
+                activeInput.removeAttribute('aria-activedescendant');
+            }
+            popover.classList.remove('is-open');
+            popover.hidden = true;
+            activeWrapper = null;
+            activeInput = null;
+            activeIndex = -1;
+            currentFiltered = [];
+        }
+
+        function positionPopover() {
+            if (!activeWrapper || popover.hidden) return;
+            var rect = activeWrapper.getBoundingClientRect();
+            if (rect.width === 0 && rect.height === 0) {
+                closeCombobox();
+                return;
+            }
+
+            var minWidth = Math.max(rect.width, 195);
+            var maxWidth = Math.min(340, window.innerWidth - 16);
+            var popWidth = Math.min(Math.max(minWidth, rect.width), maxWidth);
+
+            var left = rect.left;
+            if (left + popWidth > window.innerWidth - 8) {
+                left = Math.max(8, window.innerWidth - popWidth - 8);
+            }
+
+            popover.style.width = popWidth + 'px';
+            popover.style.left = left + 'px';
+
+            var popHeight = popover.offsetHeight || 240;
+            var spaceBelow = window.innerHeight - rect.bottom - 8;
+            var spaceAbove = rect.top - 8;
+
+            if (spaceBelow < Math.min(popHeight, 180) && spaceAbove > spaceBelow) {
+                popover.style.top = Math.max(8, rect.top - popHeight - 4) + 'px';
+            } else {
+                popover.style.top = (rect.bottom + 4) + 'px';
+            }
+        }
+
+        function highlightOption(newIndex) {
+            var items = listEl.querySelectorAll('.insp-combobox-option');
+            if (items.length === 0) {
+                activeIndex = -1;
+                if (activeInput) activeInput.removeAttribute('aria-activedescendant');
+                return;
+            }
+            if (newIndex < 0) newIndex = items.length - 1;
+            if (newIndex >= items.length) newIndex = 0;
+
+            items.forEach(function(btn, i) {
+                var isActive = i === newIndex;
+                btn.classList.toggle('is-active', isActive);
+                if (isActive) {
+                    btn.scrollIntoView({ block: 'nearest' });
+                    if (activeInput) activeInput.setAttribute('aria-activedescendant', btn.id);
+                }
+            });
+            activeIndex = newIndex;
+        }
+
+        function buildHighlightedLabel(text, queryLower) {
+            var span = document.createElement('span');
+            span.className = 'insp-combobox-option-label';
+            if (!queryLower) {
+                span.textContent = text;
+                return span;
+            }
+            var idx = text.toLowerCase().indexOf(queryLower);
+            if (idx === -1) {
+                span.textContent = text;
+                return span;
+            }
+            if (idx > 0) {
+                span.appendChild(document.createTextNode(text.slice(0, idx)));
+            }
+            var mark = document.createElement('mark');
+            mark.className = 'insp-combobox-mark';
+            mark.textContent = text.slice(idx, idx + queryLower.length);
+            span.appendChild(mark);
+            if (idx + queryLower.length < text.length) {
+                span.appendChild(document.createTextNode(text.slice(idx + queryLower.length)));
+            }
+            return span;
+        }
+
+        function selectValue(val) {
+            if (!activeWrapper || !activeInput) return;
+            var idx = parseInt(activeWrapper.dataset.comboboxIdx, 10);
+            var field = activeWrapper.dataset.comboboxField;
+            var prefix = activeWrapper.dataset.comboboxPrefix || 'line';
+
+            if (field === 'storageDetail') {
+                activeInput.value = val;
+                updateLineLocationFromControls(idx, prefix);
+                var lineDet = document.getElementById('insp_line_storageDetail_' + idx);
+                var cardDet = document.getElementById('insp_card_storageDetail_' + idx);
+                [lineDet, cardDet].forEach(function(el) {
+                    if (el) {
+                        el.classList.add('bg-success-subtle');
+                        setTimeout(function() { el.classList.remove('bg-success-subtle'); }, 600);
+                    }
+                });
+            } else {
+                autofillField(idx, field, val);
+            }
+
+            closeCombobox();
+        }
+
+        function renderOptions(wrapper, input) {
+            var idx = parseInt(wrapper.dataset.comboboxIdx, 10);
+            var field = wrapper.dataset.comboboxField;
+            var queryRaw = input.value || '';
+            var queryLower = queryRaw.trim().toLowerCase();
+
+            var allCandidates = getInspectionComboboxCandidates(idx, field);
+            var filtered = allCandidates.filter(function(item) {
+                if (!queryLower) return true;
+                return item.value.toLowerCase().includes(queryLower);
+            });
+
+            // Rank: exact match -> startsWith (BOM first) -> contains (BOM first)
+            if (queryLower) {
+                filtered.sort(function(a, b) {
+                    var aLow = a.value.toLowerCase();
+                    var bLow = b.value.toLowerCase();
+                    var aExact = aLow === queryLower ? 0 : 1;
+                    var bExact = bLow === queryLower ? 0 : 1;
+                    if (aExact !== bExact) return aExact - bExact;
+                    var aStarts = aLow.startsWith(queryLower) ? 0 : 1;
+                    var bStarts = bLow.startsWith(queryLower) ? 0 : 1;
+                    if (aStarts !== bStarts) return aStarts - bStarts;
+                    if (a.isBomMatch !== b.isBomMatch) return a.isBomMatch ? -1 : 1;
+                    return 0;
+                });
+            }
+
+            var totalMatches = filtered.length;
+            var visible = filtered.slice(0, 50);
+            currentFiltered = visible;
+            activeIndex = -1;
+
+            if (titleEl) titleEl.textContent = fieldTitles[field] || 'Suggestions';
+            if (countEl) {
+                countEl.textContent = queryLower
+                    ? (totalMatches + ' / ' + allCandidates.length)
+                    : String(allCandidates.length);
+            }
+
+            listEl.innerHTML = '';
+
+            if (visible.length === 0) {
+                listEl.classList.add('d-none');
+                if (emptyEl) emptyEl.classList.remove('d-none');
+                input.removeAttribute('aria-activedescendant');
+            } else {
+                listEl.classList.remove('d-none');
+                if (emptyEl) emptyEl.classList.add('d-none');
+
+                var frag = document.createDocumentFragment();
+                visible.forEach(function(item, i) {
+                    var li = document.createElement('li');
+                    li.setAttribute('role', 'presentation');
+
+                    var isExact = queryLower !== '' && item.value.toLowerCase() === queryLower;
+                    var btn = document.createElement('button');
+                    btn.type = 'button';
+                    btn.id = 'inspComboboxOpt_' + i;
+                    btn.className = 'insp-combobox-option' + (isExact ? ' is-selected' : '');
+                    btn.setAttribute('role', 'option');
+                    btn.setAttribute('aria-selected', isExact ? 'true' : 'false');
+                    btn.dataset.optionIndex = String(i);
+
+                    btn.appendChild(buildHighlightedLabel(item.value, queryLower));
+
+                    var meta = document.createElement('span');
+                    meta.className = 'insp-combobox-option-meta';
+                    if (item.isBomMatch) {
+                        var bomBadge = document.createElement('span');
+                        bomBadge.className = 'insp-combobox-bom-badge';
+                        bomBadge.textContent = 'BOM';
+                        bomBadge.title = 'Previously recorded for this BOM ID';
+                        meta.appendChild(bomBadge);
+                    }
+                    if (isExact) {
+                        var checkIcon = document.createElement('i');
+                        checkIcon.className = 'bi bi-check-lg insp-combobox-check';
+                        meta.appendChild(checkIcon);
+                    }
+                    if (meta.childNodes.length > 0) {
+                        btn.appendChild(meta);
+                    }
+
+                    li.appendChild(btn);
+                    frag.appendChild(li);
+                });
+                listEl.appendChild(frag);
+            }
+
+            positionPopover();
+        }
+
+        function openCombobox(wrapper, input) {
+            if (activeWrapper && activeWrapper !== wrapper) {
+                activeWrapper.classList.remove('is-open');
+                if (activeInput) {
+                    activeInput.setAttribute('aria-expanded', 'false');
+                    activeInput.removeAttribute('aria-activedescendant');
+                }
+            }
+            activeWrapper = wrapper;
+            activeInput = input;
+            activeWrapper.classList.add('is-open');
+            activeInput.setAttribute('aria-expanded', 'true');
+            popover.hidden = false;
+            popover.classList.add('is-open');
+            renderOptions(wrapper, input);
+        }
+
+        modalEl.addEventListener('focusin', function(e) {
+            var input = e.target.closest('.insp-combobox-input');
+            if (!input) return;
+            var wrapper = input.closest('.insp-combobox');
+            if (wrapper) openCombobox(wrapper, input);
+        });
+
+        modalEl.addEventListener('click', function(e) {
+            var input = e.target.closest('.insp-combobox-input');
+            if (input) {
+                var wrapper = input.closest('.insp-combobox');
+                if (wrapper && (activeWrapper !== wrapper || popover.hidden)) {
+                    openCombobox(wrapper, input);
+                }
+            }
+        });
+
+        modalEl.addEventListener('mousedown', function(e) {
+            var toggleBtn = e.target.closest('.insp-combobox-toggle');
+            if (!toggleBtn) return;
+            e.preventDefault();
+            var wrapper = toggleBtn.closest('.insp-combobox');
+            var input = wrapper ? wrapper.querySelector('.insp-combobox-input') : null;
+            if (!wrapper || !input) return;
+
+            if (activeWrapper === wrapper && !popover.hidden) {
+                closeCombobox();
+            } else {
+                input.focus();
+                openCombobox(wrapper, input);
+            }
+        });
+
+        modalEl.addEventListener('input', function(e) {
+            var input = e.target.closest('.insp-combobox-input');
+            if (!input) return;
+            var wrapper = input.closest('.insp-combobox');
+            if (!wrapper) return;
+            if (activeWrapper !== wrapper || popover.hidden) {
+                openCombobox(wrapper, input);
+            } else {
+                renderOptions(wrapper, input);
+            }
+        });
+
+        modalEl.addEventListener('keydown', function(e) {
+            var input = e.target.closest('.insp-combobox-input');
+            if (!input) return;
+            var wrapper = input.closest('.insp-combobox');
+            if (!wrapper) return;
+
+            if (e.key === 'ArrowDown') {
+                e.preventDefault();
+                if (activeWrapper !== wrapper || popover.hidden) {
+                    openCombobox(wrapper, input);
+                    highlightOption(0);
+                } else {
+                    highlightOption(activeIndex + 1);
+                }
+            } else if (e.key === 'ArrowUp') {
+                e.preventDefault();
+                if (activeWrapper !== wrapper || popover.hidden) {
+                    openCombobox(wrapper, input);
+                    highlightOption(currentFiltered.length - 1);
+                } else {
+                    highlightOption(activeIndex - 1);
+                }
+            } else if (e.key === 'Enter') {
+                if (activeWrapper === wrapper && !popover.hidden && activeIndex >= 0 && currentFiltered[activeIndex]) {
+                    e.preventDefault();
+                    selectValue(currentFiltered[activeIndex].value);
+                }
+            } else if (e.key === 'Escape') {
+                if (activeWrapper === wrapper && !popover.hidden) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    closeCombobox();
+                }
+            } else if (e.key === 'Tab') {
+                closeCombobox();
+            }
+        });
+
+        listEl.addEventListener('mousedown', function(e) {
+            var optBtn = e.target.closest('.insp-combobox-option');
+            if (!optBtn) return;
+            e.preventDefault();
+            var optIdx = parseInt(optBtn.dataset.optionIndex, 10);
+            if (!isNaN(optIdx) && currentFiltered[optIdx]) {
+                selectValue(currentFiltered[optIdx].value);
+            }
+        });
+
+        document.addEventListener('mousedown', function(e) {
+            if (popover.hidden) return;
+            if (popover.contains(e.target)) return;
+            if (activeWrapper && activeWrapper.contains(e.target)) return;
+            closeCombobox();
+        });
+
+        // Keep popover aligned when scrolling modal body or inspection table
+        var tableScroll = document.getElementById('inspectionLinesTableContainer');
+        if (tableScroll) {
+            tableScroll.addEventListener('scroll', positionPopover, { passive: true });
+        }
+        var modalBody = modalEl.querySelector('.modal-body');
+        if (modalBody) {
+            modalBody.addEventListener('scroll', positionPopover, { passive: true });
+        }
+        modalEl.addEventListener('scroll', positionPopover, { passive: true });
+        window.addEventListener('resize', positionPopover, { passive: true });
+        modalEl.addEventListener('hide.bs.modal', closeCombobox);
+
+        window.closeInspectionCombobox = closeCombobox;
+    }
+
     function buildInspectionRowHtml(line, idx, isFullyReceived) {
-        var bomKey = (line.bomId || '').trim().toLowerCase();
-        var catEntry = window.inventoryAutocomplete && window.inventoryAutocomplete.catalog ? window.inventoryAutocomplete.catalog[bomKey] : null;
-
-        // Suggested Heat Numbers for Dropdown & Autocomplete
-        var suggestedHts = (catEntry && catEntry.heatNumbers && catEntry.heatNumbers.length > 0)
-            ? catEntry.heatNumbers
-            : [];
-        var globalHts = (window.inventoryAutocomplete && window.inventoryAutocomplete.heatNumbers)
-            ? window.inventoryAutocomplete.heatNumbers
-            : [];
-
-        var dropdownHts = [];
-        suggestedHts.forEach(function(h) { if (h && !dropdownHts.includes(h)) dropdownHts.push(h); });
-        globalHts.forEach(function(h) { if (h && !dropdownHts.includes(h) && dropdownHts.length < 15) dropdownHts.push(h); });
-
-        var htLineDatalistId = 'insp_line_heatList_' + idx;
-        var htDropdownItemsHtml = '';
-        if (dropdownHts.length > 0) {
-            htDropdownItemsHtml = dropdownHts.map(function(ht) {
-                var safeHt = escapeHtml(ht).replace(/'/g, "\\'");
-                return '<li><a class="dropdown-item font-monospace small" href="javascript:void(0)" onclick="autofillField(' + idx + ', \'heatNumber\', \'' + safeHt + '\')">' + escapeHtml(ht) + '</a></li>';
-            }).join('');
-        } else {
-            htDropdownItemsHtml = '<li><span class="dropdown-item text-muted small fst-italic">No suggestions</span></li>';
-        }
-
-        var htDatalistOptionsHtml = dropdownHts.map(function(ht) {
-            return '<option value="' + escapeHtml(ht) + '"></option>';
-        }).join('');
-
-        // Suggested Serial Numbers
-        var suggestedSerials = (catEntry && catEntry.serialNumbers && catEntry.serialNumbers.length > 0)
-            ? catEntry.serialNumbers
-            : [];
-        var serialChipsHtml = '';
-        if (suggestedSerials && suggestedSerials.length > 0) {
-            serialChipsHtml = '<div class="mt-1 d-flex flex-wrap gap-1 align-items-center" style="font-size: 10px;">' +
-                '<span class="text-muted" style="font-size: 9.5px;">Prev:</span>' +
-                suggestedSerials.slice(0, 2).map(function(s) {
-                    var safeSn = escapeHtml(s).replace(/'/g, "\\'");
-                    return '<span class="insp-chip-pill chip-serial" role="button" onclick="autofillField(' + idx + ', \'serialNumber\', \'' + safeSn + '\')" title="Autofill Serial">' + escapeHtml(s) + '</span>';
-                }).join('') +
-            '</div>';
-        }
-
         var rowClass = isFullyReceived ? 'table-secondary opacity-75' : '';
         var dueBadgeClass = line.quantityDue > 0 ? 'bg-primary-subtle text-primary border border-primary-subtle' : 'bg-secondary-subtle text-muted border';
 
@@ -2532,35 +2894,15 @@
                         'onclick="fillDueQty(' + idx + ', ' + line.quantityDue + ')" title="Receive all due (' + line.quantityDue + ')">All</button>' +
                 '</div>' +
             '</td>' +
-            // Heat # (Manual input + Dropdown of suggestions)
+            // Heat # (Filtered Combobox)
             '<td>' +
-                '<div class="input-group input-group-sm">' +
-                    '<input type="text" class="form-control form-control-sm font-monospace" list="' + htLineDatalistId + '" ' +
-                        'id="insp_line_heatNumber_' + idx + '" ' +
-                        'placeholder="HT #" value="' + escapeHtml(line.heatNumber || '') + '" ' +
-                        'oninput="updateLineField(' + idx + ', \'heatNumber\', this.value)" />' +
-                    '<button type="button" class="btn btn-outline-secondary dropdown-toggle dropdown-toggle-split px-1" ' +
-                        'data-bs-toggle="dropdown" aria-expanded="false" title="Suggested Heat Numbers" ' +
-                        (dropdownHts.length === 0 ? 'disabled' : '') + '>' +
-                        '<span class="visually-hidden">Heat Suggestions</span>' +
-                    '</button>' +
-                    '<ul class="dropdown-menu dropdown-menu-end shadow-sm" style="max-height: 220px; overflow-y: auto;">' +
-                        htDropdownItemsHtml +
-                    '</ul>' +
-                '</div>' +
-                '<datalist id="' + htLineDatalistId + '">' +
-                    htDatalistOptionsHtml +
-                '</datalist>' +
+                buildInspectionComboboxHtml('line', idx, 'heatNumber', line.heatNumber, 'HT #', 'Heat #') +
             '</td>' +
-            // Serial #
+            // Serial # (Filtered Combobox)
             '<td>' +
-                '<input type="text" class="form-control form-control-sm font-monospace" list="dl_all_serial_numbers" ' +
-                    'id="insp_line_serialNumber_' + idx + '" ' +
-                    'placeholder="Serial / Tag #" value="' + escapeHtml(line.serialNumber || '') + '" ' +
-                    'oninput="updateLineField(' + idx + ', \'serialNumber\', this.value)" />' +
-                serialChipsHtml +
+                buildInspectionComboboxHtml('line', idx, 'serialNumber', line.serialNumber, 'Serial / Tag #', 'Serial / Tag #') +
             '</td>' +
-            // Bin Location (23 Canonical Locations + Detail text field with suggestions when typing)
+            // Bin Location (23 Canonical Locations + Filtered Combobox detail)
             '<td>' +
                 buildLineLocationControlHtml('line', idx, line) +
             '</td>' +
@@ -2591,49 +2933,6 @@
 
     // Touch-friendly Card Layout for Mobile & Responsive Inspection
     function buildInspectionCardHtml(line, idx, isFullyReceived) {
-        var bomKey = (line.bomId || '').trim().toLowerCase();
-        var catEntry = window.inventoryAutocomplete && window.inventoryAutocomplete.catalog ? window.inventoryAutocomplete.catalog[bomKey] : null;
-
-        // Suggested Heat Numbers for Dropdown & Autocomplete
-        var suggestedHts = (catEntry && catEntry.heatNumbers && catEntry.heatNumbers.length > 0)
-            ? catEntry.heatNumbers
-            : [];
-        var globalHts = (window.inventoryAutocomplete && window.inventoryAutocomplete.heatNumbers)
-            ? window.inventoryAutocomplete.heatNumbers
-            : [];
-
-        var dropdownHts = [];
-        suggestedHts.forEach(function(h) { if (h && !dropdownHts.includes(h)) dropdownHts.push(h); });
-        globalHts.forEach(function(h) { if (h && !dropdownHts.includes(h) && dropdownHts.length < 15) dropdownHts.push(h); });
-
-        var htCardDatalistId = 'insp_card_heatList_' + idx;
-        var htDropdownItemsHtml = '';
-        if (dropdownHts.length > 0) {
-            htDropdownItemsHtml = dropdownHts.map(function(ht) {
-                var safeHt = escapeHtml(ht).replace(/'/g, "\\'");
-                return '<li><a class="dropdown-item font-monospace small" href="javascript:void(0)" onclick="autofillField(' + idx + ', \'heatNumber\', \'' + safeHt + '\')">' + escapeHtml(ht) + '</a></li>';
-            }).join('');
-        } else {
-            htDropdownItemsHtml = '<li><span class="dropdown-item text-muted small fst-italic">No suggestions</span></li>';
-        }
-
-        var htDatalistOptionsHtml = dropdownHts.map(function(ht) {
-            return '<option value="' + escapeHtml(ht) + '"></option>';
-        }).join('');
-
-        var suggestedSerials = (catEntry && catEntry.serialNumbers && catEntry.serialNumbers.length > 0)
-            ? catEntry.serialNumbers
-            : [];
-        var serialChipsHtml = '';
-        if (suggestedSerials && suggestedSerials.length > 0) {
-            serialChipsHtml = '<div class="mt-1 d-flex flex-wrap gap-1 align-items-center">' +
-                suggestedSerials.slice(0, 3).map(function(s) {
-                    var safeSn = escapeHtml(s).replace(/'/g, "\\'");
-                    return '<span class="insp-chip-pill chip-serial" role="button" onclick="autofillField(' + idx + ', \'serialNumber\', \'' + safeSn + '\')" title="Autofill Serial">' + escapeHtml(s) + '</span>';
-                }).join('') +
-            '</div>';
-        }
-
         var cardMatchedClass = line.isDescriptionMatched ? 'is-matched' : '';
         var cardFullyRecClass = isFullyReceived ? 'is-fully-received' : '';
         var dueBadgeClass = line.quantityDue > 0 ? 'bg-primary-subtle text-primary border border-primary-subtle' : 'bg-secondary-subtle text-muted border';
@@ -2695,40 +2994,20 @@
 
             // Traceability Fields Grid (Heat #, Storage Bin, Serial #, Notes)
             '<div class="row g-2 mb-1">' +
-                // Heat # (Manual input + Dropdown of suggestions)
+                // Heat # (Filtered Combobox)
                 '<div class="col-12 col-sm-6">' +
                     '<label class="form-label small text-muted mb-0 fw-semibold" style="font-size: 11px;">Heat # (HT#)</label>' +
-                    '<div class="input-group input-group-sm">' +
-                        '<input type="text" class="form-control form-control-sm font-monospace" list="' + htCardDatalistId + '" ' +
-                            'id="insp_card_heatNumber_' + idx + '" ' +
-                            'placeholder="Enter or tap HT#" value="' + escapeHtml(line.heatNumber || '') + '" ' +
-                            'oninput="updateLineField(' + idx + ', \'heatNumber\', this.value)" />' +
-                        '<button type="button" class="btn btn-outline-secondary dropdown-toggle dropdown-toggle-split px-2" ' +
-                            'data-bs-toggle="dropdown" aria-expanded="false" title="Suggested Heat Numbers" ' +
-                            (dropdownHts.length === 0 ? 'disabled' : '') + '>' +
-                            '<span class="visually-hidden">Heat Suggestions</span>' +
-                        '</button>' +
-                        '<ul class="dropdown-menu dropdown-menu-end shadow-sm" style="max-height: 220px; overflow-y: auto;">' +
-                            htDropdownItemsHtml +
-                        '</ul>' +
-                    '</div>' +
-                    '<datalist id="' + htCardDatalistId + '">' +
-                        htDatalistOptionsHtml +
-                    '</datalist>' +
+                    buildInspectionComboboxHtml('card', idx, 'heatNumber', line.heatNumber, 'Enter or tap HT#', 'Heat #') +
                 '</div>' +
-                // Storage Location (23 Canonical Locations + Detail text field with suggestions when typing)
+                // Storage Location (23 Canonical Locations + Filtered Combobox detail)
                 '<div class="col-12 col-sm-6">' +
                     '<label class="form-label small text-muted mb-0 fw-semibold" style="font-size: 11px;">Storage Location (23 Yard Locations)</label>' +
                     buildLineLocationControlHtml('card', idx, line) +
                 '</div>' +
-                // Serial / Tag #
+                // Serial / Tag # (Filtered Combobox)
                 '<div class="col-12 col-sm-6">' +
                     '<label class="form-label small text-muted mb-0 fw-semibold" style="font-size: 11px;">Serial / Tag #</label>' +
-                    '<input type="text" class="form-control form-control-sm font-monospace" list="dl_all_serial_numbers" ' +
-                        'id="insp_card_serialNumber_' + idx + '" ' +
-                        'placeholder="Serial / Tag #" value="' + escapeHtml(line.serialNumber || '') + '" ' +
-                        'oninput="updateLineField(' + idx + ', \'serialNumber\', this.value)" />' +
-                    serialChipsHtml +
+                    buildInspectionComboboxHtml('card', idx, 'serialNumber', line.serialNumber, 'Serial / Tag #', 'Serial / Tag #') +
                 '</div>' +
                 // Line Notes
                 '<div class="col-12 col-sm-6">' +
@@ -2769,8 +3048,7 @@
         }
 
         // Synchronize Table Input (if present)
-        var tableEl = document.getElementById('insp_line_' + field + '_' + idx) ||
-                      (field === 'storageDetail' ? document.getElementById('insp_line_storageDetailWrap_' + idx) : null);
+        var tableEl = document.getElementById('insp_line_' + field + '_' + idx);
         if (tableEl) {
             if (tableEl.type === 'checkbox') {
                 tableEl.checked = !!value;
@@ -2780,8 +3058,7 @@
         }
 
         // Synchronize Mobile Card Input (if present)
-        var cardEl = document.getElementById('insp_card_' + field + '_' + idx) ||
-                     (field === 'storageDetail' ? document.getElementById('insp_card_storageDetailWrap_' + idx) : null);
+        var cardEl = document.getElementById('insp_card_' + field + '_' + idx);
         if (cardEl) {
             if (cardEl.type === 'checkbox') {
                 cardEl.checked = !!value;
@@ -2832,12 +3109,12 @@
             line.storageLocation = parsed.base || 'Walkway';
             applyParsedLocationToControls(
                 document.getElementById('insp_line_storageBase_' + idx),
-                document.getElementById('insp_line_storageDetailWrap_' + idx) || document.getElementById('insp_line_storageDetail_' + idx),
+                document.getElementById('insp_line_storageDetail_' + idx),
                 line.storageLocation,
                 !!line.hasError);
             applyParsedLocationToControls(
                 document.getElementById('insp_card_storageBase_' + idx),
-                document.getElementById('insp_card_storageDetailWrap_' + idx) || document.getElementById('insp_card_storageDetail_' + idx),
+                document.getElementById('insp_card_storageDetail_' + idx),
                 line.storageLocation,
                 !!line.hasError);
             triggerDebouncedSave();
