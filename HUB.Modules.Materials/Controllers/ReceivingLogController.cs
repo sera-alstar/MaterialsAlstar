@@ -968,11 +968,12 @@ public class ReceivingLogController : Controller
                                  (!string.IsNullOrWhiteSpace(l.Notes) && l.Notes.Contains("short", StringComparison.OrdinalIgnoreCase)) ? "Quantity Shortage" :
                                  "Inspection Error";
 
-                string desc = hasDamageOrNote ? $"Discrepancy on Line {lineNum} ({l.ItemDescription}): {l.Notes}" :
-                              hasDescMismatch ? $"Description mismatch on Line {lineNum} ({l.ItemDescription}): physical material tag does not match PO/BOM specification." :
-                              hasQtyShortage ? $"Quantity shortage on Line {lineNum} ({l.ItemDescription}): expected {l.QuantityDue} {l.UnitOfMeasure}, received {l.QuantityReceivedThisShipment} {l.UnitOfMeasure} ({l.QuantityDue - l.QuantityReceivedThisShipment} short)." :
-                              hasQtyOverage ? $"Quantity overage on Line {lineNum} ({l.ItemDescription}): expected {l.QuantityDue} {l.UnitOfMeasure}, received {l.QuantityReceivedThisShipment} {l.UnitOfMeasure} ({l.QuantityReceivedThisShipment - l.QuantityDue} over)." :
-                              (!string.IsNullOrWhiteSpace(l.Notes) ? $"Error on Line {lineNum} ({l.ItemDescription}): {l.Notes}" : $"Error flagged on Line {lineNum} ({l.ItemDescription}) during receiving inspection.");
+                string desc = hasDamageOrNote ? $"{l.Notes}" :
+                              hasDescMismatch ? $"Description mismatch on Line {lineNum} ({l.ItemDescription})." :
+                              hasQtyShortage ? $"Quantity shortage on ({l.QuantityDue - l.QuantityReceivedThisShipment} short)." :
+                              hasQtyOverage ? $"Quantity overage on ({l.QuantityReceivedThisShipment - l.QuantityDue} over)." :
+                              (!string.IsNullOrWhiteSpace(l.Notes) ? $"Error: {l.Notes}" : 
+                              $"Error flagged on Line {lineNum} ({l.ItemDescription}) during receiving inspection.");
 
                 string severity = hasDamageOrNote || hasDescMismatch || hasQtyShortage ? "High" : "Medium";
 
