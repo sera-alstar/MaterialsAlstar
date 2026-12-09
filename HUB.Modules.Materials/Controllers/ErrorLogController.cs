@@ -256,7 +256,7 @@ public class ErrorLogController : Controller
         var effectiveActor = string.IsNullOrWhiteSpace(actor) ? _personaService.CurrentPersona.DisplayName : actor.Trim();
         await _errorLogService.RouteErrorAsync(error, toStage, effectiveActor, routingNote);
 
-        if (TempData != null) TempData["SuccessMessage"] = $"Error for shipment {error.JpKey} (Line {error.AffectedLineNumber ?? "1"}) routed to {error.BallInCourt} by {effectiveActor}!";
+        if (TempData != null) TempData["SuccessMessage"] = $"Error for shipment {error.JpKey} (Line {error.AffectedLineNumber ?? 1}) routed to {error.BallInCourt} by {effectiveActor}!";
 
         return RedirectWithFilters(StatusFilter, BallInCourtFilter, QcFilter, ScmFilter, ErrorTypeFilter, YardFilter, SearchTerm, SortBy, SortDir);
     }
@@ -415,7 +415,7 @@ public class ErrorLogController : Controller
         string errorType,
         string errorDescription,
         string severity,
-        string? affectedLineNumber,
+        int? affectedLineNumber,
         string? bomId,
         string? itemDescription,
         string? heatNumber,
@@ -493,7 +493,7 @@ public class ErrorLogController : Controller
             ErrorType = string.IsNullOrWhiteSpace(errorType) ? "Discrepancy" : errorType.Trim(),
             ErrorDescription = string.IsNullOrWhiteSpace(errorDescription) ? "Inspection discrepancy flagged" : errorDescription.Trim(),
             Severity = string.IsNullOrWhiteSpace(severity) ? "Medium" : severity.Trim(),
-            AffectedLineNumber = affectedLineNumber?.Trim(),
+            AffectedLineNumber = affectedLineNumber,
             BomId = bomId?.Trim(),
             ItemDescription = itemDescription?.Trim(),
             HeatNumber = heatNumber?.Trim(),

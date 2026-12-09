@@ -90,7 +90,7 @@ public class ReceivingLogTests
         Assert.Single(errors);
 
         var err = errors[0];
-        Assert.Equal("1", err.AffectedLineNumber);
+        Assert.Equal(1, err.AffectedLineNumber);
         Assert.Equal("2\" Gate Valve 600# Flanged", err.ItemDescription);
         Assert.Equal("HT-VALVE-01", err.HeatNumber);
         Assert.Equal("Materials / QA Admin", err.BallInCourt);
@@ -181,7 +181,7 @@ public class ReceivingLogTests
             PoNumber = "0435",
             VendorName = "Comco Pipe & Supply",
             PackingSlipNumber = "PS-9902",
-            AffectedLineNumber = "2",
+            AffectedLineNumber = 2,
             ItemDescription = "3\" Blind Flange CL600",
             HeatNumber = "HT-FLAGGED",
             BallInCourt = "Materials / QA Admin",
@@ -275,7 +275,7 @@ public class ReceivingLogTests
         var existingError = new InspectionError
         {
             ReceivingLogEntryId = 3,
-            AffectedLineNumber = "1",
+            AffectedLineNumber = 1,
             ItemDescription = "6\" Sch 40 Seamless Pipe",
             HeatNumber = "HT-PIPE-01",
             IsQuarantinedInInventory = true,
@@ -416,7 +416,7 @@ public class ReceivingLogTests
         var existingError = new InspectionError
         {
             ReceivingLogEntryId = 6,
-            AffectedLineNumber = "1",
+            AffectedLineNumber = 1,
             ItemDescription = "Old Description",
             HeatNumber = "OLD-HEAT",
             BallInCourt = "Project Manager",
@@ -652,7 +652,7 @@ public class ReceivingLogTests
         var transitError = new InspectionError
         {
             ReceivingLogEntryId = 301,
-            AffectedLineNumber = "2",
+            AffectedLineNumber = 2,
             ItemDescription = "6\" Sch 40 Pipe (Damaged Bevel)",
             HeatNumber = "HT-PIPE-DMG",
             YardName = "Shep South",
@@ -1049,7 +1049,7 @@ public class ReceivingLogTests
         db.InspectionErrors.Add(new InspectionError
         {
             ReceivingLogEntryId = 901,
-            AffectedLineNumber = "1",
+            AffectedLineNumber = 1,
             ErrorType = "Quantity Shortage",
             YardName = "Shep North"
         });
@@ -1087,7 +1087,7 @@ public class ReceivingLogTests
         {
             Id = 955,
             ReceivingLogEntryId = 950,
-            AffectedLineNumber = "1",
+            AffectedLineNumber = 1,
             ErrorType = "Damaged Goods",
             IsQuarantinedInInventory = true,
             QuarantineMaterialItemId = 956

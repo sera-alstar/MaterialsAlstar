@@ -255,7 +255,7 @@ public class AuditLogController : Controller
     [HttpPost("RaiseQaError")]
     public async Task<IActionResult> RaiseQaError(
         int entryId,
-        string? affectedLineNumber,
+        int? affectedLineNumber,
         string errorType,
         string description,
         string severity,
@@ -302,7 +302,7 @@ public class AuditLogController : Controller
             ArrivalDate = entry.ArrivalDateTime,
             DateInspected = DateTime.Now,
             YardName = yardName,
-            AffectedLineNumber = affectedLineNumber?.Trim(),
+            AffectedLineNumber = affectedLineNumber,
             ErrorType = !string.IsNullOrWhiteSpace(errorType) ? errorType.Trim() : "QA / MTR Audit Discrepancy",
             ErrorDescription = description.Trim(),
             Severity = !string.IsNullOrWhiteSpace(severity) ? severity.Trim() : "High",

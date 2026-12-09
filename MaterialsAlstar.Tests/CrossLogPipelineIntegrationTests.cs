@@ -1271,7 +1271,7 @@ public class CrossLogPipelineIntegrationTests
                 errorType: "Damage",
                 errorDescription: "Floor observation",
                 severity: "Medium",
-                affectedLineNumber: "1",
+                affectedLineNumber: 1,
                 bomId: "VLV-MAT-1",
                 itemDescription: "Valve",
                 heatNumber: "HT-MAT-01",

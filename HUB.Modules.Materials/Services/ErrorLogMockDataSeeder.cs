@@ -94,14 +94,12 @@ public static class ErrorLogMockDataSeeder
             var stage = BallInCourtStages[seq % (BallInCourtStages.Length - 1)]; // Active stages for in-progress receiving
 
             // Deserialize InspectionDraftJson to grab the exact HasError == true line so ReconcileErrorsWithInspectionLinesAsync
-            // matches AffectedLineNumber ("2") and never creates a duplicate error on first GET /ErrorLog
+            // matches AffectedLineNumber (2) and never creates a duplicate error on first GET /ErrorLog
             var flaggedLine = ExtractFlaggedDraftLine(entry.InspectionDraftJson);
             var matchedQuarantine = FindMatchingQuarantine(entry.JobNumber, entry.YardName, entry.PackingSlipNumber, entry.PoNumber, quarantineList, claimedQuarantines);
 
             var tpl = ResolveDiscrepancyTemplate(flaggedLine?.Notes ?? entry.InspectionNotes, seq);
-            string affectedLineNumber = !string.IsNullOrWhiteSpace(flaggedLine?.PoLineNumber)
-                ? flaggedLine.PoLineNumber.Trim()
-                : "2";
+            int affectedLineNumber = InspectionError.ParseLineNumber(flaggedLine?.PoLineNumber) ?? 2;
             var bomId = !string.IsNullOrWhiteSpace(flaggedLine?.BomId)
                 ? flaggedLine.BomId.Trim()
                 : (matchedQuarantine?.BomId ?? jobDef?.BomId ?? $"BOM-{entry.PoNumber}");
@@ -233,7 +231,7 @@ public static class ErrorLogMockDataSeeder
                     ? matchedQuarantine.Notes
                     : string.Format(tpl.DetailTemplate, job.ItemDescription, heatNumber),
                 Severity = tpl.Severity,
-                AffectedLineNumber = "1.00",
+                AffectedLineNumber = 1,
                 BomId = matchedQuarantine?.BomId ?? job.BomId,
                 ItemDescription = matchedQuarantine?.Description ?? job.ItemDescription,
                 HeatNumber = heatNumber,
@@ -311,7 +309,7 @@ public static class ErrorLogMockDataSeeder
                 ErrorType = "Missing MTR / Paperwork",
                 ErrorDescription = $"Post-receipt MTR packet audit on landed inter-yard shuttle {t.BolNumber} ({t.OriginYard} -> {t.DestinationYard}) for {t.Description} ({t.HeatNumber}).",
                 Severity = "Medium",
-                AffectedLineNumber = "1.00",
+                AffectedLineNumber = 1,
                 BomId = t.BomId,
                 ItemDescription = t.Description,
                 HeatNumber = t.HeatNumber,
@@ -376,7 +374,7 @@ public static class ErrorLogMockDataSeeder
                 ErrorType = "Damaged Goods",
                 ErrorDescription = !string.IsNullOrWhiteSpace(q.Notes) ? q.Notes : $"Material quarantined at {effectiveYard} for {q.JobNumber}.",
                 Severity = "High",
-                AffectedLineNumber = "1.00",
+                AffectedLineNumber = 1,
                 BomId = q.BomId,
                 ItemDescription = q.Description,
                 HeatNumber = q.HeatNumber,

@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using MaterialsAlstar.Data;
@@ -37,7 +38,7 @@ public class ErrorLogTests
             errorType: "Failed Chem",
             errorDescription: "Carbon equivalent exceeds spec 0.43 CE limit on heat HT-CHEM-99",
             severity: "High",
-            affectedLineNumber: "1.00",
+            affectedLineNumber: 1,
             bomId: "VLV-100",
             itemDescription: "2\" 300# Flange Carbon Steel",
             heatNumber: "HT-CHEM-99",
@@ -61,7 +62,7 @@ public class ErrorLogTests
             errorType: "Not on Approved Manufacturer List (AML)",
             errorDescription: "Manufacturer 'Shandong Valve Co' not on CNRL approved vendor list",
             severity: "High",
-            affectedLineNumber: "2.00",
+            affectedLineNumber: 2,
             bomId: "VLV-200",
             itemDescription: "3\" 150# Ball Valve",
             heatNumber: "HT-AML-55",
@@ -233,13 +234,13 @@ public class ErrorLogTests
         var errors = await db.InspectionErrors.ToListAsync();
         Assert.Equal(2, errors.Count);
 
-        var valveErr = errors.First(e => e.AffectedLineNumber == "1.00");
+        var valveErr = errors.First(e => e.AffectedLineNumber == 1);
         Assert.Equal("HT-VALVE-777", valveErr.HeatNumber);
         Assert.Equal("4\" 300# Check Valve", valveErr.ItemDescription);
         Assert.True(valveErr.IsQuarantinedInInventory);
         Assert.NotNull(valveErr.QuarantineMaterialItemId);
 
-        var shortageErr = errors.First(e => e.AffectedLineNumber == "2.00");
+        var shortageErr = errors.First(e => e.AffectedLineNumber == 2);
         Assert.Equal("Quantity Shortage", shortageErr.ErrorType);
         // Shortage with 0 received should not create quarantine material
         Assert.False(shortageErr.IsQuarantinedInInventory);
@@ -456,7 +457,7 @@ public class ErrorLogTests
             errorType: "Failed Chem",
             errorDescription: "Spectrometer alloy check failed at Shep South",
             severity: "High",
-            affectedLineNumber: "1.00",
+            affectedLineNumber: 1,
             bomId: "VLV-SS-955",
             itemDescription: "4\" Gate Valve 300#",
             heatNumber: "HT-SS-955",
@@ -613,7 +614,7 @@ public class ErrorLogTests
         // 3. Shep North gets Forbid() trying to create a manual error targeting Leduc (even if claiming OriginYard = Shep North)
         var manualForbid = await shepNorthPage.OnPostCreateManualErrorAsync(
             "251078C0999", "0999", "251078C", "Vendor", "PS-999", "Marcus Vance",
-            "Failed Chem", "Cross-yard injection attempt", "High", "1.00", "BOM-1",
+            "Failed Chem", "Cross-yard injection attempt", "High", 1, "BOM-1",
             "Valve", "HT-999", "Materials / QA Admin", 1, 1, 1, false, false,
             yardName: "Leduc", originYard: "Shep North");
         Assert.IsType<ForbidResult>(manualForbid);
@@ -638,7 +639,7 @@ public class ErrorLogTests
             errorType: "Quantity Shortage",
             errorDescription: "Ordered 100, received 80 good units (20 short)",
             severity: "High",
-            affectedLineNumber: "1.00",
+            affectedLineNumber: 1,
             bomId: "STUD-501",
             itemDescription: "3/4\" Stud Bolts",
             heatNumber: "HT-501",
@@ -1136,10 +1137,10 @@ public class ErrorLogTests
             Assert.Contains(seededErrors, e => string.Equals(e.JobNumber, jobNum, StringComparison.OrdinalIgnoreCase));
         }
 
-        // 3. Dynamically linked to ReceivingLogEntry + Quarantine MaterialItem + Line "2" fallback
+        // 3. Dynamically linked to ReceivingLogEntry + Quarantine MaterialItem + Line 2 fallback
         var conocoErr = seededErrors.Single(e => e.JpKey == "261037C5100");
         Assert.Equal(recConoco.Id, conocoErr.ReceivingLogEntryId);
-        Assert.Equal("2", conocoErr.AffectedLineNumber);
+        Assert.Equal(2, conocoErr.AffectedLineNumber);
         Assert.True(conocoErr.IsQuarantinedInInventory);
         Assert.Equal(qConoco.Id, conocoErr.QuarantineMaterialItemId);
         Assert.Equal("HT-261037C-01-Q", conocoErr.HeatNumber);
@@ -1454,7 +1455,7 @@ public class ErrorLogTests
                 errorType: "Damaged Goods",
                 errorDescription: "Floor worker flagged damage",
                 severity: "High",
-                affectedLineNumber: "1.00",
+                affectedLineNumber: 1,
                 bomId: $"BOM-FLR-{i}",
                 itemDescription: "2\" Flange",
                 heatNumber: $"HT-FLR-{i}",
@@ -1568,5 +1569,32 @@ public class ErrorLogTests
         var releasedMat = await db.Materials.FindAsync(resolvedErr.QuarantineMaterialItemId!.Value);
         Assert.Equal("Rec", releasedMat!.TransactionType);
         Assert.Equal("Warehouse Bin: 1C23", releasedMat.BinLocation);
+    }
+
+    [Fact]
+    public void AffectedLineNumber_IntNullableParsing_AndLegacyJsonRoundTrip_WorkCleanly()
+    {
+        Assert.Equal(1, InspectionError.ParseLineNumber("1"));
+        Assert.Equal(2, InspectionError.ParseLineNumber("2.00"));
+        Assert.Equal(10, InspectionError.ParseLineNumber(" 10.50 "));
+        Assert.Null(InspectionError.ParseLineNumber(null));
+        Assert.Null(InspectionError.ParseLineNumber(""));
+        Assert.Null(InspectionError.ParseLineNumber("0"));
+        Assert.Null(InspectionError.ParseLineNumber("Whole Shipment"));
+
+        // Deserializes legacy string ("1.00"), integer (3), and null (whole shipment)
+        var fromLegacyString = JsonSerializer.Deserialize<InspectionError>("""{"AffectedLineNumber":"1.00"}""");
+        var fromInt = JsonSerializer.Deserialize<InspectionError>("""{"AffectedLineNumber":3}""");
+        var fromNull = JsonSerializer.Deserialize<InspectionError>("""{"AffectedLineNumber":null}""");
+
+        Assert.Equal(1, fromLegacyString!.AffectedLineNumber);
+        Assert.Equal(3, fromInt!.AffectedLineNumber);
+        Assert.Null(fromNull!.AffectedLineNumber);
+
+        // Serializes as numeric JSON int or null
+        var serializedInt = JsonSerializer.Serialize(new InspectionError { AffectedLineNumber = 4 });
+        var serializedNull = JsonSerializer.Serialize(new InspectionError { AffectedLineNumber = null });
+        Assert.Contains("\"AffectedLineNumber\":4", serializedInt);
+        Assert.Contains("\"AffectedLineNumber\":null", serializedNull);
     }
 }

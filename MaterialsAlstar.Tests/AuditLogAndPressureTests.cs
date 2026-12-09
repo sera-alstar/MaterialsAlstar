@@ -439,7 +439,7 @@ public class AuditLogAndPressureTests
 
         var result = await auditPage.OnPostRaiseQaErrorAsync(
             entryId: 40,
-            affectedLineNumber: "1",
+            affectedLineNumber: 1,
             errorType: "Missing MTR / Paperwork",
             description: "MTR missing for heat H99901",
             severity: "High",
@@ -456,6 +456,7 @@ public class AuditLogAndPressureTests
         var loggedError = await db.InspectionErrors.FirstOrDefaultAsync(e => e.ReceivingLogEntryId == 40);
         Assert.NotNull(loggedError);
         Assert.StartsWith("ERR-", loggedError.ErrorId);
+        Assert.Equal(1, loggedError.AffectedLineNumber);
         Assert.Equal("Missing MTR / Paperwork", loggedError.ErrorType);
         Assert.Equal("MTR missing for heat H99901", loggedError.ErrorDescription);
         Assert.Equal("Devon Miller", loggedError.InspectorName);

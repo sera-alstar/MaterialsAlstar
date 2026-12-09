@@ -550,7 +550,7 @@ public class ErrorLogModel : ErrorLogViewModel, IMvcTestPage
         string errorType,
         string errorDescription,
         string severity,
-        string? affectedLineNumber,
+        int? affectedLineNumber,
         string? bomId,
         string? itemDescription,
         string? heatNumber,
@@ -1224,7 +1224,7 @@ public class AuditLogModel : AuditLogViewModel, IMvcTestPage
 
     public async Task<IActionResult> OnPostRaiseQaErrorAsync(
         int entryId,
-        string? affectedLineNumber,
+        int? affectedLineNumber,
         string errorType,
         string description,
         string severity,

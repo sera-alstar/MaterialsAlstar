@@ -503,10 +503,10 @@ public class ErrorLogService : IErrorLogService
             }
 
             bool shouldRemove = false;
-            if (!string.IsNullOrWhiteSpace(err.AffectedLineNumber))
+            if (err.AffectedLineNumber.HasValue)
             {
                 var matchingLine = entryLines.FirstOrDefault(l =>
-                    string.Equals(l.PoLineNumber?.Trim(), err.AffectedLineNumber.Trim(), StringComparison.OrdinalIgnoreCase));
+                    InspectionError.ParseLineNumber(l.PoLineNumber) == err.AffectedLineNumber.Value);
 
                 if (matchingLine != null && !matchingLine.HasError)
                 {
@@ -544,9 +544,10 @@ public class ErrorLogService : IErrorLogService
         foreach (var l in allLines.Where(x => x.HasError))
         {
             string lineNum = !string.IsNullOrWhiteSpace(l.PoLineNumber) ? l.PoLineNumber.Trim() : "1.00";
+            int parsedLineNum = InspectionError.ParseLineNumber(lineNum) ?? 1;
             var existingErr = allErrors.FirstOrDefault(e =>
                 e.ReceivingLogEntryId == l.ReceivingLogEntryId &&
-                string.Equals(e.AffectedLineNumber?.Trim(), lineNum, StringComparison.OrdinalIgnoreCase));
+                e.AffectedLineNumber == parsedLineNum);
 
             recLogs.TryGetValue(l.ReceivingLogEntryId, out var entry);
             bool isEntryApproved = entry != null && !UnapprovedReceivingStatuses.Contains(entry.Status);
@@ -641,7 +642,7 @@ public class ErrorLogService : IErrorLogService
                     ErrorType = errType,
                     ErrorDescription = desc,
                     Severity = hasQtyShortage || hasDescMismatch ? "High" : "Medium",
-                    AffectedLineNumber = lineNum,
+                    AffectedLineNumber = parsedLineNum,
                     BomId = l.BomId,
                     QuantityOrdered = l.QuantityOrdered,
                     QuantityDue = l.QuantityDue,

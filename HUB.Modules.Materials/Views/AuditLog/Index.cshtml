@@ -728,7 +728,8 @@
                                     <option value="">Whole Shipment (All Lines)</option>
                                     @foreach (var line in item.Lines)
                                     {
-                                        <option value="@line.PoLineNumber">Line @line.PoLineNumber (@line.ItemDescription)</option>
+                                        var parsedLineNum = InspectionError.ParseLineNumber(line.PoLineNumber);
+                                        <option value="@(parsedLineNum?.ToString() ?? "")">Line @line.PoLineNumber (@line.ItemDescription)</option>
                                     }
                                 </select>
                             </div>

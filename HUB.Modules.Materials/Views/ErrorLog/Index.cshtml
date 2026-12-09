@@ -455,7 +455,7 @@
                                     <span class="badge @(err.ErrorType.Contains("Shortage") ? "bg-danger-subtle text-danger border border-danger-subtle" : err.ErrorType.Contains("Damage") || err.ErrorType.Contains("Chem") ? "bg-danger text-white" : err.ErrorType.Contains("AML") ? "bg-warning text-dark border border-warning" : "bg-primary-subtle text-primary border border-primary-subtle") small fw-semibold">
                                         @err.ErrorType
                                     </span>
-                                    @if (!string.IsNullOrEmpty(err.AffectedLineNumber))
+                                    @if (err.AffectedLineNumber.HasValue)
                                     {
                                         <span class="badge bg-light text-muted border font-monospace" style="font-size: 10px;">Line @err.AffectedLineNumber</span>
                                     }
@@ -565,7 +565,7 @@
                                             data-item="@(err.ItemDescription ?? "Line Item")"
                                             data-heat="@(err.HeatNumber ?? "")"
                                             data-bom="@(err.BomId ?? "")"
-                                            data-line="@(err.AffectedLineNumber ?? "")"
+                                            data-line="@(err.AffectedLineNumber?.ToString() ?? "")"
                                             data-error-type="@err.ErrorType"
                                             data-error-desc="@err.ErrorDescription"
                                             data-status="@(err.IsResolved ? "Resolved" : err.Status)"
@@ -1135,7 +1135,7 @@
                         <!-- Line / BOM -->
                         <div class="col-md-4">
                             <label class="form-label fw-bold text-dark small mb-1">Affected PO Line #</label>
-                            <input type="text" name="affectedLineNumber" class="form-control form-control-sm font-monospace" placeholder="e.g. 1.00" />
+                            <input type="number" step="1" min="1" name="affectedLineNumber" class="form-control form-control-sm font-monospace" placeholder="e.g. 1" />
                         </div>
 
                         <div class="col-md-4">

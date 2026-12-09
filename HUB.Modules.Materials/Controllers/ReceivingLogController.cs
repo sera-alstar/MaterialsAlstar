@@ -907,12 +907,14 @@ public class ReceivingLogController : Controller
         }
 
         var existingErrors = _context.InspectionErrors.Where(e => e.ReceivingLogEntryId == entry.Id).ToList();
-        var activeErrorLineNumbers = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var activeErrorLineNumbers = new HashSet<int>();
 
         int lineIdx = 1;
         foreach (var l in lines)
         {
-            string lineNum = !string.IsNullOrWhiteSpace(l.PoLineNumber) ? l.PoLineNumber.Trim() : lineIdx.ToString("0.00");
+            int currentLineIdx = lineIdx;
+            string lineNum = !string.IsNullOrWhiteSpace(l.PoLineNumber) ? l.PoLineNumber.Trim() : currentLineIdx.ToString("0.00");
+            int parsedLineNum = InspectionError.ParseLineNumber(lineNum) ?? currentLineIdx;
             lineIdx++;
 
             bool isLinePressurized = PressureClassificationService.IsPressurized(l.Category, l.ItemDescription, entry.LoadType);
@@ -945,7 +947,7 @@ public class ReceivingLogController : Controller
 
             if (l.HasError)
             {
-                activeErrorLineNumbers.Add(lineNum);
+                activeErrorLineNumbers.Add(parsedLineNum);
 
                 bool hasQtyShortage = l.QuantityReceivedThisShipment < l.QuantityDue && l.QuantityDue > 0;
                 bool hasQtyOverage = l.QuantityReceivedThisShipment > l.QuantityDue;
@@ -978,7 +980,7 @@ public class ReceivingLogController : Controller
                 string severity = hasDamageOrNote || hasDescMismatch || hasQtyShortage ? "High" : "Medium";
 
                 var existingErr = existingErrors
-                    .FirstOrDefault(e => string.Equals(e.AffectedLineNumber?.Trim(), lineNum, StringComparison.OrdinalIgnoreCase));
+                    .FirstOrDefault(e => e.AffectedLineNumber == parsedLineNum);
 
                 var entryYard = ResolveYardName(entry.YardName);
 
@@ -1017,7 +1019,7 @@ public class ReceivingLogController : Controller
                         ErrorType = errType,
                         ErrorDescription = desc,
                         Severity = severity,
-                        AffectedLineNumber = lineNum,
+                        AffectedLineNumber = parsedLineNum,
                         BomId = l.BomId,
                         QuantityOrdered = l.QuantityOrdered,
                         QuantityDue = l.QuantityDue,
@@ -1063,7 +1065,7 @@ public class ReceivingLogController : Controller
         var removedErrorIds = new List<int>();
         foreach (var err in existingErrors)
         {
-            if (string.IsNullOrWhiteSpace(err.AffectedLineNumber) || !activeErrorLineNumbers.Contains(err.AffectedLineNumber.Trim()))
+            if (!err.AffectedLineNumber.HasValue || !activeErrorLineNumbers.Contains(err.AffectedLineNumber.Value))
             {
                 removedErrorIds.Add(err.Id);
                 _context.InspectionErrors.Remove(err);
@@ -1262,8 +1264,9 @@ public class ReceivingLogController : Controller
                 }
                 else
                 {
+                    var parsedPoLine = InspectionError.ParseLineNumber(line.PoLineNumber);
                     var err = existingErrors.FirstOrDefault(e =>
-                        string.Equals(e.AffectedLineNumber?.Trim(), line.PoLineNumber?.Trim(), StringComparison.OrdinalIgnoreCase));
+                        parsedPoLine.HasValue && e.AffectedLineNumber == parsedPoLine.Value);
 
                     var quarantineMat = CreateMaterialItemForLine(
                         entry,
@@ -1512,8 +1515,9 @@ public class ReceivingLogController : Controller
                 }
                 else
                 {
+                    var parsedPoLine = InspectionError.ParseLineNumber(line.PoLineNumber);
                     var err = existingErrors.FirstOrDefault(e =>
-                        string.Equals(e.AffectedLineNumber?.Trim(), line.PoLineNumber?.Trim(), StringComparison.OrdinalIgnoreCase));
+                        parsedPoLine.HasValue && e.AffectedLineNumber == parsedPoLine.Value);
 
                     bool alreadyQuarantined = false;
                     if (err != null)

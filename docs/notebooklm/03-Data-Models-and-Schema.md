@@ -1514,7 +1514,7 @@ public class InspectionError
     public string ErrorType { get; set; } = "Discrepancy"; // e.g. "Quantity Shortage", "Quantity Overage", "Damaged Goods", "Description Mismatch", "Missing MTR / Paperwork", "Spec / Quality Issue"
     public string ErrorDescription { get; set; } = string.Empty;
     public string Severity { get; set; } = "Medium"; // "High", "Medium", "Low"
-    public string? AffectedLineNumber { get; set; }
+    public int? AffectedLineNumber { get; set; }
     public string? BomId { get; set; }
     public decimal? QuantityOrdered { get; set; }
     public decimal? QuantityDue { get; set; }
