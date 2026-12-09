@@ -1016,7 +1016,6 @@ public class ReceivingLogController : Controller
                         ScmSubmittedAt = entry.ScmSubmittedAt,
                         ErrorType = errType,
                         ErrorDescription = desc,
-                        LineNotes = l.Notes,
                         Severity = severity,
                         AffectedLineNumber = lineNum,
                         BomId = l.BomId,
@@ -1047,7 +1046,6 @@ public class ReceivingLogController : Controller
                     existingErr.IsQcChecked = entry.QcMtrCheck == "Complete" || existingErr.IsQcChecked;
                     existingErr.ErrorType = errType;
                     existingErr.ErrorDescription = desc;
-                    existingErr.LineNotes = l.Notes;
                     existingErr.Severity = severity;
                     existingErr.BomId = l.BomId;
                     existingErr.QuantityOrdered = l.QuantityOrdered;
