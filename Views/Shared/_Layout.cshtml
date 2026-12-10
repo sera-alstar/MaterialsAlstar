@@ -381,14 +381,6 @@
                             <kbd class="alstar-kbd d-none d-md-inline">Ctrl+K</kbd>
                         </button>
 
-                        @if (activePersona.CanAccessDataStudio)
-                        {
-                            <a href="/DataStudio" class="badge @(isLiveDb ? "bg-success-subtle text-success-emphasis border border-success-subtle" : "bg-warning-subtle text-warning-emphasis border border-warning-subtle") text-decoration-none d-none d-md-inline-flex align-items-center gap-1 py-1 px-2" title="Switch Live / Test Database or Import CSV/XML">
-                                <i class="bi @(isLiveDb ? "bi-database-check" : "bi-flask")"></i>
-                                <span>@(isLiveDb ? "LIVE DB" : "TEST DB")</span>
-                            </a>
-                        }
-
                         <span class="alstar-sync-pill d-none d-md-inline-flex" id="alstarSyncPill" title="Yard Network &amp; Sync Status">
                             <span class="alstar-sync-dot"></span>
                             <span class="alstar-sync-label">Synced</span>
@@ -457,6 +449,18 @@
                                 {
                                     <a class="dropdown-item small py-2 d-flex align-items-center gap-2" asp-controller="Materials" asp-action="Index">
                                         <i class="bi bi-diagram-3 text-muted"></i> Pipeline Breakdown
+                                    </a>
+                                }
+                                @if (activePersona.CanAccessDataStudio)
+                                {
+                                    <a href="/DataStudio" class="dropdown-item small py-2 d-flex align-items-center justify-content-between gap-2" title="Switch Live / Test Database or Import CSV/XML">
+                                        <span class="d-flex align-items-center gap-2">
+                                            <i class="bi @(isLiveDb ? "bi-database-check text-success" : "bi-flask text-warning")"></i>
+                                            <span>@(isLiveDb ? "Live Database" : "Test Database")</span>
+                                        </span>
+                                        <span class="badge @(isLiveDb ? "bg-success-subtle text-success-emphasis border border-success-subtle" : "bg-warning-subtle text-warning-emphasis border border-warning-subtle")" style="font-size: 0.65rem;">
+                                            @(isLiveDb ? "LIVE DB" : "TEST DB")
+                                        </span>
                                     </a>
                                 }
                                 @if (PersonaService.IsPersonaSwitcherEnabled)
