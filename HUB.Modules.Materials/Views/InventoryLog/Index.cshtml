@@ -344,7 +344,9 @@
                                             {
                                                 <span class="badge bg-info-subtle text-info border" style="font-size: 10px;" title="Pressure override applied by Admin"><i class="bi bi-gear me-1"></i>Override</span>
                                             }
-                                            <span class="loc-pill mb-0">@item.Category</span>
+                                            <span class="alstar-load-tag @MaterialsAlstar.Services.LoadTypeTagHelper.GetBadgeClass(item.Category)">
+                                                <i class="bi @MaterialsAlstar.Services.LoadTypeTagHelper.GetIconClass(item.Category)"></i>@item.Category
+                                            </span>
                                             @if (!string.IsNullOrWhiteSpace(item.Subcategory))
                                             {
                                                 <span class="loc-pill mb-0 text-muted">@item.Subcategory</span>
@@ -702,7 +704,9 @@
                                         </div>
                                         <div class="inv-clamp-2 fw-medium" title="@item.Description">@item.Description</div>
                                         <div class="text-muted d-flex align-items-center flex-wrap gap-1 mt-1" style="font-size: 0.72rem;">
-                                            <span>@item.Category</span>
+                                            <span class="alstar-load-tag @MaterialsAlstar.Services.LoadTypeTagHelper.GetBadgeClass(item.Category)">
+                                                <i class="bi @MaterialsAlstar.Services.LoadTypeTagHelper.GetIconClass(item.Category)"></i>@item.Category
+                                            </span>
                                             @if (item.IsPressurized)
                                             {
                                                 if (!item.IsQaApproved)

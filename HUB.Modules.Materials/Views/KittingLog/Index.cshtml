@@ -324,7 +324,14 @@
                                             <span class="fw-bold font-monospace">@item.BolNumber</span>
                                             <span class="kit-rev-pill" title="Pick List Revision">v@(item.RevisionVersion)</span>
                                         </div>
-                                        <div class="kit-subtext">@item.Type</div>
+                                        <div class="d-flex flex-wrap gap-1 mt-1">
+                                            @foreach (var lt in MaterialsAlstar.Services.LoadTypeTagHelper.SplitLoadTypes(item.Type))
+                                            {
+                                                <span class="alstar-load-tag @MaterialsAlstar.Services.LoadTypeTagHelper.GetBadgeClass(lt)">
+                                                    <i class="bi @MaterialsAlstar.Services.LoadTypeTagHelper.GetIconClass(lt)"></i>@lt
+                                                </span>
+                                            }
+                                        </div>
                                         <div class="kit-compact-meta">
                                             <span class="kit-subtext font-monospace fw-semibold">Job @item.JobNumber</span>
                                             <span class="alstar-yard-pill @YardPillClass(item.OriginYard)">

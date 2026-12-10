@@ -2,7 +2,7 @@
 
 - **Repository:** https://github.com/sera-alstar/MaterialsAlstar/blob/Redesign_v2_MVC
 - **Active Branch:** `Redesign_v2_MVC`
-- **HEAD Commit:** `21bc9b3` (2026-12-07)
+- **HEAD Commit:** `369193c` (2026-12-09)
 
 # AlstarHUB Ecosystem Vision, Project Startup Playbook & Engineering Journal
 
@@ -147,6 +147,11 @@ Each entry below captures the intent, tradeoffs, and follow-on adjustments made 
 - **Builds On:** Entry #07 (`HUB.Core` RCL separation), Entry #08 (AlstarHUB portal & role scoping), and Entry #10 (live docs/ADR governance).
 - **Refines:** Entry #05 (25 Active Jobs baseline) and Entry #06 (Data Studio CSV & Google Sheets sync).
 - **Summary:** Promoted enterprise master data into `HUB.Core.Data.HubDbContext` (`hub_jobs`, `hub_users` + `MySql.EntityFrameworkCore` & Live JSON persistence), launched **Global Job Log (`/HubJobs`)** and **Global User Log (`/HubUsers`, HR/IT/DevAdmin)**, and promoted **AlstarHUB Data Studio (`/DataStudio`, IT/DevAdmin)** across the portal rail to manage all 11 global and module tables. Added `JobNumberNormalizer` enforcing strictly **6-digit `JobNumber`** (`251078`, zero trailing suffix letters) paired with `OrderSuffix`/`RegionSuffix` (`C` = Shep N/S/Fulton, `L` = Leduc, `A` = Alberta, `B` = BC, `S` = Saskatchewan, `U` = United States, `Z` = Internal). Upgraded `SpreadsheetImportEngine` from the real `ALSTAR JOB BOARD` (737-row Row-2 header + Shop/Field pair merge) and `Materials Master Log` (6,403-row) CSV schemas to ignore trailing `FALSE` checkbox rows, scrub `#REF!`/`40:34:00`/`251078C0435` values, and reject incomplete `ExpectedOrders`/`Structural` rows with itemized `RejectedRows` feedback (**ADR-005**).
+
+### Entry #12 — Ordering Dashboard Multi-Load-Type Selection, Separate PM/Notes, Job+PO VISTA BOM Auto-Sync & Cross-Log Tag Palette
+- **Commits:** `fc39f18` → current push (2026-12-10)
+- **Builds On:** Entry #06 (`OrderingDashboard`, `OrderingLog`, `ReceivingLog`), Entry #08 (dual-theme UI polish), and Entry #11 (`JobNumberNormalizer` 6-digit integrity).
+- **Summary:** Upgraded `OrderingDashboard` to support multi-select `.alstar-load-chip-group` load types, removed obsolete `Long Lead` tags/checkboxes and manual BOM line entry forms (replacing them with `LoadVistaBomForJobAndPo` in `ShipmentImportService` wired into `OrderingLogController.AcceptShipment` and `ReceivingLogController.ApproveShipment`/`InspectionData`, strictly scoped by both 6-digit `JobNumber` and normalized `PoNumber`), and separated `ProjectManager`, `RequestedBy`, `DriveLink`, and `Notes` in the Manage Order modal. Introduced shared `LoadTypeTagHelper` + dual-theme `.alstar-load-tag` / `.lt-*` palettes across all logs (`OrderingDashboard`, `OrderingLog`, `ReceivingLog`, `AuditLog`, `InventoryLog`, `KittingLog`, `Shipping`), and reconciled pulled Inspection Log clutter-reduction, integer `AffectedLineNumber` (`InspectionError`), and combobox updates (`fc39f18`–`369193c`).
 
 ## 5. Complete Chronological Git Push & Commit Ledger (Auto-Updated on Push)
 
@@ -625,5 +630,25 @@ Error log shipment log
 **Merge branch 'Redesign_v2_MVC' of https://github.com/sera-alstar/MaterialsAlstar into Redesign_v2_MVC**
 
 
-### 2026-12-07 — Commit 21bc9b3 (Aaron Victoria)
+### 2026-12-07 — Commit c7ac45c (Aaron Victoria)
 **Restore original topbar & dropdown UI style while driving user list from HubUsers (Refines Entry #11)**
+
+
+### 2026-12-08 — Commit fc39f18 (Sera Vallee)
+**edit to the inspection log to reduce clutter**
+
+
+### 2026-12-08 — Commit 3ed370e (Sera Vallee)
+**removed verbose error messages**
+
+
+### 2026-12-08 — Commit 9b7a0c1 (Sera Vallee)
+**fixed missing refs**
+
+
+### 2026-12-08 — Commit 94dfc13 (Sera Vallee)
+**changed error AffectedLineNumber to int instead of string**
+
+
+### 2026-12-09 — Commit 369193c (Sera Vallee)
+**fix comboboxes in inspection modal**

@@ -398,4 +398,162 @@ public class OrderingDashboardAndDuplicateImportTests
         Assert.Contains(allOrders, o => o.PoNumber == "0999" && o.VendorName == "Fresh Vendor Row 4");
         Assert.Contains(allOrders, o => o.PoNumber == "0999" && o.VendorName == "Dup Fresh Row 5");
     }
+
+    [Fact]
+    public async Task OrderingDashboard_SupportsMultipleLoadTypes_SeparatePmAndNotes_AndOmitsLongLeadAndManualLines()
+    {
+        var options = NewDbOptions();
+        await using var db = new AppDbContext(options);
+
+        var scm = new OrderingDashboardModel(db, new UserPersonaService("scm-lead"));
+        AttachHttpContext(scm);
+
+        await scm.OnPostCreateOrderAsync(
+            jobNumber: "251078C",
+            clientName: "CNRL",
+            purchaserType: "AS",
+            orderingYard: "SN",
+            loadType: "Pipe, Valves, Pipe",
+            requestedBy: "Jordan Mercer",
+            projectManager: "Ryan Kallis",
+            orderStage: "Ordered",
+            quoteNumber: "Q-701",
+            vendorName: "Comco Pipe",
+            poNumber: "0001",
+            nextExpectedReceivingDate: new DateTime(2026, 10, 6),
+            expectedFulfillmentDate: new DateTime(2026, 10, 12),
+            driveLink: "https://drive.example/spec-701",
+            isLongLead: true,
+            notes: "Deliver to Gate 2");
+
+        var created = await db.ExpectedOrders.SingleAsync();
+        Assert.Equal("Pipe, Valves", created.LoadType);
+        Assert.False(created.IsLongLead);
+        Assert.Equal("Ryan Kallis", created.ProjectManager);
+        Assert.Equal("Deliver to Gate 2", created.Notes);
+        Assert.Equal("https://drive.example/spec-701", created.DriveLink);
+
+        // Update with multiple loadTypes array + updated separate PM and Notes
+        await scm.OnPostUpdateOrderAsync(
+            id: created.Id,
+            clientName: "CNRL",
+            projectManager: "Alex Rivera",
+            orderingYard: "SN",
+            orderStage: "Ordered",
+            quoteNumber: "Q-701",
+            vendorName: "Comco Pipe",
+            poNumber: "0001",
+            packingSlipNumber: "PS-100",
+            loadType: "Valves",
+            nextExpectedReceivingDate: new DateTime(2026, 10, 6),
+            expectedFulfillmentDate: new DateTime(2026, 10, 14),
+            driveLink: "https://drive.example/spec-701-v2",
+            isLongLead: true,
+            notes: "Separate field note updated",
+            lineItemsJson: null,
+            releaseToExpectedReceiving: false,
+            loadTypes: new[] { "Valves", "Flanges & Fittings" });
+
+        var detailsJson = Assert.IsType<JsonResult>(await scm.OnGetOrderDetailsAsync(created.Id));
+        using var doc = JsonDocument.Parse(JsonSerializer.Serialize(detailsJson.Value, new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase }));
+        var orderObj = doc.RootElement.GetProperty("order");
+        Assert.Equal("Valves, Flanges & Fittings", orderObj.GetProperty("loadType").GetString());
+        Assert.Equal("Alex Rivera", orderObj.GetProperty("projectManager").GetString());
+        Assert.Equal("Separate field note updated", orderObj.GetProperty("notes").GetString());
+
+        // Filter Ordering Dashboard by a single constituent load type
+        scm.LoadTypeFilter = "Flanges & Fittings";
+        await scm.OnGetAsync();
+        Assert.Single(scm.Orders);
+
+        // Assert view cleanup contracts across OrderingDashboard & OrderingLog
+        var repoRoot = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", ".."));
+        var ordDashView = File.ReadAllText(Path.Combine(repoRoot, "HUB.Modules.Materials", "Views", "OrderingDashboard", "Index.cshtml"));
+        var ordLogView = File.ReadAllText(Path.Combine(repoRoot, "HUB.Modules.Materials", "Views", "OrderingLog", "Index.cshtml"));
+
+        Assert.DoesNotContain("isLongLead", ordDashView, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("addOrderLineRow", ordDashView, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("createLinesBody", ordDashView, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("editLinesBody", ordDashView, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("id=\"editPmInput\"", ordDashView);
+        Assert.Contains("id=\"editNotesInput\"", ordDashView);
+        Assert.Contains("alstar-load-chip-group", ordDashView);
+        Assert.DoesNotContain("Long Lead", ordLogView, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task AcceptShipment_WithoutOrderLines_AutoPopulatesFromVistaBom_StrictlyByJobAndPo()
+    {
+        var options = NewDbOptions();
+        await using var db = new AppDbContext(options);
+        var env = new StubWebHostEnvironment();
+
+        var orderJob251078 = new ExpectedOrder
+        {
+            OrderId = "ORD-251078-AS-SN-0001",
+            JobNumber = "251078",
+            OrderSuffix = "C",
+            PoNumber = "0001",
+            VendorName = "Comco Pipe and Supply Company",
+            DestinationYard = "Shep North",
+            OrderingYard = "SN",
+            PurchaserType = "AS",
+            ClientName = "CNRL",
+            OrderStage = "Ordered",
+            LoadType = "Pipe, Flanges & Fittings"
+        };
+        var orderJob260112 = new ExpectedOrder
+        {
+            OrderId = "ORD-260112-AS-SN-0001",
+            JobNumber = "260112",
+            OrderSuffix = "C",
+            PoNumber = "0001",
+            VendorName = "Different Vendor",
+            DestinationYard = "Shep North",
+            OrderingYard = "SN",
+            PurchaserType = "AS",
+            ClientName = "ConocoPhillips",
+            OrderStage = "Ordered",
+            LoadType = "Valves"
+        };
+        db.ExpectedOrders.AddRange(orderJob251078, orderJob260112);
+        await db.SaveChangesAsync();
+
+        var ordLog = new OrderingLogModel(db, env, new UserPersonaService("shep-north-unloader"));
+        AttachHttpContext(ordLog);
+
+        await ordLog.OnPostAcceptShipmentAsync(
+            expectedOrderId: orderJob251078.Id,
+            packingSlipNumber: "PS-251078-0001",
+            bolNumber: "BOL-1",
+            palletCount: 1,
+            crateCount: 0,
+            boxCount: 0,
+            selectedLoadType: "Pipe, Flanges & Fittings",
+            stagingLocation: "Walkway",
+            shipmentPhoto: null,
+            checkInNotes: "Auto-hydrated from VISTA");
+
+        await ordLog.OnPostAcceptShipmentAsync(
+            expectedOrderId: orderJob260112.Id,
+            packingSlipNumber: "PS-260112-0001",
+            bolNumber: "BOL-2",
+            palletCount: 1,
+            crateCount: 0,
+            boxCount: 0,
+            selectedLoadType: "Valves",
+            stagingLocation: "Walkway",
+            shipmentPhoto: null,
+            checkInNotes: "Other job PO 0001");
+
+        var rec251078 = await db.ReceivingLogs.SingleAsync(r => r.ExpectedOrderId == orderJob251078.Id);
+        var rec260112 = await db.ReceivingLogs.SingleAsync(r => r.ExpectedOrderId == orderJob260112.Id);
+
+        var lines251078 = await db.InspectionLines.Where(l => l.ReceivingLogEntryId == rec251078.Id).ToListAsync();
+        var lines260112 = await db.InspectionLines.Where(l => l.ReceivingLogEntryId == rec260112.Id).ToListAsync();
+
+        Assert.NotEmpty(lines251078);
+        Assert.Contains(lines251078, l => l.BomId == "PIPE1640XH106");
+        Assert.Empty(lines260112);
+    }
 }

@@ -90,7 +90,7 @@ public static class OrderingMockDataSeeder
                 ClientName = job.ClientName,
                 ProjectManager = job.ProjectManager,
                 ShipmentNature = "Vendor PO",
-                IsLongLead = job.Index % 5 == 0,
+                IsLongLead = false,
                 IsStructural = false,
                 DestinationYard = job.PrimaryYard,
                 Notes = $"{job.BomId} — {job.ItemDescription} ({job.ClientName})"

@@ -129,9 +129,8 @@ public class ReceivingLogController : Controller
             .ToList();
 
         vm.LoadTypeOptions = allVerified
-            .Select(r => r.LoadType)
-            .Where(t => !string.IsNullOrEmpty(t))
-            .Distinct()
+            .SelectMany(r => LoadTypeTagHelper.SplitLoadTypes(r.LoadType))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
             .OrderBy(t => t)
             .ToList();
 
@@ -187,7 +186,7 @@ public class ReceivingLogController : Controller
 
         if (!string.IsNullOrWhiteSpace(vm.LoadTypeFilter))
         {
-            filtered = filtered.Where(r => r.LoadType.Equals(vm.LoadTypeFilter, StringComparison.OrdinalIgnoreCase));
+            filtered = filtered.Where(r => LoadTypeTagHelper.MatchesFilter(r.LoadType, vm.LoadTypeFilter));
         }
 
         if (!string.IsNullOrWhiteSpace(vm.EntryStatusFilter))
@@ -557,6 +556,44 @@ public class ReceivingLogController : Controller
 
         await _context.SaveChangesAsync();
 
+        if (!entry.SourceBolId.HasValue &&
+            !string.IsNullOrWhiteSpace(entry.JobNumber) &&
+            !string.IsNullOrWhiteSpace(entry.PoNumber) &&
+            !await _context.InspectionLines.AnyAsync(l => l.ReceivingLogEntryId == entry.Id))
+        {
+            var vistaLines = new ShipmentImportService().LoadVistaBomForJobAndPo(
+                entry.JobNumber, entry.PoNumber, entry.JpKey, entry.Id, includeFallback: false);
+            if (vistaLines.Count > 0)
+            {
+                for (int i = 0; i < vistaLines.Count; i++)
+                {
+                    var vl = vistaLines[i];
+                    _context.InspectionLines.Add(new InspectionLineItem
+                    {
+                        ReceivingLogEntryId = entry.Id,
+                        InspectionId = entry.InspectionId,
+                        OrderId = entry.OrderId,
+                        JpKey = entry.JpKey,
+                        PoNumber = entry.PoNumber,
+                        PoLineNumber = string.IsNullOrWhiteSpace(vl.PoLineNumber) ? $"{i + 1}.00" : vl.PoLineNumber,
+                        ItemDescription = vl.ItemDescription,
+                        BomId = vl.BomId,
+                        Category = vl.Category,
+                        IsPressurized = vl.IsPressurized,
+                        QuantityOrdered = vl.QuantityOrdered,
+                        QuantityPreviouslyReceived = vl.QuantityPreviouslyReceived,
+                        QuantityDue = vl.QuantityDue,
+                        UnitOfMeasure = string.IsNullOrWhiteSpace(vl.UnitOfMeasure) ? "EA" : vl.UnitOfMeasure,
+                        QuantityReceivedThisShipment = vl.QuantityDue > 0 ? vl.QuantityDue : vl.QuantityOrdered,
+                        StorageLocation = entry.StagingLocation,
+                        Notes = vl.Notes ?? string.Empty,
+                        HasError = false
+                    });
+                }
+                await _context.SaveChangesAsync();
+            }
+        }
+
         if (TempData != null)
         {
             TempData["SuccessMessage"] = $"Shipment {entry.JpKey} (PO {entry.PoNumber} - {entry.VendorName}) verified and approved into Receiving Queue at {entry.StagingLocation}.";
@@ -774,7 +811,8 @@ public class ReceivingLogController : Controller
                 else
                 {
                     var importService = new ShipmentImportService();
-                    var bomLines = importService.LoadVistaBomForPo(entry.PoNumber, entry.JpKey, entry.Id);
+                    var bomLines = importService.LoadVistaBomForJobAndPo(
+                        entry.JobNumber, entry.PoNumber, entry.JpKey, entry.Id, includeFallback: true);
                     lines = bomLines.Select(l => new ReceivingLogViewModel.InspectionLineDto
                     {
                         Id = l.Id,

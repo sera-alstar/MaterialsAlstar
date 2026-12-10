@@ -39,6 +39,7 @@ public class OrderingDashboardViewModel
         "SNG",
         "Instrumentation",
         "Supports",
+        "Electrical",
         "Assembly",
         "Other"
     };
@@ -47,6 +48,7 @@ public class OrderingDashboardViewModel
     public string? SearchTerm { get; set; }
     public string? PurchaserFilter { get; set; }
     public string? YardCodeFilter { get; set; }
+    public string? LoadTypeFilter { get; set; }
     public string? SortBy { get; set; }
     public string SortDir { get; set; } = "desc";
 
@@ -62,6 +64,8 @@ public class OrderingDashboardViewModel
     public Dictionary<int, List<ReceivingLogEntry>> ShipmentsByOrderId { get; set; } = new();
     public List<string> VendorSuggestions { get; set; } = new();
     public List<string> JobSuggestions { get; set; } = new();
+    public List<string> PmSuggestions { get; set; } = new();
+    public List<string> LoadTypeOptions { get; set; } = new();
 
     public string NextSortDir(string col) =>
         string.Equals(SortBy, col, StringComparison.OrdinalIgnoreCase) && string.Equals(SortDir, "asc", StringComparison.OrdinalIgnoreCase)

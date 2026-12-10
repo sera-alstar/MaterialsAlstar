@@ -2009,4 +2009,67 @@ public class ReceivingLogTests
         var line = await db.InspectionLines.SingleAsync(l => l.ReceivingLogEntryId == 4101);
         Assert.Equal("Warehouse Bin: 1C23", line.StorageLocation);
     }
+
+    [Fact]
+    public async Task LoadVistaBomForJobAndPo_AndMultiLoadTypeFilter_RespectJobPoAndTokenBoundaries()
+    {
+        var importSvc = new ShipmentImportService();
+
+        var job251078Lines = importSvc.LoadVistaBomForJobAndPo("251078", "1", "251078C0001", 99, includeFallback: false);
+        Assert.NotEmpty(job251078Lines);
+        Assert.All(job251078Lines, l => Assert.Equal("0001", l.PoNumber));
+
+        var wrongJobSamePo = importSvc.LoadVistaBomForJobAndPo("260112", "0001", "260112C0001", 99, includeFallback: false);
+        Assert.Empty(wrongJobSamePo);
+
+        using var db = CreateInMemoryDbContext(Guid.NewGuid().ToString());
+        db.ReceivingLogs.AddRange(
+            new ReceivingLogEntry
+            {
+                Id = 4201,
+                JpKey = "260112C0001",
+                JobNumber = "260112",
+                PoNumber = "0001",
+                VendorName = "Vendor X",
+                PackingSlipNumber = "PS-1",
+                LoadType = "Pipe, Valves",
+                YardName = "Shep North",
+                StagingLocation = "Walkway",
+                IsAdminVerified = true,
+                Status = "Landed - Pending Inspection"
+            },
+            new ReceivingLogEntry
+            {
+                Id = 4202,
+                JpKey = "260112C0002",
+                JobNumber = "260112",
+                PoNumber = "0002",
+                VendorName = "Vendor Y",
+                PackingSlipNumber = "PS-2",
+                LoadType = "SNG",
+                YardName = "Shep North",
+                StagingLocation = "Walkway",
+                IsAdminVerified = true,
+                Status = "Landed - Pending Inspection"
+            });
+        await db.SaveChangesAsync();
+
+        var model = new ReceivingLogModel(db, null!, new UserPersonaService("shep-north"))
+        {
+            LoadTypeFilter = "Valves"
+        };
+        await model.OnGetAsync();
+        Assert.Single(model.Items);
+        Assert.Equal(4201, model.Items[0].Id);
+        Assert.Contains("Pipe", model.LoadTypeOptions);
+        Assert.Contains("Valves", model.LoadTypeOptions);
+        Assert.Contains("SNG", model.LoadTypeOptions);
+
+        // InspectionData for 260112 PO 0001 must NOT hydrate 251078 PO 0001 lines
+        var inspJson = Assert.IsType<JsonResult>(await model.OnGetInspectionDataAsync(4201, "Inspector"));
+        using var doc = JsonDocument.Parse(JsonSerializer.Serialize(inspJson.Value, new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase }));
+        var lines = doc.RootElement.GetProperty("lines").EnumerateArray().ToList();
+        Assert.Single(lines);
+        Assert.Equal("GEN-ITEM-01", lines[0].GetProperty("bomId").GetString());
+    }
 }

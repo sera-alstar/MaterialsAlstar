@@ -542,11 +542,10 @@
                                 <td class="col-ord-vendor" data-label="Vendor &amp; Load">
                                     <div class="fw-semibold text-dark ord-clamp-2" title="@order.VendorName">@order.VendorName</div>
                                     <div class="mt-1 d-flex flex-wrap align-items-center gap-1">
-                                        <span class="hs-badge-loadtype @loadTypeClass">@order.LoadType</span>
-                                        @if (order.IsLongLead)
+                                        @foreach (var lt in MaterialsAlstar.Services.LoadTypeTagHelper.SplitLoadTypes(order.LoadType))
                                         {
-                                            <span class="badge bg-warning-subtle text-dark border border-warning-subtle" style="font-size: 10px;">
-                                                <i class="bi bi-hourglass-split"></i> Long Lead
+                                            <span class="alstar-load-tag @MaterialsAlstar.Services.LoadTypeTagHelper.GetBadgeClass(lt)">
+                                                <i class="bi @MaterialsAlstar.Services.LoadTypeTagHelper.GetIconClass(lt)"></i>@lt
                                             </span>
                                         }
                                     </div>
@@ -1228,7 +1227,7 @@
             </div>
             <div class="col-6">
                 <label class="text-muted d-block">Load Type</label>
-                <span class="badge bg-light text-dark border" id="drawerLoadType">--</span>
+                <div class="d-flex flex-wrap gap-1 mt-1" id="drawerLoadType">--</div>
             </div>
             <div class="col-6">
                 <label class="text-muted d-block">Expected Arrival Date</label>
@@ -1313,6 +1312,37 @@
         );
     }
 
+    function renderDrawerLoadTypeTags(containerId, rawLoadType) {
+        var el = document.getElementById(containerId);
+        if (!el) return;
+        el.innerHTML = '';
+        var tokens = (rawLoadType || '').split(/[,;]+/).map(function (s) { return s.trim(); }).filter(Boolean);
+        if (tokens.length === 0) {
+            el.textContent = '--';
+            return;
+        }
+        tokens.forEach(function (tok) {
+            var low = tok.toLowerCase();
+            var cls = 'lt-other', icon = 'bi-tags-fill';
+            if (low.includes('valve')) { cls = 'lt-valves'; icon = 'bi-sliders'; }
+            else if (low.includes('flange') || low.includes('fitting')) { cls = 'lt-flanges'; icon = 'bi-nut-fill'; }
+            else if (low.includes('pipe')) { cls = 'lt-pipe'; icon = 'bi-bezier2'; }
+            else if (low.includes('sng') || low.includes('bolt') || low.includes('stud') || low.includes('nut') || low.includes('gasket')) { cls = 'lt-sng'; icon = 'bi-wrench-adjustable'; }
+            else if (low.includes('instrument')) { cls = 'lt-instrumentation'; icon = 'bi-speedometer2'; }
+            else if (low.includes('support')) { cls = 'lt-supports'; icon = 'bi-columns-gap'; }
+            else if (low.includes('electrical')) { cls = 'lt-electrical'; icon = 'bi-lightning-charge-fill'; }
+            else if (low.includes('assembly')) { cls = 'lt-assembly'; icon = 'bi-diagram-3-fill'; }
+            else if (low.includes('shiploose') || low.includes('ship loose')) { cls = 'lt-shiploose'; icon = 'bi-box-seam-fill'; }
+            var span = document.createElement('span');
+            span.className = 'alstar-load-tag ' + cls;
+            var ic = document.createElement('i');
+            ic.className = 'bi ' + icon;
+            span.appendChild(ic);
+            span.appendChild(document.createTextNode(tok));
+            el.appendChild(span);
+        });
+    }
+
     function openOrderDrawer(id, jpKey, job, po, vendor, packingSlip, loadType, expectedDate, hasLanded, actualArrival, recStatus, client, pm, notes, bolNumber, pallets, crates, boxes, canAccept) {
         currentDrawerOrder = { id, jpKey, job, po, vendor, packingSlip, loadType };
 
@@ -1325,7 +1355,7 @@
         document.getElementById('drawerClient').innerText = client || 'Alstar Standard';
         document.getElementById('drawerPm').innerText = pm || 'Assigned PM';
         document.getElementById('drawerPackingSlip').innerText = packingSlip || 'Pending SCM Vendor Notice';
-        document.getElementById('drawerLoadType').innerText = loadType;
+        renderDrawerLoadTypeTags('drawerLoadType', loadType);
         document.getElementById('drawerExpectedDate').innerText = expectedDate || 'Pending';
         document.getElementById('drawerActualArrival').innerText = actualArrival || 'In Transit (Has not arrived)';
         document.getElementById('drawerReceivingStatus').innerText = recStatus;
@@ -1394,8 +1424,8 @@
             loadType = 'General Materials';
         }
 
-        // Split by comma or semicolon
-        var parts = loadType.split(/[,;/]+/).map(p => p.trim()).filter(p => p.length > 0);
+        // Split by comma or semicolon (never '/' so "SNG / Bolt-Up" stays intact)
+        var parts = loadType.split(/[,;]+/).map(p => p.trim()).filter(p => p.length > 0);
         var uniqueParts = [...new Set(parts)];
 
         if (uniqueParts.length > 1) {

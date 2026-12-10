@@ -1,5 +1,7 @@
 using System.Globalization;
 using System.Text;
+using System.Text.RegularExpressions;
+using HUB.Core.Services;
 using MaterialsAlstar.Models;
 
 namespace MaterialsAlstar.Services;
@@ -20,10 +22,12 @@ public class ShipmentImportService
             var path1 = Path.Combine(current, "Data", "Imports");
             var path2 = Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "Data", "Imports");
             var path3 = Path.Combine(AppContext.BaseDirectory, "Data", "Imports");
+            var path4 = Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "Data", "Imports");
 
             if (Directory.Exists(path1)) _importsDirectory = Path.GetFullPath(path1);
             else if (Directory.Exists(path2)) _importsDirectory = Path.GetFullPath(path2);
             else if (Directory.Exists(path3)) _importsDirectory = Path.GetFullPath(path3);
+            else if (Directory.Exists(path4)) _importsDirectory = Path.GetFullPath(path4);
             else _importsDirectory = path1;
         }
     }
@@ -98,12 +102,19 @@ public class ShipmentImportService
                         var cols = recordsEnum.Current;
                         if (jobIdx < 0 || poIdx < 0 || cols.Count <= Math.Max(jobIdx, poIdx)) continue;
 
-                        var job = cols[jobIdx].Trim();
-                        var po = cols[poIdx].Trim();
-                        if (string.IsNullOrEmpty(job) || string.IsNullOrEmpty(po)) continue;
+                        var rawJob = cols[jobIdx].Trim();
+                        var rawPo = cols[poIdx].Trim();
+                        if (string.IsNullOrEmpty(rawJob) || string.IsNullOrEmpty(rawPo)) continue;
 
                         // ONLY reflect 251078 job data
-                        if (!job.StartsWith("251078", StringComparison.OrdinalIgnoreCase)) continue;
+                        if (!rawJob.StartsWith("251078", StringComparison.OrdinalIgnoreCase)) continue;
+
+                        string job = JobNumberNormalizer.TryParseJobAndSuffix(rawJob, out var parsedJob6, out var jobSuf)
+                            ? parsedJob6
+                            : JobNumberNormalizer.NormalizeSixDigitJob(rawJob);
+                        string po = JobNumberNormalizer.NormalizePoNumber(rawPo, job, out var poSuf);
+                        if (string.IsNullOrWhiteSpace(po)) po = rawPo;
+                        string orderSuffix = JobNumberNormalizer.ResolveOrderSuffix(jobSuf ?? poSuf, "Shep North", "A");
 
                         var vendor = vendorIdx >= 0 && cols.Count > vendorIdx ? cols[vendorIdx].Trim() : "";
                         var pl = plIdx >= 0 && cols.Count > plIdx ? cols[plIdx].Trim() : "";
@@ -158,8 +169,9 @@ public class ShipmentImportService
                         entries.Add(new ReceivingLogEntry
                         {
                             Id = idCounter++,
-                            JpKey = $"{job}{po}",
+                            JpKey = JobNumberNormalizer.BuildJpKey(job, orderSuffix, po),
                             JobNumber = job,
+                            OrderSuffix = orderSuffix,
                             PoNumber = po,
                             VendorName = vendor,
                             PackingSlipNumber = string.IsNullOrWhiteSpace(pl) ? $"PS-{po}" : pl,
@@ -802,15 +814,12 @@ public class ShipmentImportService
                 var expDateStr = expIdx >= 0 && cols.Count > expIdx ? cols[expIdx].Trim() : "";
                 var expDate = ParseDate(expDateStr);
 
-                string job = "251078C";
-                string poSuffix = poRaw;
-                if (poRaw.StartsWith("251078C", StringComparison.OrdinalIgnoreCase) && poRaw.Length > 7)
+                string job = "251078";
+                string orderSuffix = "C";
+                string poSuffix = JobNumberNormalizer.NormalizePoNumber(poRaw, job, out var parsedSuffix);
+                if (!string.IsNullOrWhiteSpace(parsedSuffix))
                 {
-                    poSuffix = poRaw.Substring(7);
-                }
-                else if (poRaw.StartsWith("251078", StringComparison.OrdinalIgnoreCase) && poRaw.Length > 6)
-                {
-                    poSuffix = poRaw.Substring(6).TrimStart('C', 'c');
+                    orderSuffix = parsedSuffix;
                 }
 
                 // Check for existing order match
@@ -851,6 +860,7 @@ public class ShipmentImportService
                     {
                         Id = nextId++,
                         JobNumber = job,
+                        OrderSuffix = orderSuffix,
                         PoNumber = poSuffix,
                         VendorName = !string.IsNullOrWhiteSpace(supplier) ? supplier : "Trans Am Piping Products Ltd",
                         PackingSlipNumber = "",
@@ -1136,71 +1146,139 @@ public class ShipmentImportService
     }
 
     public List<InspectionLineItem> LoadVistaBomForPo(string poNumber, string? jpKey, int receivingLogEntryId)
+        => LoadVistaBomForJobAndPo(null, poNumber, jpKey, receivingLogEntryId, includeFallback: true);
+
+    public List<InspectionLineItem> LoadVistaBomForJobAndPo(
+        string? jobNumber,
+        string? poNumber,
+        string? jpKey,
+        int receivingLogEntryId,
+        bool includeFallback = false)
     {
         var lines = new List<InspectionLineItem>();
-        var vistaFile = Path.Combine(_importsDirectory, "251078 MMT - VISTA BOM.csv");
 
-        if (File.Exists(vistaFile))
+        string targetJob = JobNumberNormalizer.NormalizeSixDigitJob(jobNumber);
+        if (string.Equals(targetJob, "UNKN", StringComparison.OrdinalIgnoreCase))
         {
-            try
+            targetJob = string.Empty;
+        }
+        if (string.IsNullOrWhiteSpace(targetJob) && !string.IsNullOrWhiteSpace(jpKey))
+        {
+            var jpJobMatch = Regex.Match(jpKey.Trim(), @"^(\d{6})");
+            if (jpJobMatch.Success)
             {
-                using var reader = new StreamReader(vistaFile, Encoding.UTF8);
-                var recordsEnum = ReadCsvRecords(reader).GetEnumerator();
-                int descIdx = -1, bomIdx = -1, orderedIdx = -1, recIdx = -1, dueIdx = -1, umIdx = -1, poIdx = -1, lineIdx = -1;
+                targetJob = jpJobMatch.Groups[1].Value;
+            }
+        }
 
-                while (recordsEnum.MoveNext())
+        string targetPo = JobNumberNormalizer.NormalizePoNumber(poNumber, targetJob, out _);
+        if (string.IsNullOrWhiteSpace(targetPo) && !string.IsNullOrWhiteSpace(jpKey))
+        {
+            targetPo = JobNumberNormalizer.NormalizePoNumber(jpKey, targetJob, out _);
+        }
+        string targetPoKey = NormalizePoCompareKey(targetPo);
+
+        if (!string.IsNullOrEmpty(targetPoKey))
+        {
+            var vistaFiles = new List<string>();
+            var primaryVistaFile = Path.Combine(_importsDirectory, "251078 MMT - VISTA BOM.csv");
+            if (File.Exists(primaryVistaFile))
+            {
+                vistaFiles.Add(Path.GetFullPath(primaryVistaFile));
+            }
+            if (Directory.Exists(_importsDirectory))
+            {
+                foreach (var candidate in Directory.GetFiles(_importsDirectory, "*VISTA BOM*.csv"))
                 {
-                    var cols = recordsEnum.Current;
-                    int dIdx = cols.FindIndex(h => CleanHeader(h).Contains("Description", StringComparison.OrdinalIgnoreCase));
-                    int bIdx = cols.FindIndex(h => CleanHeader(h).Equals("BOM ID", StringComparison.OrdinalIgnoreCase));
-                    if (dIdx >= 0 && bIdx >= 0)
+                    var full = Path.GetFullPath(candidate);
+                    if (!vistaFiles.Contains(full, StringComparer.OrdinalIgnoreCase))
                     {
-                        descIdx = dIdx;
-                        bomIdx = bIdx;
-                        orderedIdx = cols.FindIndex(h => CleanHeader(h).Contains("Ordered", StringComparison.OrdinalIgnoreCase));
-                        recIdx = cols.FindIndex(h => CleanHeader(h).Contains("Received", StringComparison.OrdinalIgnoreCase));
-                        dueIdx = cols.FindIndex(h => CleanHeader(h).Contains("Due", StringComparison.OrdinalIgnoreCase));
-                        umIdx = cols.FindIndex(h => CleanHeader(h).Equals("UM", StringComparison.OrdinalIgnoreCase));
-                        poIdx = cols.FindIndex(h => CleanHeader(h).Contains("PO", StringComparison.OrdinalIgnoreCase));
-                        lineIdx = cols.FindIndex(h => CleanHeader(h).Contains("Line", StringComparison.OrdinalIgnoreCase));
-                        break;
+                        vistaFiles.Add(full);
                     }
                 }
+            }
 
-                if (descIdx >= 0 && poIdx >= 0)
+            int lineCounter = 1;
+            foreach (var vistaFile in vistaFiles)
+            {
+                var fileJobMatch = Regex.Match(Path.GetFileNameWithoutExtension(vistaFile), @"\b(\d{6})\b");
+                string fileJob = fileJobMatch.Success ? fileJobMatch.Groups[1].Value : string.Empty;
+
+                try
                 {
-                    string targetPo1 = (poNumber ?? "").Trim();
-                    string targetPoClean = targetPo1.TrimStart('0');
-                    string targetPoPadded = targetPo1.PadLeft(4, '0');
-                    string targetJp = (jpKey ?? "").Trim();
+                    using var reader = new StreamReader(vistaFile, Encoding.UTF8);
+                    var recordsEnum = ReadCsvRecords(reader).GetEnumerator();
+                    int descIdx = -1, bomIdx = -1, orderedIdx = -1, recIdx = -1, dueIdx = -1, umIdx = -1, poIdx = -1, lineIdx = -1, jobIdx = -1;
 
-                    int lineCounter = 1;
+                    while (recordsEnum.MoveNext())
+                    {
+                        var cols = recordsEnum.Current;
+                        int dIdx = cols.FindIndex(h => CleanHeader(h).Contains("Description", StringComparison.OrdinalIgnoreCase));
+                        int bIdx = cols.FindIndex(h => CleanHeader(h).Equals("BOM ID", StringComparison.OrdinalIgnoreCase));
+                        if (dIdx >= 0 && bIdx >= 0)
+                        {
+                            descIdx = dIdx;
+                            bomIdx = bIdx;
+                            orderedIdx = cols.FindIndex(h => CleanHeader(h).Contains("Ordered", StringComparison.OrdinalIgnoreCase));
+                            recIdx = cols.FindIndex(h => CleanHeader(h).Contains("Received", StringComparison.OrdinalIgnoreCase));
+                            dueIdx = cols.FindIndex(h => CleanHeader(h).Contains("Due", StringComparison.OrdinalIgnoreCase));
+                            umIdx = cols.FindIndex(h => CleanHeader(h).Equals("UM", StringComparison.OrdinalIgnoreCase));
+                            poIdx = cols.FindIndex(h => CleanHeader(h).Contains("PO", StringComparison.OrdinalIgnoreCase));
+                            lineIdx = cols.FindIndex(h => CleanHeader(h).Contains("Line", StringComparison.OrdinalIgnoreCase));
+                            jobIdx = cols.FindIndex(h =>
+                            {
+                                var ch = CleanHeader(h);
+                                return ch.Equals("Job", StringComparison.OrdinalIgnoreCase) ||
+                                       ch.Equals("Job #", StringComparison.OrdinalIgnoreCase) ||
+                                       ch.Equals("Job#", StringComparison.OrdinalIgnoreCase) ||
+                                       ch.Equals("JobNumber", StringComparison.OrdinalIgnoreCase) ||
+                                       ch.Equals("Job Number", StringComparison.OrdinalIgnoreCase);
+                            });
+                            break;
+                        }
+                    }
+
+                    if (descIdx < 0 || poIdx < 0) continue;
+
                     while (recordsEnum.MoveNext())
                     {
                         var cols = recordsEnum.Current;
                         if (cols.Count <= Math.Max(descIdx, poIdx)) continue;
 
-                        var rowPo = cols[poIdx].Trim();
-                        if (string.IsNullOrEmpty(rowPo)) continue;
+                        var rowPoRaw = cols[poIdx].Trim();
+                        if (string.IsNullOrEmpty(rowPoRaw)) continue;
 
-                        bool matches = false;
-                        if (!string.IsNullOrEmpty(targetJp) && rowPo.Equals(targetJp, StringComparison.OrdinalIgnoreCase))
+                        string rowJob = string.Empty;
+                        if (jobIdx >= 0 && cols.Count > jobIdx &&
+                            JobNumberNormalizer.TryParseJobAndSuffix(cols[jobIdx], out var explicitJob, out _))
                         {
-                            matches = true;
+                            rowJob = explicitJob;
                         }
-                        else if (!string.IsNullOrEmpty(targetPo1))
+                        else
                         {
-                            if (rowPo.Equals(targetPo1, StringComparison.OrdinalIgnoreCase) ||
-                                rowPo.EndsWith(targetPo1, StringComparison.OrdinalIgnoreCase) ||
-                                (!string.IsNullOrEmpty(targetPoClean) && (rowPo.EndsWith(targetPoClean, StringComparison.OrdinalIgnoreCase) || rowPo.Equals(targetPoClean, StringComparison.OrdinalIgnoreCase))) ||
-                                rowPo.EndsWith(targetPoPadded, StringComparison.OrdinalIgnoreCase) ||
-                                rowPo.Equals($"251078C{targetPoPadded}", StringComparison.OrdinalIgnoreCase))
+                            var compMatch = Regex.Match(rowPoRaw, @"^(\d{6})[A-Za-z]?[- ]?(.+)$");
+                            if (compMatch.Success)
                             {
-                                matches = true;
+                                rowJob = compMatch.Groups[1].Value;
+                            }
+                            else
+                            {
+                                rowJob = fileJob;
                             }
                         }
 
-                        if (!matches) continue;
+                        if (!string.IsNullOrEmpty(targetJob) &&
+                            (string.IsNullOrEmpty(rowJob) || !string.Equals(targetJob, rowJob, StringComparison.OrdinalIgnoreCase)))
+                        {
+                            continue;
+                        }
+
+                        string rowPoNorm = JobNumberNormalizer.NormalizePoNumber(rowPoRaw, rowJob, out var extractedSuffix);
+                        string rowPoKey = NormalizePoCompareKey(rowPoNorm);
+                        if (!string.Equals(targetPoKey, rowPoKey, StringComparison.OrdinalIgnoreCase))
+                        {
+                            continue;
+                        }
 
                         var desc = cols[descIdx].Trim();
                         var bomId = bomIdx >= 0 && cols.Count > bomIdx ? cols[bomIdx].Trim() : "";
@@ -1219,15 +1297,24 @@ public class ShipmentImportService
                         decimal due = 0;
                         if (decimal.TryParse(dueStr.Replace(",", ""), NumberStyles.Any, CultureInfo.InvariantCulture, out var d)) due = d;
 
+                        var inferredCat = JobNumberNormalizer.StandardizeLoadType(null, desc);
+                        var isPress = PressureClassificationService.IsPressurized(inferredCat, desc);
+                        var effectiveJob = !string.IsNullOrEmpty(rowJob) ? rowJob : targetJob;
+                        var effectivePo = string.IsNullOrWhiteSpace(rowPoNorm) ? rowPoRaw : rowPoNorm;
+
                         lines.Add(new InspectionLineItem
                         {
                             Id = lineCounter++,
                             ReceivingLogEntryId = receivingLogEntryId,
-                            JpKey = string.IsNullOrWhiteSpace(jpKey) ? rowPo : jpKey,
-                            PoNumber = rowPo,
+                            JpKey = !string.IsNullOrWhiteSpace(jpKey)
+                                ? jpKey
+                                : JobNumberNormalizer.BuildJpKey(effectiveJob, extractedSuffix ?? "C", effectivePo),
+                            PoNumber = effectivePo,
                             PoLineNumber = lineNum,
                             ItemDescription = desc,
                             BomId = string.IsNullOrWhiteSpace(bomId) ? "N/A" : bomId,
+                            Category = inferredCat,
+                            IsPressurized = isPress,
                             QuantityOrdered = ordered,
                             QuantityPreviouslyReceived = received,
                             QuantityDue = due,
@@ -1241,11 +1328,11 @@ public class ShipmentImportService
                         });
                     }
                 }
+                catch { }
             }
-            catch { }
         }
 
-        if (lines.Count == 0)
+        if (lines.Count == 0 && includeFallback)
         {
             lines = GetFallbackInspectionLines(poNumber ?? string.Empty, jpKey, receivingLogEntryId);
         }
@@ -1253,10 +1340,24 @@ public class ShipmentImportService
         return lines;
     }
 
+    private static string NormalizePoCompareKey(string? poNumber)
+    {
+        if (string.IsNullOrWhiteSpace(poNumber)) return string.Empty;
+        var clean = poNumber.Trim().ToUpperInvariant();
+        if (clean.All(char.IsDigit))
+        {
+            var trimmedZeros = clean.TrimStart('0');
+            return string.IsNullOrEmpty(trimmedZeros) ? "0" : trimmedZeros;
+        }
+        return clean;
+    }
+
     public static List<InspectionLineItem> GetFallbackInspectionLines(string poNumber, string? jpKey, int receivingLogEntryId)
     {
         var cleanPo = (poNumber ?? "").Trim();
         var key = string.IsNullOrWhiteSpace(jpKey) ? $"251078C{cleanPo.PadLeft(4, '0')}" : jpKey;
+        var jobMatch = Regex.Match(key, @"^(\d{6})");
+        var jobLabel = jobMatch.Success ? $"Job {jobMatch.Groups[1].Value}" : "Job 251078";
 
         if (cleanPo.Contains("0270") || cleanPo.Contains("270"))
         {
@@ -1354,7 +1455,7 @@ public class ShipmentImportService
                 JpKey = key,
                 PoNumber = cleanPo,
                 PoLineNumber = "1.00",
-                ItemDescription = $"Shipment Items for PO {cleanPo} (CNRL Job 251078)",
+                ItemDescription = $"Shipment Items for PO {cleanPo} ({jobLabel})",
                 BomId = "GEN-ITEM-01",
                 QuantityOrdered = 1,
                 QuantityPreviouslyReceived = 0,

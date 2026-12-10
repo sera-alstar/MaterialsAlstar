@@ -310,13 +310,13 @@
                                     <span class="badge bg-dark font-monospace fw-bold px-2 py-1">@bol.BolNumber</span>
                                     @if (string.Equals(bol.Type, "Assembly", StringComparison.OrdinalIgnoreCase))
                                     {
-                                        <span class="badge bg-success-subtle text-success border border-success-subtle fw-semibold">
+                                        <span class="alstar-load-tag @MaterialsAlstar.Services.LoadTypeTagHelper.GetBadgeClass(bol.Type)">
                                             <i class="bi bi-diagram-3 me-1"></i>Assembly
                                         </span>
                                     }
                                     else
                                     {
-                                        <span class="badge bg-info-subtle text-dark border border-info-subtle fw-semibold">
+                                        <span class="alstar-load-tag @MaterialsAlstar.Services.LoadTypeTagHelper.GetBadgeClass(bol.Type)">
                                             <i class="bi bi-box-seam me-1"></i>Shiploose
                                         </span>
                                     }

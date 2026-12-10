@@ -337,6 +337,17 @@
                                     <div>
                                         <div class="audit-clamp-2" title="@entry.VendorName">@entry.VendorName</div>
                                         <div class="audit-subtext font-mono">Job: @(string.IsNullOrEmpty(entry.JobNumber) ? "251078" : entry.JobNumber)</div>
+                                        @if (!string.IsNullOrWhiteSpace(entry.LoadType))
+                                        {
+                                            <div class="d-flex flex-wrap gap-1 mt-1">
+                                                @foreach (var lt in MaterialsAlstar.Services.LoadTypeTagHelper.SplitLoadTypes(entry.LoadType))
+                                                {
+                                                    <span class="alstar-load-tag @MaterialsAlstar.Services.LoadTypeTagHelper.GetBadgeClass(lt)">
+                                                        <i class="bi @MaterialsAlstar.Services.LoadTypeTagHelper.GetIconClass(lt)"></i>@lt
+                                                    </span>
+                                                }
+                                            </div>
+                                        }
                                         <div class="audit-compact-meta">
                                             <span class="alstar-yard-pill @YardPillClass(entry.YardName)">
                                                 <span class="alstar-yard-dot"></span>@entry.YardName
@@ -555,6 +566,20 @@
                                 <div class="audit-meta-label">Received Date</div>
                                 <div class="audit-meta-val font-mono">@entry.ArrivalDateTime.ToString("yyyy-MM-dd HH:mm")</div>
                             </div>
+                            @if (!string.IsNullOrWhiteSpace(entry.LoadType))
+                            {
+                                <div>
+                                    <div class="audit-meta-label">Load Type</div>
+                                    <div class="audit-meta-val d-flex flex-wrap gap-1 mt-1">
+                                        @foreach (var lt in MaterialsAlstar.Services.LoadTypeTagHelper.SplitLoadTypes(entry.LoadType))
+                                        {
+                                            <span class="alstar-load-tag @MaterialsAlstar.Services.LoadTypeTagHelper.GetBadgeClass(lt)">
+                                                <i class="bi @MaterialsAlstar.Services.LoadTypeTagHelper.GetIconClass(lt)"></i>@lt
+                                            </span>
+                                        }
+                                    </div>
+                                </div>
+                            }
                         </div>
 
                         @if (item.Errors.Count > 0)

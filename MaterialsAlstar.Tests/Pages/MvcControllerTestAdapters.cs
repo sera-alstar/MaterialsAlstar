@@ -1116,7 +1116,7 @@ public class OrderingDashboardModel : OrderingDashboardViewModel, IMvcTestPage
     public async Task OnGetAsync()
     {
         MvcTestExecutionHelper.PrepareController(_controller, this);
-        var result = await _controller.Index(Tab, SearchTerm, PurchaserFilter, YardCodeFilter, SortBy, SortDir);
+        var result = await _controller.Index(Tab, SearchTerm, PurchaserFilter, YardCodeFilter, SortBy, SortDir, LoadTypeFilter);
         MvcTestExecutionHelper.UnwrapAndCopyViewModel<OrderingDashboardViewModel>(result, _controller, this, this);
     }
 
@@ -1132,26 +1132,27 @@ public class OrderingDashboardModel : OrderingDashboardViewModel, IMvcTestPage
         string? clientName,
         string purchaserType,
         string orderingYard,
-        string loadType,
-        string? requestedBy,
-        string? projectManager,
-        string? orderStage,
-        string? quoteNumber,
-        string? vendorName,
-        string? poNumber,
-        DateTime? nextExpectedReceivingDate,
-        DateTime? expectedFulfillmentDate,
-        string? driveLink,
-        bool isLongLead,
-        string? notes,
-        string? lineItemsJson)
+        string? loadType = null,
+        string? requestedBy = null,
+        string? projectManager = null,
+        string? orderStage = null,
+        string? quoteNumber = null,
+        string? vendorName = null,
+        string? poNumber = null,
+        DateTime? nextExpectedReceivingDate = null,
+        DateTime? expectedFulfillmentDate = null,
+        string? driveLink = null,
+        bool isLongLead = false,
+        string? notes = null,
+        string? lineItemsJson = null,
+        string[]? loadTypes = null)
     {
         MvcTestExecutionHelper.PrepareController(_controller, this);
         var result = await _controller.CreateOrder(
             jobNumber, clientName, purchaserType, orderingYard, loadType,
             requestedBy, projectManager, orderStage, quoteNumber, vendorName, poNumber,
             nextExpectedReceivingDate, expectedFulfillmentDate, driveLink, isLongLead, notes, lineItemsJson,
-            Tab, SearchTerm, PurchaserFilter, YardCodeFilter, SortBy, SortDir);
+            Tab, SearchTerm, PurchaserFilter, YardCodeFilter, SortBy, SortDir, loadTypes, LoadTypeFilter);
         return MvcTestExecutionHelper.AdaptResult(result, _controller, this);
     }
 
@@ -1169,17 +1170,19 @@ public class OrderingDashboardModel : OrderingDashboardViewModel, IMvcTestPage
         DateTime? nextExpectedReceivingDate,
         DateTime? expectedFulfillmentDate,
         string? driveLink,
-        bool isLongLead,
-        string? notes,
-        string? lineItemsJson,
-        bool releaseToExpectedReceiving = false)
+        bool isLongLead = false,
+        string? notes = null,
+        string? lineItemsJson = null,
+        bool releaseToExpectedReceiving = false,
+        string[]? loadTypes = null,
+        string? requestedBy = null)
     {
         MvcTestExecutionHelper.PrepareController(_controller, this);
         var result = await _controller.UpdateOrder(
             id, clientName, projectManager, orderingYard, orderStage, quoteNumber,
             vendorName, poNumber, packingSlipNumber, loadType,
             nextExpectedReceivingDate, expectedFulfillmentDate, driveLink, isLongLead, notes, lineItemsJson,
-            releaseToExpectedReceiving, Tab, SearchTerm, PurchaserFilter, YardCodeFilter, SortBy, SortDir);
+            releaseToExpectedReceiving, Tab, SearchTerm, PurchaserFilter, YardCodeFilter, SortBy, SortDir, loadTypes, requestedBy, LoadTypeFilter);
         return MvcTestExecutionHelper.AdaptResult(result, _controller, this);
     }
 

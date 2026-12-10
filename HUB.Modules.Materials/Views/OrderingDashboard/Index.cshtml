@@ -110,8 +110,8 @@
         <div class="card-body py-2 px-3">
             <form method="get" asp-controller="OrderingDashboard" asp-action="Index" class="row g-2 align-items-center">
                 <input type="hidden" name="Tab" value="@Model.Tab" />
-                <div class="col-md-4">
-                    <input type="text" name="SearchTerm" value="@Model.SearchTerm" class="form-control form-control-sm" placeholder="Search ORD ID, Job #, PO #, Quote #, Vendor, BOM..." />
+                <div class="col-md-3">
+                    <input type="text" name="SearchTerm" value="@Model.SearchTerm" class="form-control form-control-sm" placeholder="Search ORD ID, Job #, PM, PO #, Quote #, Vendor..." />
                 </div>
                 <div class="col-6 col-md-2">
                     <select name="PurchaserFilter" class="form-select form-select-sm" onchange="this.form.submit()">
@@ -129,9 +129,18 @@
                         }
                     </select>
                 </div>
-                <div class="col-md-4 d-flex gap-2 justify-content-md-end">
+                <div class="col-6 col-md-2">
+                    <select name="LoadTypeFilter" class="form-select form-select-sm" onchange="this.form.submit()">
+                        <option value="all">All Load Types</option>
+                        @foreach (var lt in Model.LoadTypeOptions)
+                        {
+                            <option value="@lt" selected="@(string.Equals(Model.LoadTypeFilter, lt, StringComparison.OrdinalIgnoreCase))">@lt</option>
+                        }
+                    </select>
+                </div>
+                <div class="col-6 col-md-3 d-flex gap-2 justify-content-md-end">
                     <button type="submit" class="btn btn-sm btn-primary"><i class="bi bi-search me-1"></i>Filter</button>
-                    @if (!string.IsNullOrEmpty(Model.SearchTerm) || !string.IsNullOrEmpty(Model.PurchaserFilter) && Model.PurchaserFilter != "all" || !string.IsNullOrEmpty(Model.YardCodeFilter) && Model.YardCodeFilter != "all")
+                    @if (!string.IsNullOrEmpty(Model.SearchTerm) || (!string.IsNullOrEmpty(Model.PurchaserFilter) && Model.PurchaserFilter != "all") || (!string.IsNullOrEmpty(Model.YardCodeFilter) && Model.YardCodeFilter != "all") || (!string.IsNullOrEmpty(Model.LoadTypeFilter) && Model.LoadTypeFilter != "all"))
                     {
                         <a asp-controller="OrderingDashboard" asp-action="Index" asp-route-Tab="@Model.Tab" class="btn btn-sm btn-outline-secondary">Clear</a>
                     }
@@ -170,23 +179,23 @@
                         <thead class="table-light">
                             <tr>
                                 <th class="col-od-id">
-                                    <a asp-controller="OrderingDashboard" asp-action="Index" asp-route-Tab="@Model.Tab" asp-route-SearchTerm="@Model.SearchTerm" asp-route-PurchaserFilter="@Model.PurchaserFilter" asp-route-YardCodeFilter="@Model.YardCodeFilter" asp-route-SortBy="orderid" asp-route-SortDir="@Model.NextSortDir("orderid")" class="text-decoration-none text-dark">
+                                    <a asp-controller="OrderingDashboard" asp-action="Index" asp-route-Tab="@Model.Tab" asp-route-SearchTerm="@Model.SearchTerm" asp-route-PurchaserFilter="@Model.PurchaserFilter" asp-route-YardCodeFilter="@Model.YardCodeFilter" asp-route-LoadTypeFilter="@Model.LoadTypeFilter" asp-route-SortBy="orderid" asp-route-SortDir="@Model.NextSortDir("orderid")" class="text-decoration-none text-dark">
                                         Order ID &amp; Yard @Model.SortIndicator("orderid")
                                     </a>
                                 </th>
                                 <th class="col-od-stage">
-                                    <a asp-controller="OrderingDashboard" asp-action="Index" asp-route-Tab="@Model.Tab" asp-route-SearchTerm="@Model.SearchTerm" asp-route-PurchaserFilter="@Model.PurchaserFilter" asp-route-YardCodeFilter="@Model.YardCodeFilter" asp-route-SortBy="stage" asp-route-SortDir="@Model.NextSortDir("stage")" class="text-decoration-none text-dark">
+                                    <a asp-controller="OrderingDashboard" asp-action="Index" asp-route-Tab="@Model.Tab" asp-route-SearchTerm="@Model.SearchTerm" asp-route-PurchaserFilter="@Model.PurchaserFilter" asp-route-YardCodeFilter="@Model.YardCodeFilter" asp-route-LoadTypeFilter="@Model.LoadTypeFilter" asp-route-SortBy="stage" asp-route-SortDir="@Model.NextSortDir("stage")" class="text-decoration-none text-dark">
                                         Stage @Model.SortIndicator("stage")
                                     </a>
                                 </th>
                                 <th class="col-od-job">Job &amp; Client</th>
                                 <th class="col-od-vendor">
-                                    <a asp-controller="OrderingDashboard" asp-action="Index" asp-route-Tab="@Model.Tab" asp-route-SearchTerm="@Model.SearchTerm" asp-route-PurchaserFilter="@Model.PurchaserFilter" asp-route-YardCodeFilter="@Model.YardCodeFilter" asp-route-SortBy="vendor" asp-route-SortDir="@Model.NextSortDir("vendor")" class="text-decoration-none text-dark">
+                                    <a asp-controller="OrderingDashboard" asp-action="Index" asp-route-Tab="@Model.Tab" asp-route-SearchTerm="@Model.SearchTerm" asp-route-PurchaserFilter="@Model.PurchaserFilter" asp-route-YardCodeFilter="@Model.YardCodeFilter" asp-route-LoadTypeFilter="@Model.LoadTypeFilter" asp-route-SortBy="vendor" asp-route-SortDir="@Model.NextSortDir("vendor")" class="text-decoration-none text-dark">
                                         Vendor, PO &amp; Quote @Model.SortIndicator("vendor")
                                     </a>
                                 </th>
                                 <th class="col-od-eta">
-                                    <a asp-controller="OrderingDashboard" asp-action="Index" asp-route-Tab="@Model.Tab" asp-route-SearchTerm="@Model.SearchTerm" asp-route-PurchaserFilter="@Model.PurchaserFilter" asp-route-YardCodeFilter="@Model.YardCodeFilter" asp-route-SortBy="eta" asp-route-SortDir="@Model.NextSortDir("eta")" class="text-decoration-none text-dark">
+                                    <a asp-controller="OrderingDashboard" asp-action="Index" asp-route-Tab="@Model.Tab" asp-route-SearchTerm="@Model.SearchTerm" asp-route-PurchaserFilter="@Model.PurchaserFilter" asp-route-YardCodeFilter="@Model.YardCodeFilter" asp-route-LoadTypeFilter="@Model.LoadTypeFilter" asp-route-SortBy="eta" asp-route-SortDir="@Model.NextSortDir("eta")" class="text-decoration-none text-dark">
                                         Expected ETA @Model.SortIndicator("eta")
                                     </a>
                                 </th>
@@ -197,7 +206,6 @@
                         <tbody>
                             @foreach (var o in Model.Orders)
                             {
-                                var lines = ExpectedOrder.ParseLineItems(o.OrderLineItemsJson);
                                 var shipments = Model.ShipmentsByOrderId.TryGetValue(o.Id, out var shList) ? shList : new List<ReceivingLogEntry>();
                                 <tr>
                                     <td class="col-od-id" data-label="Order ID &amp; Yard">
@@ -214,6 +222,10 @@
                                     <td class="col-od-job" data-label="Job &amp; Client">
                                         <div class="fw-bold font-monospace">@o.JobNumber</div>
                                         <div class="small text-muted">@o.ClientName</div>
+                                        @if (!string.IsNullOrWhiteSpace(o.ProjectManager))
+                                        {
+                                            <div class="text-muted" style="font-size: 0.7rem;">PM: @o.ProjectManager</div>
+                                        }
                                         @if (!string.IsNullOrWhiteSpace(o.RequestedBy))
                                         {
                                             <div class="text-muted" style="font-size: 0.7rem;">Req: @o.RequestedBy</div>
@@ -228,7 +240,14 @@
                                                 <span class="text-muted ms-1">&middot; Quote: @o.QuoteNumber</span>
                                             }
                                         </div>
-                                        <div class="small text-muted mt-1">@o.LoadType @if (lines.Count > 0) { <span class="badge bg-light text-dark border ms-1">@lines.Count lines</span> }</div>
+                                        <div class="d-flex flex-wrap gap-1 mt-1">
+                                            @foreach (var lt in MaterialsAlstar.Services.LoadTypeTagHelper.SplitLoadTypes(o.LoadType))
+                                            {
+                                                <span class="alstar-load-tag @MaterialsAlstar.Services.LoadTypeTagHelper.GetBadgeClass(lt)">
+                                                    <i class="bi @MaterialsAlstar.Services.LoadTypeTagHelper.GetIconClass(lt)"></i>@lt
+                                                </span>
+                                            }
+                                        </div>
                                     </td>
                                     <td class="col-od-eta" data-label="Expected ETA">
                                         @if (o.NextExpectedReceivingDate.HasValue)
@@ -284,11 +303,12 @@
 <div class="modal fade" id="createOrderModal" tabindex="-1" aria-hidden="true">
     <div class="modal-dialog modal-xl modal-dialog-scrollable">
         <div class="modal-content">
-            <form method="post" asp-controller="OrderingDashboard" asp-action="CreateOrder" onsubmit="syncLinesInput('createLinesBody', 'createOrderLineItemsJson')">
+            <form method="post" asp-controller="OrderingDashboard" asp-action="CreateOrder" onsubmit="return syncLoadTypesBeforeSubmit('createLoadTypeGroup', 'createLoadTypeHidden', 'createLoadTypeError')">
                 <input type="hidden" name="Tab" value="@Model.Tab" />
                 <input type="hidden" name="SearchTerm" value="@Model.SearchTerm" />
                 <input type="hidden" name="PurchaserFilter" value="@Model.PurchaserFilter" />
                 <input type="hidden" name="YardCodeFilter" value="@Model.YardCodeFilter" />
+                <input type="hidden" name="LoadTypeFilter" value="@Model.LoadTypeFilter" />
                 <input type="hidden" name="SortBy" value="@Model.SortBy" />
                 <input type="hidden" name="SortDir" value="@Model.SortDir" />
                 <div class="modal-header bg-light">
@@ -333,28 +353,38 @@
                             </select>
                         </div>
 
-                        <div class="col-md-3">
-                            <label class="form-label small fw-bold">Load Type <span class="text-danger">*</span></label>
-                            <select name="loadType" class="form-select form-select-sm" required>
-                                <option value="">Select load type...</option>
-                                @foreach (var lt in OrderingDashboardViewModel.LoadTypeChoices)
-                                {
-                                    <option value="@lt">@lt</option>
-                                }
-                            </select>
-                        </div>
-                        <div class="col-md-3">
+                        <div class="col-md-6">
                             <label class="form-label small fw-bold">Requested By (PC/PM/Drafting)</label>
                             <input type="text" name="requestedBy" class="form-control form-control-sm" value="@Model.CurrentPersona.DisplayName" />
                         </div>
-                        <div class="col-md-3">
+                        <div class="col-md-6">
                             <label class="form-label small fw-bold">Project Manager</label>
-                            <input type="text" name="projectManager" id="createPmInput" class="form-control form-control-sm" placeholder="e.g. Ryan Kallis" />
+                            <input type="text" name="projectManager" id="createPmInput" list="pmSuggestionsDatalist" class="form-control form-control-sm" placeholder="e.g. Ryan Kallis" />
+                            <datalist id="pmSuggestionsDatalist">
+                                @foreach (var pm in Model.PmSuggestions)
+                                {
+                                    <option value="@pm"></option>
+                                }
+                            </datalist>
                         </div>
-                        <div class="col-md-3 d-flex align-items-end">
-                            <div class="form-check">
-                                <input class="form-check-input" type="checkbox" name="isLongLead" value="true" id="createLongLead" />
-                                <label class="form-check-label small fw-bold" for="createLongLead">Long Lead (15+ days)</label>
+
+                        <div class="col-12">
+                            <label class="form-label small fw-bold mb-1">Load Types <span class="text-danger">*</span> <span class="text-muted fw-normal">(Select one or more)</span></label>
+                            <input type="hidden" name="loadType" id="createLoadTypeHidden" />
+                            <div class="alstar-load-chip-group" id="createLoadTypeGroup">
+                                @foreach (var lt in OrderingDashboardViewModel.LoadTypeChoices)
+                                {
+                                    var chipCls = MaterialsAlstar.Services.LoadTypeTagHelper.GetBadgeClass(lt);
+                                    var iconCls = MaterialsAlstar.Services.LoadTypeTagHelper.GetIconClass(lt);
+                                    <label class="alstar-load-chip @chipCls" data-loadtype-chip>
+                                        <input type="checkbox" value="@lt" onchange="toggleLoadChip(this, 'createLoadTypeError')" />
+                                        <i class="bi @iconCls"></i>
+                                        <span>@lt</span>
+                                    </label>
+                                }
+                            </div>
+                            <div id="createLoadTypeError" class="text-danger small fw-semibold mt-1 d-none">
+                                Select at least one load type before creating the order.
                             </div>
                         </div>
                     </div>
@@ -411,28 +441,9 @@
                         </div>
                     </div>
 
-                    <!-- Requested BOM Lines -->
-                    <div class="d-flex justify-content-between align-items-center mb-2">
-                        <span class="fw-bold small">Requested Material Lines (Propagated to Expected Receiving &amp; Inspection Log)</span>
-                        <button type="button" class="btn btn-outline-primary btn-sm" onclick="addOrderLineRow('createLinesBody')">
-                            <i class="bi bi-plus-lg me-1"></i>Add Material Line
-                        </button>
-                    </div>
-                    <input type="hidden" name="lineItemsJson" id="createOrderLineItemsJson" />
-                    <div class="table-responsive">
-                        <table class="table table-sm table-bordered align-middle mb-0">
-                            <thead class="table-light">
-                                <tr>
-                                    <th style="width: 140px;">BOM ID</th>
-                                    <th>Item Description</th>
-                                    <th style="width: 110px;">Qty Ordered</th>
-                                    <th style="width: 85px;">Unit</th>
-                                    <th style="width: 180px;">Line Notes</th>
-                                    <th style="width: 44px;"></th>
-                                </tr>
-                            </thead>
-                            <tbody id="createLinesBody"></tbody>
-                        </table>
+                    <div class="alert alert-info py-2 px-3 small mb-0 d-flex align-items-center gap-2">
+                        <i class="bi bi-magic fs-6"></i>
+                        <span><strong>Automatic VISTA BOM Sync:</strong> Material lines are automatically populated from VISTA at the Inspection Log step based on <strong>Job #</strong> and <strong>PO #</strong>.</span>
                     </div>
                 </div>
                 <div class="modal-footer bg-light">
@@ -450,13 +461,14 @@
 <div class="modal fade" id="manageOrderModal" tabindex="-1" aria-hidden="true">
     <div class="modal-dialog modal-xl modal-dialog-scrollable">
         <div class="modal-content">
-            <form method="post" asp-controller="OrderingDashboard" asp-action="UpdateOrder" onsubmit="syncLinesInput('editLinesBody', 'editOrderLineItemsJson')">
+            <form method="post" asp-controller="OrderingDashboard" asp-action="UpdateOrder" onsubmit="return syncLoadTypesBeforeSubmit('editLoadTypeGroup', 'editLoadTypeHidden', 'editLoadTypeError')">
                 <input type="hidden" name="id" id="editOrderDbId" />
                 <input type="hidden" name="releaseToExpectedReceiving" id="editReleaseFlag" value="false" />
                 <input type="hidden" name="Tab" value="@Model.Tab" />
                 <input type="hidden" name="SearchTerm" value="@Model.SearchTerm" />
                 <input type="hidden" name="PurchaserFilter" value="@Model.PurchaserFilter" />
                 <input type="hidden" name="YardCodeFilter" value="@Model.YardCodeFilter" />
+                <input type="hidden" name="LoadTypeFilter" value="@Model.LoadTypeFilter" />
                 <input type="hidden" name="SortBy" value="@Model.SortBy" />
                 <input type="hidden" name="SortDir" value="@Model.SortDir" />
                 <div class="modal-header bg-light">
@@ -471,7 +483,7 @@
                             <label class="form-label small fw-bold">Job # (Locked)</label>
                             <input type="text" id="editJobDisplay" class="form-control form-control-sm font-monospace bg-light" readonly />
                         </div>
-                        <div class="col-md-2">
+                        <div class="col-md-3">
                             <label class="form-label small fw-bold">Client Name</label>
                             <input type="text" name="clientName" id="editClientInput" class="form-control form-control-sm" />
                         </div>
@@ -484,7 +496,7 @@
                                 }
                             </select>
                         </div>
-                        <div class="col-md-3">
+                        <div class="col-md-2">
                             <label class="form-label small fw-bold">Order Stage</label>
                             <select name="orderStage" id="editStageSelect" class="form-select form-select-sm">
                                 <option value="Requested">Requested</option>
@@ -495,30 +507,49 @@
                             </select>
                         </div>
                         <div class="col-md-3">
-                            <label class="form-label small fw-bold">Load Type</label>
-                            <select name="loadType" id="editLoadTypeSelect" class="form-select form-select-sm">
-                                @foreach (var lt in OrderingDashboardViewModel.LoadTypeChoices)
-                                {
-                                    <option value="@lt">@lt</option>
-                                }
-                            </select>
+                            <label class="form-label small fw-bold">Project Manager</label>
+                            <input type="text" name="projectManager" id="editPmInput" list="pmSuggestionsDatalist" class="form-control form-control-sm" placeholder="e.g. Ryan Kallis" />
                         </div>
 
+                        <div class="col-md-3">
+                            <label class="form-label small fw-bold">Requested By (PC/PM/Drafting)</label>
+                            <input type="text" name="requestedBy" id="editRequestedByInput" class="form-control form-control-sm" placeholder="Requester name..." />
+                        </div>
                         <div class="col-md-2">
                             <label class="form-label small fw-bold">Quote #</label>
                             <input type="text" name="quoteNumber" id="editQuoteInput" class="form-control form-control-sm font-monospace" />
                         </div>
-                        <div class="col-md-4">
+                        <div class="col-md-3">
                             <label class="form-label small fw-bold">Vendor / Supplier</label>
                             <input type="text" name="vendorName" id="editVendorInput" list="vendorsDatalist" class="form-control form-control-sm" />
                         </div>
-                        <div class="col-md-3">
+                        <div class="col-md-2">
                             <label class="form-label small fw-bold">PO #</label>
                             <input type="text" name="poNumber" id="editPoInput" class="form-control form-control-sm font-monospace" />
                         </div>
-                        <div class="col-md-3">
+                        <div class="col-md-2">
                             <label class="form-label small fw-bold">Packing Slip #</label>
                             <input type="text" name="packingSlipNumber" id="editSlipInput" class="form-control form-control-sm font-monospace" />
+                        </div>
+
+                        <div class="col-12">
+                            <label class="form-label small fw-bold mb-1">Load Types <span class="text-danger">*</span> <span class="text-muted fw-normal">(Select one or more)</span></label>
+                            <input type="hidden" name="loadType" id="editLoadTypeHidden" />
+                            <div class="alstar-load-chip-group" id="editLoadTypeGroup">
+                                @foreach (var lt in OrderingDashboardViewModel.LoadTypeChoices)
+                                {
+                                    var chipCls = MaterialsAlstar.Services.LoadTypeTagHelper.GetBadgeClass(lt);
+                                    var iconCls = MaterialsAlstar.Services.LoadTypeTagHelper.GetIconClass(lt);
+                                    <label class="alstar-load-chip @chipCls" data-loadtype-chip>
+                                        <input type="checkbox" value="@lt" onchange="toggleLoadChip(this, 'editLoadTypeError')" />
+                                        <i class="bi @iconCls"></i>
+                                        <span>@lt</span>
+                                    </label>
+                                }
+                            </div>
+                            <div id="editLoadTypeError" class="text-danger small fw-semibold mt-1 d-none">
+                                Select at least one load type before saving changes.
+                            </div>
                         </div>
 
                         <div class="col-md-4">
@@ -532,40 +563,19 @@
                             <div class="form-text" style="font-size: 0.7rem;">Assumes full order arrives on this date if Next Expected is blank.</div>
                         </div>
                         <div class="col-md-4">
-                            <label class="form-label small fw-bold">Project Manager &amp; Notes</label>
-                            <input type="text" name="notes" id="editNotesInput" class="form-control form-control-sm" />
-                            <input type="hidden" name="projectManager" id="editPmInput" />
-                            <input type="hidden" name="driveLink" id="editDriveLinkInput" />
+                            <label class="form-label small fw-bold">Drive / Spec Link</label>
+                            <input type="url" name="driveLink" id="editDriveLinkInput" class="form-control form-control-sm" placeholder="https://..." />
+                        </div>
+
+                        <div class="col-12">
+                            <label class="form-label small fw-bold">Order Notes</label>
+                            <input type="text" name="notes" id="editNotesInput" class="form-control form-control-sm" placeholder="Packing/delivery notes..." />
                         </div>
                     </div>
 
-                    <div class="form-check mb-3">
-                        <input class="form-check-input" type="checkbox" name="isLongLead" value="true" id="editLongLeadCheck" />
-                        <label class="form-check-label small fw-bold" for="editLongLeadCheck">Long Lead Item (15+ days)</label>
-                    </div>
-
-                    <!-- Order Line Items -->
-                    <div class="d-flex justify-content-between align-items-center mb-2">
-                        <span class="fw-bold small">Order BOM Line Items</span>
-                        <button type="button" class="btn btn-outline-primary btn-sm" onclick="addOrderLineRow('editLinesBody')">
-                            <i class="bi bi-plus-lg me-1"></i>Add Line
-                        </button>
-                    </div>
-                    <input type="hidden" name="lineItemsJson" id="editOrderLineItemsJson" />
-                    <div class="table-responsive mb-3">
-                        <table class="table table-sm table-bordered align-middle mb-0">
-                            <thead class="table-light">
-                                <tr>
-                                    <th style="width: 140px;">BOM ID</th>
-                                    <th>Item Description</th>
-                                    <th style="width: 110px;">Qty Ordered</th>
-                                    <th style="width: 85px;">Unit</th>
-                                    <th style="width: 180px;">Notes</th>
-                                    <th style="width: 44px;"></th>
-                                </tr>
-                            </thead>
-                            <tbody id="editLinesBody"></tbody>
-                        </table>
+                    <div class="alert alert-info py-2 px-3 small mb-3 d-flex align-items-center gap-2">
+                        <i class="bi bi-magic fs-6"></i>
+                        <span><strong>Automatic VISTA BOM Sync:</strong> Material lines auto-populate from VISTA at the Inspection Log step based on <strong>Job #</strong> and <strong>PO #</strong>.</span>
                     </div>
 
                     <!-- Linked Shipments (1:Many) -->
@@ -618,40 +628,86 @@ function updateCreateIdPreview() {
     }
 }
 
-function addOrderLineRow(tbodyId, line) {
-    const tbody = document.getElementById(tbodyId);
-    const l = line || {};
-    const esc = v => (v == null ? '' : String(v)).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
-    const tr = document.createElement('tr');
-    tr.innerHTML = `
-        <td><input type="text" class="form-control form-control-sm font-monospace line-bom" value="${esc(l.bomId)}" placeholder="e.g. FLG2-1RFWN" /></td>
-        <td><input type="text" class="form-control form-control-sm line-desc" value="${esc(l.description)}" placeholder="Material description..." /></td>
-        <td><input type="number" step="0.01" min="0" class="form-control form-control-sm font-monospace line-qty" value="${esc(l.quantityOrdered ?? 1)}" /></td>
-        <td><input type="text" class="form-control form-control-sm line-unit" value="${esc(l.unit || 'EA')}" /></td>
-        <td><input type="text" class="form-control form-control-sm line-notes" value="${esc(l.notes)}" /></td>
-        <td class="text-center"><button type="button" class="btn btn-sm btn-link text-danger p-0" onclick="this.closest('tr').remove()"><i class="bi bi-x-lg"></i></button></td>`;
-    tbody.appendChild(tr);
+function toggleLoadChip(cb, errorId) {
+    const label = cb.closest('[data-loadtype-chip]');
+    if (label) {
+        label.classList.toggle('selected', cb.checked);
+    }
+    if (errorId) {
+        const err = document.getElementById(errorId);
+        if (err && cb.checked) err.classList.add('d-none');
+    }
 }
 
-function syncLinesInput(tbodyId, hiddenInputId) {
-    const rows = document.querySelectorAll(`#${tbodyId} tr`);
-    const lines = [];
-    rows.forEach((tr, idx) => {
-        const bomId = (tr.querySelector('.line-bom')?.value || '').trim();
-        const description = (tr.querySelector('.line-desc')?.value || '').trim();
-        const qty = parseFloat(tr.querySelector('.line-qty')?.value || '0') || 0;
-        const unit = (tr.querySelector('.line-unit')?.value || 'EA').trim();
-        const notes = (tr.querySelector('.line-notes')?.value || '').trim();
-        if (bomId || description) {
-            lines.push({ lineNumber: `${idx + 1}.00`, bomId, description, quantityOrdered: qty, unit, notes });
+function getSelectedLoadTypes(groupId) {
+    const checks = document.querySelectorAll(`#${groupId} input[type="checkbox"]:checked`);
+    return Array.from(checks).map(c => c.value.trim()).filter(Boolean);
+}
+
+function setSelectedLoadTypes(groupId, rawLoadType, errorId) {
+    const group = document.getElementById(groupId);
+    if (!group) return;
+
+    const tokens = (rawLoadType || '')
+        .split(/[,;]+/)
+        .map(s => s.trim())
+        .filter(Boolean);
+    const tokenSet = new Set(tokens.map(t => t.toLowerCase()));
+
+    group.querySelectorAll('[data-loadtype-custom]').forEach(el => el.remove());
+
+    const checkboxes = group.querySelectorAll('input[type="checkbox"]');
+    const matchedLower = new Set();
+    checkboxes.forEach(cb => {
+        const match = tokenSet.has(cb.value.trim().toLowerCase());
+        cb.checked = match;
+        if (match) matchedLower.add(cb.value.trim().toLowerCase());
+        const lbl = cb.closest('[data-loadtype-chip]');
+        if (lbl) lbl.classList.toggle('selected', match);
+    });
+
+    tokens.forEach(tok => {
+        if (!matchedLower.has(tok.toLowerCase())) {
+            const lbl = document.createElement('label');
+            lbl.className = 'alstar-load-chip lt-other selected';
+            lbl.setAttribute('data-loadtype-chip', '1');
+            lbl.setAttribute('data-loadtype-custom', '1');
+            const cb = document.createElement('input');
+            cb.type = 'checkbox';
+            cb.value = tok;
+            cb.checked = true;
+            cb.onchange = function () { toggleLoadChip(cb, errorId); };
+            const icon = document.createElement('i');
+            icon.className = 'bi bi-tags-fill';
+            const span = document.createElement('span');
+            span.textContent = tok;
+            lbl.appendChild(cb);
+            lbl.appendChild(icon);
+            lbl.appendChild(span);
+            group.appendChild(lbl);
         }
     });
-    document.getElementById(hiddenInputId).value = JSON.stringify(lines);
+
+    if (errorId) {
+        const err = document.getElementById(errorId);
+        if (err) err.classList.add('d-none');
+    }
+}
+
+function syncLoadTypesBeforeSubmit(groupId, hiddenId, errorId) {
+    const selected = getSelectedLoadTypes(groupId);
+    const err = errorId ? document.getElementById(errorId) : null;
+    if (selected.length === 0) {
+        if (err) err.classList.remove('d-none');
+        return false;
+    }
+    if (err) err.classList.add('d-none');
+    document.getElementById(hiddenId).value = selected.join(', ');
+    return true;
 }
 
 function openCreateOrderModal() {
-    document.getElementById('createLinesBody').innerHTML = '';
-    addOrderLineRow('createLinesBody');
+    setSelectedLoadTypes('createLoadTypeGroup', '', 'createLoadTypeError');
     updateCreateIdPreview();
     new bootstrap.Modal(document.getElementById('createOrderModal')).show();
 }
@@ -671,7 +727,7 @@ async function openManageOrderModal(id) {
     document.getElementById('editClientInput').value = o.clientName || '';
     document.getElementById('editYardSelect').value = o.orderingYard || 'SN';
     document.getElementById('editStageSelect').value = o.orderStage || 'Ordered';
-    document.getElementById('editLoadTypeSelect').value = o.loadType || 'Flanges & Fittings';
+    setSelectedLoadTypes('editLoadTypeGroup', o.loadType || 'Flanges & Fittings', 'editLoadTypeError');
     document.getElementById('editQuoteInput').value = o.quoteNumber || '';
     document.getElementById('editVendorInput').value = o.vendorName || '';
     document.getElementById('editPoInput').value = o.poNumber || '';
@@ -680,17 +736,9 @@ async function openManageOrderModal(id) {
     document.getElementById('editFulfillDateInput').value = o.expectedFulfillmentDate || '';
     document.getElementById('editNotesInput').value = o.notes || '';
     document.getElementById('editPmInput').value = o.projectManager || '';
+    document.getElementById('editRequestedByInput').value = o.requestedBy || '';
     document.getElementById('editDriveLinkInput').value = o.driveLink || '';
-    document.getElementById('editLongLeadCheck').checked = !!o.isLongLead;
     document.getElementById('editOrderReceivingStatusDisplay').textContent = `Receiving Status: ${o.receivingStatus}`;
-
-    const tbody = document.getElementById('editLinesBody');
-    tbody.innerHTML = '';
-    if (o.lines && o.lines.length > 0) {
-        o.lines.forEach(l => addOrderLineRow('editLinesBody', l));
-    } else {
-        addOrderLineRow('editLinesBody');
-    }
 
     const shipBox = document.getElementById('editOrderShipmentsBox');
     if (o.shipments && o.shipments.length > 0) {

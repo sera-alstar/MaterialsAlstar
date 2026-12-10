@@ -235,6 +235,8 @@
 - Type: `public sealed class LiveDatabasePersistenceService`
 - Type: `public sealed class LiveDatabaseSnapshot`
 
+### `HUB.Modules.Materials/Services/LoadTypeTagHelper.cs`
+
 ### `HUB.Modules.Materials/Services/OrderingMockDataSeeder.cs`
 
 ### `HUB.Modules.Materials/Services/PressureClassificationService.cs`

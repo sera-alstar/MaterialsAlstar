@@ -35,7 +35,8 @@ public class OrderingDashboardController : Controller
         string? PurchaserFilter = null,
         string? YardCodeFilter = null,
         string? SortBy = null,
-        string SortDir = "desc")
+        string SortDir = "desc",
+        string? LoadTypeFilter = null)
     {
         var vm = new OrderingDashboardViewModel(_personaService, _dbModeService)
         {
@@ -43,6 +44,7 @@ public class OrderingDashboardController : Controller
             SearchTerm = SearchTerm,
             PurchaserFilter = PurchaserFilter,
             YardCodeFilter = YardCodeFilter,
+            LoadTypeFilter = LoadTypeFilter,
             SortBy = SortBy,
             SortDir = string.Equals(SortDir, "asc", StringComparison.OrdinalIgnoreCase) ? "asc" : "desc"
         };
@@ -70,6 +72,22 @@ public class OrderingDashboardController : Controller
             .Where(j => !string.IsNullOrWhiteSpace(j))
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .OrderBy(j => j)
+            .ToList();
+
+        vm.PmSuggestions = ActiveJobsCatalog.Jobs
+            .Select(j => j.ProjectManager)
+            .Concat(allNonTransferOrders.Select(o => o.ProjectManager))
+            .Where(p => !string.IsNullOrWhiteSpace(p))
+            .Select(p => p.Trim())
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .OrderBy(p => p)
+            .ToList();
+
+        vm.LoadTypeOptions = OrderingDashboardViewModel.LoadTypeChoices
+            .Concat(allNonTransferOrders.SelectMany(o => LoadTypeTagHelper.SplitLoadTypes(o.LoadType)))
+            .Where(t => !string.IsNullOrWhiteSpace(t))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .OrderBy(t => t)
             .ToList();
 
         // Load linked shipments for 1:Many display
@@ -138,6 +156,11 @@ public class OrderingDashboardController : Controller
             filtered = filtered.Where(o => string.Equals(o.OrderingYard, vm.YardCodeFilter.Trim(), StringComparison.OrdinalIgnoreCase));
         }
 
+        if (!string.IsNullOrWhiteSpace(vm.LoadTypeFilter) && !vm.LoadTypeFilter.Equals("all", StringComparison.OrdinalIgnoreCase))
+        {
+            filtered = filtered.Where(o => LoadTypeTagHelper.MatchesFilter(o.LoadType, vm.LoadTypeFilter));
+        }
+
         if (!string.IsNullOrWhiteSpace(vm.SearchTerm))
         {
             var term = vm.SearchTerm.Trim();
@@ -148,6 +171,7 @@ public class OrderingDashboardController : Controller
                 o.QuoteNumber.Contains(term, StringComparison.OrdinalIgnoreCase) ||
                 o.VendorName.Contains(term, StringComparison.OrdinalIgnoreCase) ||
                 o.ClientName.Contains(term, StringComparison.OrdinalIgnoreCase) ||
+                o.ProjectManager.Contains(term, StringComparison.OrdinalIgnoreCase) ||
                 o.RequestedBy.Contains(term, StringComparison.OrdinalIgnoreCase) ||
                 o.LoadType.Contains(term, StringComparison.OrdinalIgnoreCase) ||
                 o.Notes.Contains(term, StringComparison.OrdinalIgnoreCase) ||
@@ -239,30 +263,32 @@ public class OrderingDashboardController : Controller
         string? clientName,
         string purchaserType,
         string orderingYard,
-        string loadType,
-        string? requestedBy,
-        string? projectManager,
-        string? orderStage,
-        string? quoteNumber,
-        string? vendorName,
-        string? poNumber,
-        DateTime? nextExpectedReceivingDate,
-        DateTime? expectedFulfillmentDate,
-        string? driveLink,
-        bool isLongLead,
-        string? notes,
-        string? lineItemsJson,
+        string? loadType = null,
+        string? requestedBy = null,
+        string? projectManager = null,
+        string? orderStage = null,
+        string? quoteNumber = null,
+        string? vendorName = null,
+        string? poNumber = null,
+        DateTime? nextExpectedReceivingDate = null,
+        DateTime? expectedFulfillmentDate = null,
+        string? driveLink = null,
+        bool isLongLead = false,
+        string? notes = null,
+        string? lineItemsJson = null,
         string Tab = "all",
         string? SearchTerm = null,
         string? PurchaserFilter = null,
         string? YardCodeFilter = null,
         string? SortBy = null,
-        string SortDir = "desc")
+        string SortDir = "desc",
+        string[]? loadTypes = null,
+        string? LoadTypeFilter = null)
     {
         if (!HUB.Core.Services.JobNumberNormalizer.TryParseJobAndSuffix(jobNumber, out var cleanJob, out var jobSuf))
         {
             SafeSetTempData("WarningMessage", "Job # is required and must be a 6-digit job number (e.g. 251078).");
-            return RedirectWithState(Tab, SearchTerm, PurchaserFilter, YardCodeFilter, SortBy, SortDir);
+            return RedirectWithState(Tab, SearchTerm, PurchaserFilter, YardCodeFilter, SortBy, SortDir, LoadTypeFilter);
         }
 
         string purchCode = UniqueIdService.ToPurchaserCode(purchaserType, isInterYard: false);
@@ -291,7 +317,7 @@ public class OrderingDashboardController : Controller
             else if (!OrderingDashboardViewModel.ValidateReleaseFields(purchCode, vendorName, poNumber, nextExpectedReceivingDate, expectedFulfillmentDate, out var valErr))
             {
                 SafeSetTempData("WarningMessage", valErr);
-                return RedirectWithState(Tab, SearchTerm, PurchaserFilter, YardCodeFilter, SortBy, SortDir);
+                return RedirectWithState(Tab, SearchTerm, PurchaserFilter, YardCodeFilter, SortBy, SortDir, LoadTypeFilter);
             }
         }
 
@@ -319,6 +345,11 @@ public class OrderingDashboardController : Controller
         }
 
         DateTime? effectiveEta = nextExpectedReceivingDate ?? expectedFulfillmentDate;
+        var normalizedLoadType = LoadTypeTagHelper.NormalizeLoadTypes(loadType, loadTypes);
+        if (string.IsNullOrWhiteSpace(normalizedLoadType))
+        {
+            normalizedLoadType = "Flanges & Fittings";
+        }
 
         var entity = new ExpectedOrder
         {
@@ -334,7 +365,7 @@ public class OrderingDashboardController : Controller
             OrderSuffix = orderSuffix,
             PoNumber = cleanPo,
             VendorName = vendorName?.Trim() ?? string.Empty,
-            LoadType = string.IsNullOrWhiteSpace(loadType) ? "Flanges & Fittings" : loadType.Trim(),
+            LoadType = normalizedLoadType,
             OrderDate = DateTime.Today,
             NextExpectedReceivingDate = nextExpectedReceivingDate,
             ExpectedFulfillmentDate = expectedFulfillmentDate,
@@ -345,7 +376,7 @@ public class OrderingDashboardController : Controller
             ClientName = resolvedClient,
             ProjectManager = resolvedPm,
             ShipmentNature = purchCode == "CS" ? "Client Supplied" : "Vendor PO",
-            IsLongLead = isLongLead,
+            IsLongLead = false,
             IsStructural = false,
             DriveLink = driveLink?.Trim() ?? string.Empty,
             Notes = notes?.Trim() ?? string.Empty
@@ -357,7 +388,7 @@ public class OrderingDashboardController : Controller
         SafeSetTempData("SuccessMessage", effectiveStage == "Ordered"
             ? $"Order {entity.OrderId} created and released live to Expected Receiving ({entity.DestinationYard})."
             : $"Order Request {entity.OrderId} created in '{entity.OrderStage}' stage for SCM review.");
-        return RedirectWithState(Tab, SearchTerm, PurchaserFilter, YardCodeFilter, SortBy, SortDir);
+        return RedirectWithState(Tab, SearchTerm, PurchaserFilter, YardCodeFilter, SortBy, SortDir, LoadTypeFilter);
     }
 
     [HttpPost("UpdateOrder")]
@@ -375,16 +406,19 @@ public class OrderingDashboardController : Controller
         DateTime? nextExpectedReceivingDate,
         DateTime? expectedFulfillmentDate,
         string? driveLink,
-        bool isLongLead,
-        string? notes,
-        string? lineItemsJson,
+        bool isLongLead = false,
+        string? notes = null,
+        string? lineItemsJson = null,
         bool releaseToExpectedReceiving = false,
         string Tab = "all",
         string? SearchTerm = null,
         string? PurchaserFilter = null,
         string? YardCodeFilter = null,
         string? SortBy = null,
-        string SortDir = "desc")
+        string SortDir = "desc",
+        string[]? loadTypes = null,
+        string? requestedBy = null,
+        string? LoadTypeFilter = null)
     {
         var order = await _context.ExpectedOrders.FindAsync(id);
         if (order == null) return NotFound();
@@ -403,14 +437,16 @@ public class OrderingDashboardController : Controller
 
         if (!string.IsNullOrWhiteSpace(clientName)) order.ClientName = clientName.Trim();
         if (projectManager != null) order.ProjectManager = projectManager.Trim();
+        if (requestedBy != null) order.RequestedBy = requestedBy.Trim();
         if (quoteNumber != null) order.QuoteNumber = quoteNumber.Trim();
         if (vendorName != null) order.VendorName = vendorName.Trim();
         if (poNumber != null) order.PoNumber = poNumber.Trim();
         if (packingSlipNumber != null) order.PackingSlipNumber = packingSlipNumber.Trim();
-        if (!string.IsNullOrWhiteSpace(loadType)) order.LoadType = loadType.Trim();
+        var updatedLoadType = LoadTypeTagHelper.NormalizeLoadTypes(loadType, loadTypes);
+        if (!string.IsNullOrWhiteSpace(updatedLoadType)) order.LoadType = updatedLoadType;
         if (driveLink != null) order.DriveLink = driveLink.Trim();
         if (notes != null) order.Notes = notes.Trim();
-        order.IsLongLead = isLongLead;
+        order.IsLongLead = false;
 
         order.NextExpectedReceivingDate = nextExpectedReceivingDate;
         order.ExpectedFulfillmentDate = expectedFulfillmentDate;
@@ -440,7 +476,7 @@ public class OrderingDashboardController : Controller
             if (!OrderingDashboardViewModel.ValidateReleaseFields(order.PurchaserType, order.VendorName, order.PoNumber, order.NextExpectedReceivingDate, order.ExpectedFulfillmentDate, out var errMsg))
             {
                 SafeSetTempData("WarningMessage", errMsg);
-                return RedirectWithState(Tab, SearchTerm, PurchaserFilter, YardCodeFilter, SortBy, SortDir);
+                return RedirectWithState(Tab, SearchTerm, PurchaserFilter, YardCodeFilter, SortBy, SortDir, LoadTypeFilter);
             }
 
             if (order.OrderingYard == "S")
@@ -460,7 +496,7 @@ public class OrderingDashboardController : Controller
         SafeSetTempData("SuccessMessage", releaseToExpectedReceiving
             ? $"Order {order.OrderId} (PO {order.PoNumber}) released to Expected Receiving ({order.DestinationYard})."
             : $"Order {order.OrderId} updated (Stage: {order.OrderStage}).");
-        return RedirectWithState(Tab, SearchTerm, PurchaserFilter, YardCodeFilter, SortBy, SortDir);
+        return RedirectWithState(Tab, SearchTerm, PurchaserFilter, YardCodeFilter, SortBy, SortDir, LoadTypeFilter);
     }
 
     [HttpPost("CancelOrder")]
@@ -471,7 +507,8 @@ public class OrderingDashboardController : Controller
         string? PurchaserFilter = null,
         string? YardCodeFilter = null,
         string? SortBy = null,
-        string SortDir = "desc")
+        string SortDir = "desc",
+        string? LoadTypeFilter = null)
     {
         var order = await _context.ExpectedOrders.FindAsync(id);
         if (order == null) return NotFound();
@@ -482,7 +519,7 @@ public class OrderingDashboardController : Controller
         if (hasShipments)
         {
             SafeSetTempData("WarningMessage", $"Cannot cancel {order.OrderId} because one or more shipments already arrived in Inspection Log.");
-            return RedirectWithState(Tab, SearchTerm, PurchaserFilter, YardCodeFilter, SortBy, SortDir);
+            return RedirectWithState(Tab, SearchTerm, PurchaserFilter, YardCodeFilter, SortBy, SortDir, LoadTypeFilter);
         }
 
         order.OrderStage = "Cancelled";
@@ -490,7 +527,7 @@ public class OrderingDashboardController : Controller
         await _context.SaveChangesAsync();
 
         SafeSetTempData("SuccessMessage", $"Order {order.OrderId} marked as Cancelled.");
-        return RedirectWithState(Tab, SearchTerm, PurchaserFilter, YardCodeFilter, SortBy, SortDir);
+        return RedirectWithState(Tab, SearchTerm, PurchaserFilter, YardCodeFilter, SortBy, SortDir, LoadTypeFilter);
     }
 
     private void SafeSetTempData(string key, string value)
@@ -504,8 +541,9 @@ public class OrderingDashboardController : Controller
         string? PurchaserFilter,
         string? YardCodeFilter,
         string? SortBy,
-        string SortDir)
+        string SortDir,
+        string? LoadTypeFilter = null)
     {
-        return RedirectToAction(nameof(Index), new { Tab, SearchTerm, PurchaserFilter, YardCodeFilter, SortBy, SortDir });
+        return RedirectToAction(nameof(Index), new { Tab, SearchTerm, PurchaserFilter, YardCodeFilter, SortBy, SortDir, LoadTypeFilter });
     }
 }

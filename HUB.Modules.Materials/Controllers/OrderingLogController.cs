@@ -131,9 +131,8 @@ public class OrderingLogController : Controller
             .ToList();
 
         vm.LoadTypeOptions = allOpenOrders
-            .Select(o => o.LoadType)
-            .Where(t => !string.IsNullOrEmpty(t))
-            .Distinct()
+            .SelectMany(o => LoadTypeTagHelper.SplitLoadTypes(o.LoadType))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
             .OrderBy(t => t)
             .ToList();
 
@@ -284,7 +283,7 @@ public class OrderingLogController : Controller
 
         if (!string.IsNullOrWhiteSpace(vm.LoadTypeFilter))
         {
-            filtered = filtered.Where(o => string.Equals(o.LoadType, vm.LoadTypeFilter, StringComparison.OrdinalIgnoreCase));
+            filtered = filtered.Where(o => LoadTypeTagHelper.MatchesFilter(o.LoadType, vm.LoadTypeFilter));
         }
 
         if (!string.IsNullOrWhiteSpace(vm.YardStatusFilter))
@@ -589,6 +588,72 @@ public class OrderingLogController : Controller
                         QuantityReceivedThisShipment = remaining,
                         StorageLocation = effectiveStagingLocation,
                         Notes = ol.Notes ?? string.Empty,
+                        HasError = false
+                    });
+                }
+
+                if (addedLineCount > 0)
+                {
+                    await _context.SaveChangesAsync();
+                }
+            }
+        }
+        else if (!string.IsNullOrWhiteSpace(order.JobNumber) && !string.IsNullOrWhiteSpace(order.PoNumber))
+        {
+            // Auto-populate material lines from VISTA BOM based on Job # + PO #
+            var vistaLines = new ShipmentImportService().LoadVistaBomForJobAndPo(
+                order.JobNumber, order.PoNumber, order.JpKey, receivingEntry.Id, includeFallback: false);
+
+            if (vistaLines.Count > 0)
+            {
+                var priorRecIds = await _context.ReceivingLogs
+                    .Where(r => r.Id != receivingEntry.Id &&
+                                (r.ExpectedOrderId == order.Id ||
+                                 (!string.IsNullOrEmpty(order.OrderId) && r.OrderId == order.OrderId) ||
+                                 (!string.IsNullOrEmpty(order.JpKey) && r.JpKey == order.JpKey)))
+                    .Select(r => r.Id)
+                    .ToListAsync();
+
+                var priorLines = priorRecIds.Count > 0
+                    ? await _context.InspectionLines.Where(il => priorRecIds.Contains(il.ReceivingLogEntryId)).ToListAsync()
+                    : new List<InspectionLineItem>();
+
+                int addedLineCount = 0;
+                for (int i = 0; i < vistaLines.Count; i++)
+                {
+                    var vl = vistaLines[i];
+                    var lineNum = string.IsNullOrWhiteSpace(vl.PoLineNumber) ? $"{i + 1}.00" : vl.PoLineNumber.Trim();
+                    decimal inAppPrev = priorLines
+                        .Where(il => (!string.IsNullOrWhiteSpace(vl.BomId) &&
+                                      !string.Equals(vl.BomId, "N/A", StringComparison.OrdinalIgnoreCase) &&
+                                      string.Equals(il.BomId, vl.BomId, StringComparison.OrdinalIgnoreCase)) ||
+                                     string.Equals(il.PoLineNumber, lineNum, StringComparison.OrdinalIgnoreCase))
+                        .Sum(il => il.QuantityReceivedThisShipment);
+
+                    decimal totalPrev = vl.QuantityPreviouslyReceived + inAppPrev;
+                    decimal remaining = Math.Max(0m, vl.QuantityOrdered - totalPrev);
+                    if (vl.QuantityOrdered > 0 && remaining <= 0m) continue;
+
+                    addedLineCount++;
+                    _context.InspectionLines.Add(new InspectionLineItem
+                    {
+                        ReceivingLogEntryId = receivingEntry.Id,
+                        InspectionId = receivingEntry.InspectionId,
+                        OrderId = receivingEntry.OrderId,
+                        JpKey = order.JpKey,
+                        PoNumber = order.PoNumber,
+                        PoLineNumber = lineNum,
+                        ItemDescription = vl.ItemDescription,
+                        BomId = vl.BomId,
+                        Category = vl.Category,
+                        IsPressurized = vl.IsPressurized,
+                        QuantityOrdered = vl.QuantityOrdered,
+                        QuantityPreviouslyReceived = totalPrev,
+                        QuantityDue = remaining,
+                        UnitOfMeasure = string.IsNullOrWhiteSpace(vl.UnitOfMeasure) ? "EA" : vl.UnitOfMeasure,
+                        QuantityReceivedThisShipment = remaining,
+                        StorageLocation = effectiveStagingLocation,
+                        Notes = vl.Notes ?? string.Empty,
                         HasError = false
                     });
                 }

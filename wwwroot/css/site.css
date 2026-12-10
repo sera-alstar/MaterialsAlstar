@@ -992,3 +992,93 @@ th.sortable-header a {
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; }
 }
+
+/* ==========================================================================
+   Colorful Load Type Tags & Interactive Multi-Select Chips (Dual Theme)
+   ========================================================================== */
+.alstar-load-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.35;
+  border: 1px solid transparent;
+  white-space: nowrap;
+  letter-spacing: 0.01em;
+}
+
+.alstar-load-tag.lt-pipe { background: rgba(13, 148, 136, 0.14); color: #0f766e; border-color: rgba(13, 148, 136, 0.35); }
+.alstar-load-tag.lt-valves { background: rgba(124, 58, 237, 0.14); color: #6d28d9; border-color: rgba(124, 58, 237, 0.35); }
+.alstar-load-tag.lt-flanges { background: rgba(2, 132, 199, 0.14); color: #0369a1; border-color: rgba(2, 132, 199, 0.35); }
+.alstar-load-tag.lt-sng { background: rgba(234, 88, 12, 0.15); color: #c2410c; border-color: rgba(234, 88, 12, 0.36); }
+.alstar-load-tag.lt-instrumentation { background: rgba(219, 39, 119, 0.14); color: #be185d; border-color: rgba(219, 39, 119, 0.35); }
+.alstar-load-tag.lt-supports { background: rgba(79, 70, 229, 0.14); color: #4338ca; border-color: rgba(79, 70, 229, 0.35); }
+.alstar-load-tag.lt-electrical { background: rgba(202, 138, 4, 0.17); color: #a16207; border-color: rgba(202, 138, 4, 0.42); }
+.alstar-load-tag.lt-assembly { background: rgba(22, 163, 74, 0.15); color: #15803d; border-color: rgba(22, 163, 74, 0.36); }
+.alstar-load-tag.lt-shiploose { background: rgba(6, 182, 212, 0.16); color: #0e7490; border-color: rgba(6, 182, 212, 0.38); }
+.alstar-load-tag.lt-other { background: rgba(225, 29, 72, 0.13); color: #be123c; border-color: rgba(225, 29, 72, 0.32); }
+
+[data-theme="control-room"] .alstar-load-tag.lt-pipe { background: rgba(20, 184, 166, 0.22); color: #5eead4; border-color: rgba(94, 234, 212, 0.38); }
+[data-theme="control-room"] .alstar-load-tag.lt-valves { background: rgba(139, 92, 246, 0.24); color: #ddd6fe; border-color: rgba(167, 139, 250, 0.42); }
+[data-theme="control-room"] .alstar-load-tag.lt-flanges { background: rgba(56, 189, 248, 0.22); color: #7dd3fc; border-color: rgba(56, 189, 248, 0.42); }
+[data-theme="control-room"] .alstar-load-tag.lt-sng { background: rgba(251, 146, 60, 0.22); color: #fdba74; border-color: rgba(251, 146, 60, 0.42); }
+[data-theme="control-room"] .alstar-load-tag.lt-instrumentation { background: rgba(244, 114, 182, 0.22); color: #f9a8d4; border-color: rgba(244, 114, 182, 0.42); }
+[data-theme="control-room"] .alstar-load-tag.lt-supports { background: rgba(129, 140, 248, 0.24); color: #c7d2fe; border-color: rgba(129, 140, 248, 0.42); }
+[data-theme="control-room"] .alstar-load-tag.lt-electrical { background: rgba(250, 204, 21, 0.22); color: #fde047; border-color: rgba(250, 204, 21, 0.42); }
+[data-theme="control-room"] .alstar-load-tag.lt-assembly { background: rgba(74, 222, 128, 0.22); color: #86efac; border-color: rgba(74, 222, 128, 0.42); }
+[data-theme="control-room"] .alstar-load-tag.lt-shiploose { background: rgba(34, 211, 238, 0.22); color: #67e8f9; border-color: rgba(34, 211, 238, 0.42); }
+[data-theme="control-room"] .alstar-load-tag.lt-other { background: rgba(251, 113, 133, 0.22); color: #fda4af; border-color: rgba(251, 113, 133, 0.42); }
+
+/* Interactive multi-select load type chips inside Ordering Dashboard modals */
+.alstar-load-chip-group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.alstar-load-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  user-select: none;
+  border: 1.5px solid var(--border-subtle);
+  background: var(--bg-elevated);
+  color: var(--text-secondary);
+  transition: transform 0.1s ease, box-shadow 0.14s ease, filter 0.14s ease;
+}
+
+.alstar-load-chip:hover {
+  border-color: var(--border-strong);
+  transform: translateY(-1px);
+}
+
+.alstar-load-chip input[type="checkbox"] {
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+  height: 1px;
+  pointer-events: none;
+}
+
+.alstar-load-chip.selected {
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.14);
+}
+
+.alstar-load-chip.selected.lt-pipe { background: #0d9488; border-color: #0f766e; color: #ffffff; }
+.alstar-load-chip.selected.lt-valves { background: #7c3aed; border-color: #6d28d9; color: #ffffff; }
+.alstar-load-chip.selected.lt-flanges { background: #0284c7; border-color: #0369a1; color: #ffffff; }
+.alstar-load-chip.selected.lt-sng { background: #ea580c; border-color: #c2410c; color: #ffffff; }
+.alstar-load-chip.selected.lt-instrumentation { background: #db2777; border-color: #be185d; color: #ffffff; }
+.alstar-load-chip.selected.lt-supports { background: #4f46e5; border-color: #4338ca; color: #ffffff; }
+.alstar-load-chip.selected.lt-electrical { background: #ca8a04; border-color: #a16207; color: #ffffff; }
+.alstar-load-chip.selected.lt-assembly { background: #16a34a; border-color: #15803d; color: #ffffff; }
+.alstar-load-chip.selected.lt-shiploose { background: #0891b2; border-color: #0e7490; color: #ffffff; }
+.alstar-load-chip.selected.lt-other { background: #e11d48; border-color: #be123c; color: #ffffff; }

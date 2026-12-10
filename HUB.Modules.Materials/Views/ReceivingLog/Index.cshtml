@@ -303,7 +303,12 @@
                                                 <td class="col-rp-pkg" data-label="Packages &amp; Type">
                                                     <div class="small">@p.PackageSummary</div>
                                                     <div class="mt-1 d-flex align-items-center gap-1 flex-wrap">
-                                                        <span class="badge bg-light text-dark border">@p.LoadType</span>
+                                                        @foreach (var lt in MaterialsAlstar.Services.LoadTypeTagHelper.SplitLoadTypes(p.LoadType))
+                                                        {
+                                                            <span class="alstar-load-tag @MaterialsAlstar.Services.LoadTypeTagHelper.GetBadgeClass(lt)">
+                                                                <i class="bi @MaterialsAlstar.Services.LoadTypeTagHelper.GetIconClass(lt)"></i>@lt
+                                                            </span>
+                                                        }
                                                         @if (!string.IsNullOrEmpty(p.PhotoPath))
                                                         {
                                                             <a href="@p.PhotoPath" target="_blank" class="badge bg-light text-primary border text-decoration-none" title="View shipment photo">
@@ -601,8 +606,13 @@
                                 <!-- 3. Vendor & Load Type -->
                                 <td class="col-rec-vendor" data-label="Vendor &amp; Load">
                                     <div class="fw-semibold text-dark rec-clamp-2" title="@item.VendorName">@item.VendorName</div>
-                                    <div class="mt-1">
-                                        <span class="badge bg-light text-dark border small">@item.LoadType</span>
+                                    <div class="mt-1 d-flex flex-wrap gap-1">
+                                        @foreach (var lt in MaterialsAlstar.Services.LoadTypeTagHelper.SplitLoadTypes(item.LoadType))
+                                        {
+                                            <span class="alstar-load-tag @MaterialsAlstar.Services.LoadTypeTagHelper.GetBadgeClass(lt)">
+                                                <i class="bi @MaterialsAlstar.Services.LoadTypeTagHelper.GetIconClass(lt)"></i>@lt
+                                            </span>
+                                        }
                                     </div>
                                 </td>
 
@@ -832,7 +842,7 @@
             </div>
             <div class="col-6">
                 <label class="text-muted d-block">Load Type</label>
-                <span class="badge bg-secondary-subtle text-dark" id="recDrawerLoadType">--</span>
+                <div class="d-flex flex-wrap gap-1 mt-1" id="recDrawerLoadType">--</div>
             </div>
             <div class="col-6">
                 <label class="text-muted d-block">Package Count</label>
@@ -1421,6 +1431,37 @@
         if (window.AlstarLocations) window.AlstarLocations.syncSelect(selectEl);
     }
 
+    function renderRecDrawerLoadTypes(containerId, rawLoadType) {
+        var el = document.getElementById(containerId);
+        if (!el) return;
+        el.innerHTML = '';
+        var tokens = (rawLoadType || '').split(/[,;]+/).map(function (s) { return s.trim(); }).filter(Boolean);
+        if (tokens.length === 0) {
+            el.textContent = '--';
+            return;
+        }
+        tokens.forEach(function (tok) {
+            var low = tok.toLowerCase();
+            var cls = 'lt-other', icon = 'bi-tags-fill';
+            if (low.includes('valve')) { cls = 'lt-valves'; icon = 'bi-sliders'; }
+            else if (low.includes('flange') || low.includes('fitting')) { cls = 'lt-flanges'; icon = 'bi-nut-fill'; }
+            else if (low.includes('pipe')) { cls = 'lt-pipe'; icon = 'bi-bezier2'; }
+            else if (low.includes('sng') || low.includes('bolt') || low.includes('stud') || low.includes('nut') || low.includes('gasket')) { cls = 'lt-sng'; icon = 'bi-wrench-adjustable'; }
+            else if (low.includes('instrument')) { cls = 'lt-instrumentation'; icon = 'bi-speedometer2'; }
+            else if (low.includes('support')) { cls = 'lt-supports'; icon = 'bi-columns-gap'; }
+            else if (low.includes('electrical')) { cls = 'lt-electrical'; icon = 'bi-lightning-charge-fill'; }
+            else if (low.includes('assembly')) { cls = 'lt-assembly'; icon = 'bi-diagram-3-fill'; }
+            else if (low.includes('shiploose') || low.includes('ship loose')) { cls = 'lt-shiploose'; icon = 'bi-box-seam-fill'; }
+            var span = document.createElement('span');
+            span.className = 'alstar-load-tag ' + cls;
+            var ic = document.createElement('i');
+            ic.className = 'bi ' + icon;
+            span.appendChild(ic);
+            span.appendChild(document.createTextNode(tok));
+            el.appendChild(span);
+        });
+    }
+
     function openReceivingDrawerFromRow(row) {
         var d = row.dataset;
         document.getElementById('recDrawerEntryId').value = d.id;
@@ -1436,7 +1477,7 @@
         document.getElementById('recDrawerPo').innerText = d.po;
         document.getElementById('recDrawerSlip').innerText = d.slip;
         document.getElementById('recDrawerBol').innerText = d.bol;
-        document.getElementById('recDrawerLoadType').innerText = d.loadtype;
+        renderRecDrawerLoadTypes('recDrawerLoadType', d.loadtype);
         document.getElementById('recDrawerPackages').innerText = d.packages;
         document.getElementById('recDrawerArrival').innerText = d.arrival;
         document.getElementById('recDrawerStatus').innerText = d.status;
@@ -1500,7 +1541,15 @@
         document.getElementById('verifyVendor').innerText = d.vendor;
         document.getElementById('verifySlipBol').innerText = d.slip + ' / ' + d.bol;
         document.getElementById('verifyJobInput').value = d.job || '';
-        document.getElementById('verifyLoadTypeInput').value = d.loadtype || 'General Materials';
+        var vLoadSelect = document.getElementById('verifyLoadTypeInput');
+        var vLoadVal = (d.loadtype || 'General Materials').trim();
+        if (vLoadSelect && vLoadVal && !Array.from(vLoadSelect.options).some(function (opt) { return opt.value === vLoadVal; })) {
+            var extraOpt = document.createElement('option');
+            extraOpt.value = vLoadVal;
+            extraOpt.text = vLoadVal;
+            vLoadSelect.appendChild(extraOpt);
+        }
+        vLoadSelect.value = vLoadVal;
         applyParsedLocationToControls(
             document.getElementById('verifyStagingInput'),
             document.getElementById('verifyStagingDetail'),

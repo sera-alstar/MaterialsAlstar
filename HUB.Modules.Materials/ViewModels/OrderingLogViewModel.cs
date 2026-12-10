@@ -119,6 +119,8 @@ public class OrderingLogViewModel
         if (lower.Contains("sng") || lower.Contains("bolt") || lower.Contains("fastener") || lower.Contains("stud") || lower.Contains("gasket")) return "badge-sng";
         if (lower.Contains("electrical")) return "badge-electrical";
         if (lower.Contains("instrument")) return "badge-instrumentation";
+        if (lower.Contains("assembly") || lower.Contains("spool") || lower.Contains("skid")) return "badge-assembly";
+        if (lower.Contains("shiploose") || lower.Contains("ship loose")) return "badge-shiploose";
         return "badge-default";
     }
 }
