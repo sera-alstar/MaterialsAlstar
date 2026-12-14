@@ -143,19 +143,24 @@ public class SharedContractSmokeTests
     }
 
     [Fact]
-    public void UserPersonaService_ProductionNeverEscalatesToDevAdmin_AndBlocksQueryOverrideOnPost()
+    public void UserPersonaService_DefaultUserIsAaronVictoriaAdmin_AndBlocksQueryOverrideOnPost()
     {
-        // 1. Production environment must NEVER default to dev-admin
+        // 1. Default unauthenticated user in Production resolves to Aaron Victoria (dev-admin) with full admin rights
         var prodCtx = new DefaultHttpContext();
         prodCtx.Request.Method = "GET";
-        prodCtx.Request.QueryString = new QueryString("?persona=dev-admin");
+        prodCtx.Request.QueryString = new QueryString("?persona=shep-north-unloader");
         var prodAccessor = new HttpContextAccessor { HttpContext = prodCtx };
         var prodSvc = new UserPersonaService(prodAccessor, new FakeEnv("Production"));
 
         Assert.False(prodSvc.IsPersonaSwitcherEnabled);
-        Assert.False(prodSvc.CurrentPersona.IsDevAdmin);
-        Assert.False(prodSvc.CurrentPersona.IsYardOrDevAdmin);
-        Assert.Equal("Shep North", prodSvc.CurrentPersona.AssignedYard);
+        Assert.Equal("dev-admin", prodSvc.CurrentPersona.Id);
+        Assert.Equal("Aaron Victoria", prodSvc.CurrentPersona.DisplayName);
+        Assert.True(prodSvc.CurrentPersona.IsDevAdmin);
+        Assert.True(prodSvc.CurrentPersona.IsYardOrDevAdmin);
+        Assert.True(prodSvc.CanAccessDataStudio);
+        Assert.True(prodSvc.CanManageHubUsers);
+        Assert.True(prodSvc.CanEditHubJobs);
+        Assert.True(prodSvc.CanApproveDepartmentExit("Shep North"));
 
         // 1b. Authenticated Production user with only a "yard" claim resolves to least-privilege Unloader (never Yard Admin!)
         var claimCtx = new DefaultHttpContext

@@ -55,10 +55,22 @@ public static class HubDbInitializer
             return true;
         }
 
-        if (!existing.IsActive || !string.Equals(existing.RoleCategory, "DevAdmin", StringComparison.OrdinalIgnoreCase))
+        if (!existing.IsActive ||
+            !string.Equals(existing.RoleCategory, "DevAdmin", StringComparison.OrdinalIgnoreCase) ||
+            !string.Equals(existing.DisplayName, "Aaron Victoria", StringComparison.Ordinal) ||
+            !existing.CanManageScmOrders ||
+            !existing.CanApproveDepartmentExit ||
+            !existing.CanApproveQaAudit ||
+            !existing.CanApproveMaterialsAdminAudit)
         {
+            existing.DisplayName = "Aaron Victoria";
+            existing.Initials = "AV";
             existing.IsActive = true;
             existing.RoleCategory = "DevAdmin";
+            existing.CanManageScmOrders = true;
+            existing.CanApproveDepartmentExit = true;
+            existing.CanApproveQaAudit = true;
+            existing.CanApproveMaterialsAdminAudit = true;
             hubDb.SaveChanges();
             return true;
         }
@@ -78,10 +90,22 @@ public static class HubDbInitializer
             return true;
         }
 
-        if (!existing.IsActive || !string.Equals(existing.RoleCategory, "DevAdmin", StringComparison.OrdinalIgnoreCase))
+        if (!existing.IsActive ||
+            !string.Equals(existing.RoleCategory, "DevAdmin", StringComparison.OrdinalIgnoreCase) ||
+            !string.Equals(existing.DisplayName, "Aaron Victoria", StringComparison.Ordinal) ||
+            !existing.CanManageScmOrders ||
+            !existing.CanApproveDepartmentExit ||
+            !existing.CanApproveQaAudit ||
+            !existing.CanApproveMaterialsAdminAudit)
         {
+            existing.DisplayName = "Aaron Victoria";
+            existing.Initials = "AV";
             existing.IsActive = true;
             existing.RoleCategory = "DevAdmin";
+            existing.CanManageScmOrders = true;
+            existing.CanApproveDepartmentExit = true;
+            existing.CanApproveQaAudit = true;
+            existing.CanApproveMaterialsAdminAudit = true;
             await hubDb.SaveChangesAsync();
             return true;
         }

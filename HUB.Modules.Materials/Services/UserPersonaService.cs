@@ -460,8 +460,8 @@ public class UserPersonaService : IUserPersonaService
         _httpContextAccessor = httpContextAccessor;
         _hubDb = hubDb;
         _modeService = modeService;
-        // Least-privilege fallback in non-Development environments (floor worker at Shep North, never Dev Admin or Yard Admin)
-        _fallbackPersonaId = env.IsDevelopment() ? "dev-admin" : "shep-north-unloader";
+        // Default user is Aaron Victoria (dev-admin) across all environments
+        _fallbackPersonaId = "dev-admin";
         _isSwitcherEnabled = env.IsDevelopment();
     }
 
