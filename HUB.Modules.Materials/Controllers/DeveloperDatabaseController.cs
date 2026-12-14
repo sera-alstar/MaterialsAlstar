@@ -56,7 +56,7 @@ public class DeveloperDatabaseController : Controller
 
     private string GoogleOAuthRedirectUri =>
         Url?.Action(nameof(GoogleOAuthCallback), "DeveloperDatabase", values: null, protocol: Request?.Scheme ?? "http", host: Request?.Host.Value)
-        ?? "/DataStudio/GoogleOAuthCallback";
+        ?? $"{(Request?.PathBase.HasValue == true ? Request.PathBase.Value!.TrimEnd('/') : string.Empty)}/DataStudio/GoogleOAuthCallback";
 
     private bool CanAccessDeveloperTools()
         => _personaService.CanAccessDataStudio;

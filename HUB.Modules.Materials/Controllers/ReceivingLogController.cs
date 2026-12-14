@@ -1355,9 +1355,10 @@ public class ReceivingLogController : Controller
 
         await _context.SaveChangesAsync();
 
+        var pathBase = Request?.PathBase.HasValue == true ? Request.PathBase.Value!.TrimEnd('/') : string.Empty;
         var fallbackRedirect = string.IsNullOrWhiteSpace(YardFilter)
-            ? "/ReceivingLog"
-            : $"/ReceivingLog?YardFilter={Uri.EscapeDataString(YardFilter)}";
+            ? $"{pathBase}/ReceivingLog"
+            : $"{pathBase}/ReceivingLog?YardFilter={Uri.EscapeDataString(YardFilter)}";
 
         string targetApprover = hasPressurized ? "QA Team (Pressurized Material)" : "Materials Admin (Non-Pressurized)";
         return new JsonResult(new

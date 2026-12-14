@@ -435,20 +435,21 @@ public class MaterialsModule : IHUBModule
                     });
             }
 
-            var target = UrlSafetyHelper.IsSafeLocalReturnUrl(returnUrl)
+            var rawTarget = UrlSafetyHelper.IsSafeLocalReturnUrl(returnUrl)
                 ? returnUrl!.Trim()
                 : "/";
+            var relativeTarget = StripPathBase(http, rawTarget);
             if (resolved != null &&
                 !resolved.CanAccessHubModule("materials") &&
-                !string.Equals(target, "/", StringComparison.Ordinal) &&
-                !target.StartsWith("/Hub", StringComparison.OrdinalIgnoreCase) &&
-                !target.StartsWith("/Jobs", StringComparison.OrdinalIgnoreCase) &&
-                !target.StartsWith("/Users", StringComparison.OrdinalIgnoreCase) &&
-                !target.StartsWith("/DataStudio", StringComparison.OrdinalIgnoreCase))
+                !string.Equals(relativeTarget, "/", StringComparison.Ordinal) &&
+                !relativeTarget.StartsWith("/Hub", StringComparison.OrdinalIgnoreCase) &&
+                !relativeTarget.StartsWith("/Jobs", StringComparison.OrdinalIgnoreCase) &&
+                !relativeTarget.StartsWith("/Users", StringComparison.OrdinalIgnoreCase) &&
+                !relativeTarget.StartsWith("/DataStudio", StringComparison.OrdinalIgnoreCase))
             {
-                target = "/";
+                relativeTarget = "/";
             }
-            return Results.LocalRedirect(target);
+            return Results.LocalRedirect(ResolveAppUrl(http, relativeTarget));
         });
 
         endpoints.MapPost("/scope/switch", (
@@ -483,18 +484,51 @@ public class MaterialsModule : IHUBModule
             else
                 http.Response.Cookies.Delete(UserPersonaService.JobCookieName);
 
-            var target = UrlSafetyHelper.IsSafeLocalReturnUrl(returnUrl)
+            var rawTarget = UrlSafetyHelper.IsSafeLocalReturnUrl(returnUrl)
                 ? returnUrl!.Trim()
                 : "/";
-            return Results.LocalRedirect(target);
+            var relativeTarget = StripPathBase(http, rawTarget);
+            return Results.LocalRedirect(ResolveAppUrl(http, relativeTarget));
         });
 
-        endpoints.MapGet("/Index", () => Results.Redirect("/PipelineBreakdown"));
+        endpoints.MapGet("/Index", (HttpContext http) => Results.LocalRedirect(ResolveAppUrl(http, "/PipelineBreakdown")));
         endpoints.MapGet("/api/search", HandleSearchAsync);
         endpoints.MapGet("/api/traceability", HandleTraceabilityAsync);
     }
 
+    private static string ResolveAppUrl(HttpContext http, string appRelativePath)
+    {
+        var pathBase = http.Request.PathBase.HasValue
+            ? http.Request.PathBase.Value!.TrimEnd('/')
+            : string.Empty;
+        var normalized = string.IsNullOrEmpty(appRelativePath)
+            ? "/"
+            : (appRelativePath.StartsWith('/') ? appRelativePath : "/" + appRelativePath);
+        if (!string.IsNullOrEmpty(pathBase) &&
+            (normalized.Equals(pathBase, StringComparison.OrdinalIgnoreCase) ||
+             normalized.StartsWith(pathBase + "/", StringComparison.OrdinalIgnoreCase)))
+        {
+            return normalized;
+        }
+        return string.IsNullOrEmpty(pathBase) ? normalized : pathBase + normalized;
+    }
+
+    private static string StripPathBase(HttpContext http, string url)
+    {
+        var pathBase = http.Request.PathBase.HasValue
+            ? http.Request.PathBase.Value!.TrimEnd('/')
+            : string.Empty;
+        if (string.IsNullOrEmpty(pathBase)) return url;
+        if (url.Equals(pathBase, StringComparison.OrdinalIgnoreCase)) return "/";
+        if (url.StartsWith(pathBase + "/", StringComparison.OrdinalIgnoreCase))
+        {
+            return url.Substring(pathBase.Length);
+        }
+        return url;
+    }
+
     private static async Task<IResult> HandleSearchAsync(
+        HttpContext http,
         string? q,
         AppDbContext db,
         IUserPersonaService persona)
@@ -522,9 +556,9 @@ public class MaterialsModule : IHUBModule
                 icon = isRequestStage ? "bi-cart-plus-fill" : "bi-clock-history",
                 title = $"{o.DisplayTrackingId} • {(string.IsNullOrWhiteSpace(o.VendorName) ? o.RequestedBy : o.VendorName)}",
                 subtitle = $"PO {(string.IsNullOrWhiteSpace(o.PoNumber) ? "Pending" : o.PoNumber)} • {o.DestinationYard} • {(isRequestStage ? o.OrderStage : o.YardStatus)}",
-                url = isRequestStage
+                url = ResolveAppUrl(http, isRequestStage
                     ? $"/OrderingDashboard?SearchTerm={Uri.EscapeDataString(o.DisplayTrackingId)}"
-                    : $"/OrderingLog?SearchTerm={Uri.EscapeDataString(o.DisplayTrackingId)}",
+                    : $"/OrderingLog?SearchTerm={Uri.EscapeDataString(o.DisplayTrackingId)}"),
                 badge = isRequestStage ? o.OrderStage : o.YardStatus,
                 heat = (string?)null
             });
@@ -544,7 +578,7 @@ public class MaterialsModule : IHUBModule
                 icon = "bi-geo-alt",
                 title = $"{recKey} • {r.VendorName}",
                 subtitle = $"PS {r.PackingSlipNumber} • {r.YardName} • {r.StagingLocation}",
-                url = $"/ReceivingLog?SearchTerm={Uri.EscapeDataString(recKey)}",
+                url = ResolveAppUrl(http, $"/ReceivingLog?SearchTerm={Uri.EscapeDataString(recKey)}"),
                 badge = r.Status,
                 heat = (string?)null
             });
@@ -564,7 +598,7 @@ public class MaterialsModule : IHUBModule
                 icon = "bi-exclamation-triangle",
                 title = $"{errKey} • {e.ErrorType}",
                 subtitle = $"{e.BomId} • Heat {e.HeatNumber} • {e.YardName}",
-                url = $"/ErrorLog?SearchTerm={Uri.EscapeDataString(errKey)}",
+                url = ResolveAppUrl(http, $"/ErrorLog?SearchTerm={Uri.EscapeDataString(errKey)}"),
                 badge = e.Status,
                 heat = string.IsNullOrWhiteSpace(e.HeatNumber) ? null : e.HeatNumber
             });
@@ -583,7 +617,7 @@ public class MaterialsModule : IHUBModule
                 icon = "bi-boxes",
                 title = $"{(!string.IsNullOrWhiteSpace(m.InventoryId) ? m.InventoryId + " • " : "")}{m.BomId} • {m.Description}",
                 subtitle = $"Bin {m.BinLocation} • Heat {m.HeatNumber} • {m.YardName} ({m.QuantityReceived:0.##} {m.Unit})",
-                url = $"/InventoryLog?SearchTerm={Uri.EscapeDataString(m.BomId)}",
+                url = ResolveAppUrl(http, $"/InventoryLog?SearchTerm={Uri.EscapeDataString(m.BomId)}"),
                 badge = m.Status,
                 heat = string.IsNullOrWhiteSpace(m.HeatNumber) ? null : m.HeatNumber
             });
@@ -602,7 +636,7 @@ public class MaterialsModule : IHUBModule
                 icon = "bi-box-seam",
                 title = $"{k.BolNumber} • Job {k.JobNumber}",
                 subtitle = $"{k.OriginYard} -> {k.DestinationDepartment} • {k.Status}",
-                url = $"/KittingLog?SearchTerm={Uri.EscapeDataString(k.BolNumber)}",
+                url = ResolveAppUrl(http, $"/KittingLog?SearchTerm={Uri.EscapeDataString(k.BolNumber)}"),
                 badge = k.Status,
                 heat = (string?)null
             });
@@ -621,7 +655,7 @@ public class MaterialsModule : IHUBModule
                 icon = "bi-truck",
                 title = $"{b.BolNumber} → {b.ShipTo}",
                 subtitle = $"Job {b.JobNumber} • {b.OriginYard} • {b.Status}",
-                url = $"/Shipping?SearchTerm={Uri.EscapeDataString(b.BolNumber)}",
+                url = ResolveAppUrl(http, $"/Shipping?SearchTerm={Uri.EscapeDataString(b.BolNumber)}"),
                 badge = b.Status,
                 heat = (string?)null
             });
@@ -634,6 +668,7 @@ public class MaterialsModule : IHUBModule
     }
 
     private static async Task<IResult> HandleTraceabilityAsync(
+        HttpContext http,
         string? heat,
         string? bomId,
         AppDbContext db,
@@ -694,7 +729,7 @@ public class MaterialsModule : IHUBModule
                 r.MaterialsMtrCheck,
                 r.QcMtrCheck,
                 r.MrrNumber,
-                AuditPdfPath = UrlSafetyHelper.IsSafeAuditPdfPath(r.AuditPdfPath) ? r.AuditPdfPath : null,
+                AuditPdfPath = UrlSafetyHelper.IsSafeAuditPdfPath(r.AuditPdfPath) ? ResolveAppUrl(http, r.AuditPdfPath!) : null,
                 r.AuditStatus
             })
             .Take(6)

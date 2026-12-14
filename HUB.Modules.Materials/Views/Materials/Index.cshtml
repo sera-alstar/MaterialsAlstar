@@ -12,7 +12,7 @@
         <div>
             <nav aria-label="breadcrumb">
                 <ol class="breadcrumb mb-1 small">
-                    <li class="breadcrumb-item"><a href="/ReportingDashboard">Reporting Dashboard</a></li>
+                    <li class="breadcrumb-item"><a href="~/ReportingDashboard">Reporting Dashboard</a></li>
                     <li class="breadcrumb-item active" aria-current="page">Pipeline Breakdown</li>
                 </ol>
             </nav>
@@ -27,13 +27,13 @@
             </p>
         </div>
         <div class="d-flex flex-wrap align-items-center gap-2">
-            <a href="/ReportingDashboard" class="btn btn-warning btn-sm fw-bold text-dark d-flex align-items-center gap-1 shadow-sm">
+            <a href="~/ReportingDashboard" class="btn btn-warning btn-sm fw-bold text-dark d-flex align-items-center gap-1 shadow-sm">
                 <i class="bi bi-bar-chart-line-fill"></i>
                 <span>Open Reporting Dashboard &rarr;</span>
             </a>
             @if (Model.IsDevAdmin)
             {
-                <a href="/DataStudio" class="btn btn-outline-secondary btn-sm d-flex align-items-center gap-1">
+                <a href="~/DataStudio" class="btn btn-outline-secondary btn-sm d-flex align-items-center gap-1">
                     <i class="bi bi-database-fill-gear"></i>
                     <span>AlstarHUB Data Studio</span>
                 </a>
@@ -358,7 +358,7 @@
                     </div>
                     @if (bp.Route != "/DeveloperDatabase" || Model.IsDevAdmin)
                     {
-                        <a href="@bp.Route" class="btn btn-sm btn-outline-primary flex-shrink-0">Open Page &rarr;</a>
+                        <a href="@Url.Content(bp.Route.StartsWith("/") ? "~" + bp.Route : bp.Route)" class="btn btn-sm btn-outline-primary flex-shrink-0">Open Page &rarr;</a>
                     }
                 </div>
 
@@ -474,7 +474,7 @@
             Model.PageBlueprints.Select(b => new {
                 id = b.NodeId,
                 title = b.PageTitle,
-                url = b.Route,
+                url = Url.Content(b.Route.StartsWith("/") ? "~" + b.Route : b.Route),
                 desc = b.Purpose,
                 uniqueId = b.UniqueIdSyntax,
                 keys = b.ImportantKeys,
@@ -504,7 +504,7 @@
         nodeCatalog['loop-interyard'] = {
             id: 'loop-interyard',
             title: 'Inter-Yard Transfer Closed Loop (Shipping -> Ordering -> Receiving)',
-            url: '/Shipping',
+            url: window.alstarUrl('/Shipping'),
             desc: 'Tracks physical shuttles between Shep North, Shep South, Fulton, and Leduc using SourceBolId & SourceBolLineItemId so zero inventory is lost or double-counted in transit.',
             keys: ['SourceBolId', 'SourceBolLineItemId', 'OriginYard -> DestinationYard', 'IsOutboundCleared'],
             inputs: ['Shipping Log Driver-Signed Inter-Yard BOL'],

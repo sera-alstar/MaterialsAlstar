@@ -7,6 +7,11 @@
 (function () {
     "use strict";
 
+    function resolveUrl(path) {
+        if (typeof window.alstarUrl === "function") return window.alstarUrl(path);
+        return path;
+    }
+
     function escapeHtml(str) {
         return String(str ?? "")
             .replace(/&/g, "&amp;")
@@ -196,7 +201,7 @@
                 const params = new URLSearchParams();
                 if (heat) params.set("heat", heat);
                 if (bomId) params.set("bomId", bomId);
-                const resp = await fetch(`/api/traceability?${params.toString()}`);
+                const resp = await fetch(resolveUrl(`/api/traceability?${params.toString()}`));
                 if (!resp.ok) throw new Error("Failed to load traceability.");
                 const data = await resp.json();
 
@@ -223,7 +228,7 @@
                                 <span class="badge bg-info-subtle text-info-emphasis">${escapeHtml(r.status)}</span>
                             </div>
                             <div class="small text-muted">${escapeHtml(r.vendor)} • PS ${escapeHtml(r.packingSlipNumber)} • ${escapeHtml(r.yardName)}</div>
-                            <div class="small mt-1">MTR Check: <strong>${escapeHtml(r.materialsMtrCheck || "Pending")}</strong> • QC: <strong>${escapeHtml(r.qcMtrCheck || "Pending")}</strong> ${r.mrrNumber ? `• MRR ${escapeHtml(r.mrrNumber)}` : ""}${r.auditPdfPath ? `<a href="${escapeHtml(r.auditPdfPath)}" target="_blank" rel="noopener noreferrer" class="ms-2 text-danger fw-semibold"><i class="bi bi-file-earmark-pdf-fill"></i> ${escapeHtml(r.auditPdfFileName || "Audit PDF")}</a>` : ""}</div>
+                            <div class="small mt-1">MTR Check: <strong>${escapeHtml(r.materialsMtrCheck || "Pending")}</strong> • QC: <strong>${escapeHtml(r.qcMtrCheck || "Pending")}</strong> ${r.mrrNumber ? `• MRR ${escapeHtml(r.mrrNumber)}` : ""}${r.auditPdfPath ? `<a href="${escapeHtml(resolveUrl(r.auditPdfPath))}" target="_blank" rel="noopener noreferrer" class="ms-2 text-danger fw-semibold"><i class="bi bi-file-earmark-pdf-fill"></i> ${escapeHtml(r.auditPdfFileName || "Audit PDF")}</a>` : ""}</div>
                         </div>`).join("")
                     : `<div class="small text-muted">No matching receiving logs in active scope.</div>`;
 
@@ -365,7 +370,7 @@
             }
             resultsEl.innerHTML = `<div class="alstar-cmd-empty"><span class="spinner-border spinner-border-sm me-2"></span>Searching across active Yard &amp; Client/Job scope...</div>`;
             try {
-                const resp = await fetch(`/api/search?q=${encodeURIComponent(term)}`);
+                const resp = await fetch(resolveUrl(`/api/search?q=${encodeURIComponent(term)}`));
                 const data = await resp.json();
                 const items = data.results || [];
                 if (!items.length) {
@@ -382,7 +387,7 @@
                     grouped[cat].forEach(it => {
                         html += `
                             <div class="alstar-cmd-row">
-                                <a href="${escapeHtml(it.url)}" class="d-flex align-items-center gap-2 text-decoration-none text-reset flex-grow-1 min-w-0">
+                                <a href="${escapeHtml(resolveUrl(it.url))}" class="d-flex align-items-center gap-2 text-decoration-none text-reset flex-grow-1 min-w-0">
                                     <i class="bi ${escapeHtml(it.icon)} text-amber"></i>
                                     <div class="min-w-0">
                                         <div class="fw-semibold small text-truncate">${escapeHtml(it.title)}</div>

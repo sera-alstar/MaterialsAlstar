@@ -177,7 +177,7 @@
 
                 <div class="rep-chart-footer">
                     <span class="small text-muted">@card.SecondaryStatText</span>
-                    <a href="@card.PageRoute" class="btn btn-sm btn-outline-primary fw-semibold">
+                    <a href="@Url.Content(card.PageRoute.StartsWith("/") ? "~" + card.PageRoute : card.PageRoute)" class="btn btn-sm btn-outline-primary fw-semibold">
                         @card.DrillLabel &rarr;
                     </a>
                 </div>

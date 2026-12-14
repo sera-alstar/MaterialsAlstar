@@ -22,6 +22,12 @@ builder.Services
 
 var app = builder.Build();
 
+var configuredPathBase = builder.Configuration["PathBase"];
+if (!string.IsNullOrWhiteSpace(configuredPathBase))
+{
+    app.UsePathBase(configuredPathBase.TrimEnd('/'));
+}
+
 if (!app.Environment.IsDevelopment())
 {
     app.UseExceptionHandler("/Error");
@@ -95,7 +101,10 @@ app.Use(async (context, next) =>
         {
             if (HttpMethods.IsGet(context.Request.Method) || HttpMethods.IsHead(context.Request.Method))
             {
-                context.Response.Redirect("/");
+                var homeUrl = context.Request.PathBase.HasValue
+                    ? context.Request.PathBase.Value!.TrimEnd('/') + "/"
+                    : "/";
+                context.Response.Redirect(homeUrl);
                 return;
             }
             context.Response.StatusCode = StatusCodes.Status403Forbidden;

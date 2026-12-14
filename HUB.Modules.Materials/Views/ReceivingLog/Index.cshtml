@@ -311,7 +311,7 @@
                                                         }
                                                         @if (!string.IsNullOrEmpty(p.PhotoPath))
                                                         {
-                                                            <a href="@p.PhotoPath" target="_blank" class="badge bg-light text-primary border text-decoration-none" title="View shipment photo">
+                                                            <a href="@Url.Content(p.PhotoPath!.StartsWith("/") ? "~" + p.PhotoPath : p.PhotoPath)" target="_blank" class="badge bg-light text-primary border text-decoration-none" title="View shipment photo">
                                                                 <i class="bi bi-camera-fill me-1"></i>Photo
                                                             </a>
                                                         }
@@ -567,7 +567,7 @@
                                         }
                                         @if (MaterialsAlstar.Services.UrlSafetyHelper.IsSafeAuditPdfPath(item.AuditPdfPath))
                                         {
-                                            <a href="@item.AuditPdfPath" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation();" class="badge bg-danger-subtle text-danger-emphasis border border-danger-subtle text-decoration-none" title="Open Audit PDF: @(item.AuditPdfFileName ?? "Audit PDF")">
+                                            <a href="@Url.Content(item.AuditPdfPath!.StartsWith("/") ? "~" + item.AuditPdfPath : item.AuditPdfPath)" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation();" class="badge bg-danger-subtle text-danger-emphasis border border-danger-subtle text-decoration-none" title="Open Audit PDF: @(item.AuditPdfFileName ?? "Audit PDF")">
                                                 <i class="bi bi-file-earmark-pdf-fill me-1"></i>Audit PDF
                                             </a>
                                         }
@@ -622,8 +622,8 @@
                                     @if (!string.IsNullOrEmpty(item.PhotoPath))
                                     {
                                         <div class="mt-1">
-                                            <a href="@item.PhotoPath" target="_blank" onclick="event.stopPropagation();" class="d-inline-flex align-items-center gap-1 small text-decoration-none" title="View full photo">
-                                                <img src="@item.PhotoPath" class="rounded border shadow-sm" style="width: 24px; height: 24px; object-fit: cover;" alt="Photo" />
+                                            <a href="@Url.Content(item.PhotoPath!.StartsWith("/") ? "~" + item.PhotoPath : item.PhotoPath)" target="_blank" onclick="event.stopPropagation();" class="d-inline-flex align-items-center gap-1 small text-decoration-none" title="View full photo">
+                                                <img src="@Url.Content(item.PhotoPath!.StartsWith("/") ? "~" + item.PhotoPath : item.PhotoPath)" class="rounded border shadow-sm" style="width: 24px; height: 24px; object-fit: cover;" alt="Photo" />
                                                 <span class="text-muted" style="font-size: 10.5px;">Photo</span>
                                             </a>
                                         </div>
@@ -1507,7 +1507,7 @@
         var rawAuditPdf = (d.auditpdf || '').trim();
         if (auditPdfSection) {
             if (rawAuditPdf && /^\/uploads\/audit-pdfs\/.+\.pdf$/i.test(rawAuditPdf)) {
-                document.getElementById('recDrawerAuditPdfLink').href = rawAuditPdf;
+                document.getElementById('recDrawerAuditPdfLink').href = window.alstarUrl(rawAuditPdf);
                 document.getElementById('recDrawerAuditPdfName').innerText = d.auditpdfname || 'Open Audit PDF';
                 auditPdfSection.classList.remove('d-none');
             } else {
@@ -1518,8 +1518,9 @@
 
         var photoSection = document.getElementById('recDrawerPhotoSection');
         if (d.photo && d.photo.trim() !== '') {
-            document.getElementById('recDrawerPhotoImg').src = d.photo;
-            document.getElementById('recDrawerPhotoLink').href = d.photo;
+            var resolvedPhoto = window.alstarUrl(d.photo);
+            document.getElementById('recDrawerPhotoImg').src = resolvedPhoto;
+            document.getElementById('recDrawerPhotoLink').href = resolvedPhoto;
             photoSection.classList.remove('d-none');
         } else {
             photoSection.classList.add('d-none');
@@ -2247,7 +2248,7 @@
         window.inspectionModalInstance.show();
 
         // Fetch live inspection data from server
-        fetch('/ReceivingLog/InspectionData?entryId=' + entryId + '&receiverName=' + encodeURIComponent(receiverName || ''))
+        fetch(window.alstarUrl('/ReceivingLog/InspectionData?entryId=' + entryId + '&receiverName=' + encodeURIComponent(receiverName || '')))
             .then(function(res) {
                 if (!res.ok) throw new Error('HTTP ' + res.status);
                 return res.json();
@@ -3295,7 +3296,7 @@
             lines: window.currentInspectionLines
         };
 
-        fetch('/ReceivingLog/SaveInspectionDraft', {
+        fetch(window.alstarUrl('/ReceivingLog/SaveInspectionDraft'), {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json',
@@ -3384,7 +3385,7 @@
             submitBtn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span> Submitting to Admin...';
         }
 
-        fetch('/ReceivingLog/SubmitInspection', {
+        fetch(window.alstarUrl('/ReceivingLog/SubmitInspection'), {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json',
@@ -3406,7 +3407,7 @@
             } catch (e) { }
 
             if (data.redirectUrl) {
-                window.location.href = data.redirectUrl;
+                window.location.href = window.alstarUrl(data.redirectUrl);
             } else {
                 window.location.reload();
             }
@@ -3449,7 +3450,7 @@
 
         window.adminReviewModalInstance.show();
 
-        fetch('/ReceivingLog/InspectionData?entryId=' + entryId)
+        fetch(window.alstarUrl('/ReceivingLog/InspectionData?entryId=' + entryId))
             .then(function(res) {
                 if (!res.ok) throw new Error('HTTP ' + res.status);
                 return res.json();
@@ -3552,7 +3553,7 @@
 
         var form = document.createElement('form');
         form.method = 'POST';
-        form.action = '/ReceivingLog/ReturnInspection';
+        form.action = window.alstarUrl('/ReceivingLog/ReturnInspection');
 
         var idInput = document.createElement('input');
         idInput.type = 'hidden';

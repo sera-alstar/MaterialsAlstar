@@ -663,4 +663,46 @@ public class SharedContractSmokeTests
             Assert.DoesNotContain("file:///", File.ReadAllText(localFull));
         }
     }
+
+    [Fact]
+    public void SubPathHosting_AllViewsAndSiteJs_UsePathBaseRelativeUris()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir != null && !File.Exists(Path.Combine(dir.FullName, "MaterialsAlstar.csproj")))
+        {
+            dir = dir.Parent;
+        }
+        Assert.NotNull(dir);
+        var root = dir!.FullName;
+        var layoutPath = Path.Combine(root, "Views", "Shared", "_Layout.cshtml");
+        var layout = File.ReadAllText(layoutPath);
+        Assert.Contains("window.ALSTAR_BASE_PATH", layout);
+        Assert.Contains("window.alstarUrl", layout);
+        Assert.Contains("Context.Request.PathBase", layout);
+
+        var forbiddenPattern = new System.Text.RegularExpressions.Regex(
+            @"(?:href|action|src)=[""']/(?!/)|\bfetch\(['""`]/|\blocation\.href\s*=\s*['""`]/|\.(?:href|action)\s*=\s*['""`]/",
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+
+        var targetFiles = Directory.GetFiles(Path.Combine(root, "Views"), "*.cshtml", SearchOption.AllDirectories)
+            .Concat(Directory.GetFiles(Path.Combine(root, "HUB.Modules.Materials", "Views"), "*.cshtml", SearchOption.AllDirectories))
+            .Concat(new[] { Path.Combine(root, "wwwroot", "js", "site.js") });
+
+        var violations = new List<string>();
+        foreach (var file in targetFiles)
+        {
+            var rel = Path.GetRelativePath(root, file);
+            var lines = File.ReadAllLines(file);
+            for (int i = 0; i < lines.Length; i++)
+            {
+                if (forbiddenPattern.IsMatch(lines[i]))
+                {
+                    violations.Add($"{rel}:{i + 1}: {lines[i].Trim()}");
+                }
+            }
+        }
+
+        Assert.True(violations.Count == 0,
+            "Found root-absolute URIs that break sub-path hosting (e.g. /MaterialsAlstar/):\n" + string.Join("\n", violations));
+    }
 }

@@ -1001,7 +1001,7 @@
         revPollTimer = setInterval(async () => {
             if (!activeWorkbench) return;
             try {
-                const res = await fetch(`/KittingLog/CheckRevision?id=${activeWorkbench.id}&rev=${activeWorkbench.revisionVersion}`);
+                const res = await fetch(window.alstarUrl(`/KittingLog/CheckRevision?id=${activeWorkbench.id}&rev=${activeWorkbench.revisionVersion}`));
                 if (!res.ok) return;
                 const data = await res.json();
                 if (data.changed) {
@@ -1031,7 +1031,7 @@
     modalEl?.addEventListener('hidden.bs.modal', stopRevisionPolling);
 
     async function openWorkbench(id) {
-        const res = await fetch(`/KittingLog/Workbench?id=${id}`, {
+        const res = await fetch(window.alstarUrl(`/KittingLog/Workbench?id=${id}`), {
             headers: { 'X-Requested-With': 'XMLHttpRequest' }
         });
         if (!res.ok) return;
@@ -1070,7 +1070,7 @@
             lines: collectPickLines()
         };
 
-        const res = await fetch('/KittingLog/SavePickProgress', {
+        const res = await fetch(window.alstarUrl('/KittingLog/SavePickProgress'), {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json',
@@ -1099,7 +1099,7 @@
         fd.append('id', activeWorkbench.id);
         fd.append('__RequestVerificationToken', getAntiForgeryToken());
 
-        const res = await fetch('/KittingLog/StartKitting', {
+        const res = await fetch(window.alstarUrl('/KittingLog/StartKitting'), {
             method: 'POST',
             headers: { 'X-Requested-With': 'XMLHttpRequest' },
             body: fd

@@ -1030,7 +1030,7 @@
             formData.append('file', fileInput.files[0]);
 
             statusSpan.textContent = 'Parsing file...';
-            const resp = await fetch('/DeveloperDatabase/UploadPreview', {
+            const resp = await fetch(window.alstarUrl('/DeveloperDatabase/UploadPreview'), {
                 method: 'POST',
                 headers: { 'RequestVerificationToken': getToken() },
                 body: formData
@@ -1131,7 +1131,7 @@
                 endCol1Based: parseInt(document.getElementById('boundEndCol').value || '1', 10)
             };
 
-            const resp = await fetch('/DeveloperDatabase/ScanHeaders', {
+            const resp = await fetch(window.alstarUrl('/DeveloperDatabase/ScanHeaders'), {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json',
@@ -1333,7 +1333,7 @@
         alertBox.textContent = 'Scanning cells and committing into Live Database...';
         alertBox.classList.remove('d-none');
 
-        const resp = await fetch('/DeveloperDatabase/ExecuteImport', {
+        const resp = await fetch(window.alstarUrl('/DeveloperDatabase/ExecuteImport'), {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json',
@@ -1390,7 +1390,7 @@
             <div class="mt-1">${tableCounts || 'No new rows created'}</div>
             ${dupSummary}
             ${rejectedHtml}
-            <div class="mt-2"><a href="/DataStudio" class="btn btn-sm btn-success">Refresh Explorer Counts</a></div>`;
+            <div class="mt-2"><a href="${window.alstarUrl('/DataStudio')}" class="btn btn-sm btn-success">Refresh Explorer Counts</a></div>`;
     }
 
     window.setAllDuplicateDecisions = function (actionVal) {
@@ -1409,7 +1409,7 @@
         alertBox.textContent = 'Scanning rows for duplicate entries against Live DB and within file...';
         alertBox.classList.remove('d-none');
 
-        const resp = await fetch('/DeveloperDatabase/CheckDuplicates', {
+        const resp = await fetch(window.alstarUrl('/DeveloperDatabase/CheckDuplicates'), {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json',
@@ -1474,7 +1474,7 @@
 
     // Inline Cell Editor Save
     window.saveInlineDbCell = async function (inputEl) {
-        const resp = await fetch('/DeveloperDatabase/UpdateCell', {
+        const resp = await fetch(window.alstarUrl('/DeveloperDatabase/UpdateCell'), {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json',
@@ -1577,7 +1577,7 @@
             description: document.getElementById('cfDescription').value
         };
 
-        const resp = await fetch('/DeveloperDatabase/CreateCustomField', {
+        const resp = await fetch(window.alstarUrl('/DeveloperDatabase/CreateCustomField'), {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json',
@@ -1655,7 +1655,7 @@
     document.getElementById('btnSaveOAuthClient')?.addEventListener('click', async function () {
         const clientId = document.getElementById('oauthClientIdInput').value || '';
         const clientSecret = document.getElementById('oauthClientSecretInput').value || '';
-        const resp = await fetch('/DeveloperDatabase/SaveGoogleOAuthClient', {
+        const resp = await fetch(window.alstarUrl('/DeveloperDatabase/SaveGoogleOAuthClient'), {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json',
@@ -1668,7 +1668,7 @@
             alert(res.message || 'Failed to save OAuth credentials.');
             return;
         }
-        window.location.href = '/DeveloperDatabase?ActiveTab=gsheets';
+        window.location.href = window.alstarUrl('/DeveloperDatabase?ActiveTab=gsheets');
     });
 
     // Google Sheet Fetch Tabs & Preview Loader
@@ -1681,7 +1681,7 @@
         tabSel.disabled = true;
         loadBtn.disabled = true;
 
-        const resp = await fetch('/DeveloperDatabase/FetchGoogleSheetTabs', {
+        const resp = await fetch(window.alstarUrl('/DeveloperDatabase/FetchGoogleSheetTabs'), {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json',
@@ -1719,7 +1719,7 @@
         const statusEl = document.getElementById('gsheetFetchStatus');
         statusEl.textContent = `Pulling cells from tab "${tabName}"...`;
 
-        const resp = await fetch('/DeveloperDatabase/LoadGoogleSheetPreview', {
+        const resp = await fetch(window.alstarUrl('/DeveloperDatabase/LoadGoogleSheetPreview'), {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json',
@@ -1753,7 +1753,7 @@
         renderPreviewGrid();
 
         if (existingProfile) {
-            const scanResp = await fetch('/DeveloperDatabase/ScanHeaders', {
+            const scanResp = await fetch(window.alstarUrl('/DeveloperDatabase/ScanHeaders'), {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json',
@@ -1824,7 +1824,7 @@
         alertBox.textContent = 'Validating header fingerprint & syncing Google Sheet into Live Database...';
         alertBox.classList.remove('d-none');
 
-        const resp = await fetch('/DeveloperDatabase/SaveGoogleSheetIntegration', {
+        const resp = await fetch(window.alstarUrl('/DeveloperDatabase/SaveGoogleSheetIntegration'), {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json',
@@ -1844,7 +1844,7 @@
         alertBox.innerHTML = `
             <div class="fw-bold mb-1"><i class="bi bi-check-circle-fill me-1"></i>Google Sheet Integration Active &amp; Synced!</div>
             <div>${escapeHtml(out.message || 'Synced successfully.')}</div>
-            <div class="mt-2"><a href="/DeveloperDatabase?ActiveTab=gsheets" class="btn btn-sm btn-success">View in Google Sheets Sync Tab</a></div>`;
+            <div class="mt-2"><a href="${window.alstarUrl('/DeveloperDatabase?ActiveTab=gsheets')}" class="btn btn-sm btn-success">View in Google Sheets Sync Tab</a></div>`;
     });
 
     window.reviewPausedProfile = async function (profileId) {
@@ -1888,7 +1888,7 @@
     };
 
     window.syncGsheetNow = async function (profileId) {
-        const resp = await fetch('/DeveloperDatabase/SyncGoogleSheetNow', {
+        const resp = await fetch(window.alstarUrl('/DeveloperDatabase/SyncGoogleSheetNow'), {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json',
@@ -1899,11 +1899,11 @@
         const res = await resp.json();
         const msg = (res.outcome && res.outcome.message) || res.message || 'Sync finished.';
         alert(msg);
-        window.location.href = '/DeveloperDatabase?ActiveTab=gsheets';
+        window.location.href = window.alstarUrl('/DeveloperDatabase?ActiveTab=gsheets');
     };
 
     window.toggleGsheetPause = async function (profileId) {
-        const resp = await fetch('/DeveloperDatabase/ToggleGoogleSheetPause', {
+        const resp = await fetch(window.alstarUrl('/DeveloperDatabase/ToggleGoogleSheetPause'), {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json',
@@ -1912,7 +1912,7 @@
             body: JSON.stringify({ profileId })
         });
         if (resp.ok) {
-            window.location.href = '/DeveloperDatabase?ActiveTab=gsheets';
+            window.location.href = window.alstarUrl('/DeveloperDatabase?ActiveTab=gsheets');
         } else {
             const r = await resp.json();
             alert(r.message || 'Could not update schedule state.');
@@ -1921,7 +1921,7 @@
 
     window.deleteGsheetProfile = async function (profileId) {
         if (!confirm('Delete this Google Sheet sync integration profile? Already imported Live DB records will stay intact.')) return;
-        const resp = await fetch('/DeveloperDatabase/DeleteGoogleSheetIntegration', {
+        const resp = await fetch(window.alstarUrl('/DeveloperDatabase/DeleteGoogleSheetIntegration'), {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json',
@@ -1930,7 +1930,7 @@
             body: JSON.stringify({ profileId })
         });
         if (resp.ok) {
-            window.location.href = '/DeveloperDatabase?ActiveTab=gsheets';
+            window.location.href = window.alstarUrl('/DeveloperDatabase?ActiveTab=gsheets');
         }
     };
 })();

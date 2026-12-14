@@ -723,7 +723,7 @@
                 </div>
             </div>
             <div class="modal-footer bg-light d-flex justify-content-between">
-                <a href="/ReceivingLog" id="errDetailYardLink" class="btn btn-outline-primary btn-sm fw-semibold">
+                <a href="~/ReceivingLog" id="errDetailYardLink" class="btn btn-outline-primary btn-sm fw-semibold">
                     <i class="bi bi-box-arrow-up-right me-1"></i>View in Inspection Log
                 </a>
                 <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Close</button>
@@ -1531,7 +1531,7 @@
 
             var yardLink = document.getElementById('errDetailYardLink');
             if (yardLink) {
-                yardLink.href = '/ReceivingLog?SearchTerm=' + encodeURIComponent(d.jpKey || '');
+                yardLink.href = window.alstarUrl('/ReceivingLog?SearchTerm=' + encodeURIComponent(d.jpKey || ''));
             }
 
             var timeline = document.getElementById('errDetailTimelineContainer');

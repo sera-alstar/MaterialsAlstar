@@ -713,7 +713,7 @@ function openCreateOrderModal() {
 }
 
 async function openManageOrderModal(id) {
-    const resp = await fetch(`/OrderingDashboard/OrderDetails?id=${id}`);
+    const resp = await fetch(window.alstarUrl(`/OrderingDashboard/OrderDetails?id=${id}`));
     if (!resp.ok) {
         alert('Could not load order details.');
         return;

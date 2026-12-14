@@ -1586,7 +1586,7 @@ Calgary, AB T3S 0A2</textarea>
                         <strong id="pickListLockedMessage">This Pick List is staged and pending Admin review.</strong>
                         <span class="small d-block text-muted">Editing is locked on /Shipping once submitted by the Kitter. Open Kitting Log to review, approve, or return to kitter.</span>
                     </div>
-                    <a id="pickListReturnKittingLink" href="/KittingLog" class="btn btn-sm btn-warning fw-bold text-nowrap">
+                    <a id="pickListReturnKittingLink" href="~/KittingLog" class="btn btn-sm btn-warning fw-bold text-nowrap">
                         <i class="bi bi-box2-heart me-1"></i>Open in Kitting Log
                     </a>
                 </div>
@@ -2235,9 +2235,9 @@ Calgary, AB T3S 0A2</textarea>
             box.classList.remove('d-none');
 
             if (source === 'assembly') {
-                var url = '/Shipping/AssemblyItems?search=' + encodeURIComponent(query);
+                var url = window.alstarUrl('/Shipping/AssemblyItems?search=' + encodeURIComponent(query));
                 if (/^\d+$/.test(query)) {
-                    url = '/Shipping/AssemblyItems?priority=' + encodeURIComponent(query);
+                    url = window.alstarUrl('/Shipping/AssemblyItems?priority=' + encodeURIComponent(query));
                 }
                 fetch(url)
                     .then(function(res) { return res.json(); })
@@ -2266,7 +2266,7 @@ Calgary, AB T3S 0A2</textarea>
                 return;
             }
 
-            fetch('/Shipping/AvailableStock?search=' + encodeURIComponent(query) + '&yard=' + encodeURIComponent(activeManifestOriginYard))
+            fetch(window.alstarUrl('/Shipping/AvailableStock?search=' + encodeURIComponent(query) + '&yard=' + encodeURIComponent(activeManifestOriginYard)))
                 .then(function(res) { return res.json(); })
                 .then(function(items) {
                     if (!items || items.length === 0) {
@@ -2353,7 +2353,7 @@ Calgary, AB T3S 0A2</textarea>
             formData.append('id', activeManifestBolId);
             formData.append('lineItemsJson', JSON.stringify(normalized));
 
-            fetch('/Shipping/SaveLineItems', {
+            fetch(window.alstarUrl('/Shipping/SaveLineItems'), {
                 method: 'POST',
                 headers: {
                     'RequestVerificationToken': (window.getAntiForgeryToken ? window.getAntiForgeryToken() : '')
@@ -2710,7 +2710,7 @@ Calgary, AB T3S 0A2</textarea>
                     document.getElementById('pickListLockedMessage').innerText = message || 'Pick List is staged and locked pending Admin Review.';
                     var link = document.getElementById('pickListReturnKittingLink');
                     if (link) {
-                        link.href = kittingId ? ('/KittingLog?openId=' + encodeURIComponent(kittingId)) : '/KittingLog';
+                        link.href = window.alstarUrl(kittingId ? ('/KittingLog?openId=' + encodeURIComponent(kittingId)) : '/KittingLog');
                     }
                     alertBox.classList.remove('d-none');
                 }
@@ -2769,7 +2769,7 @@ Calgary, AB T3S 0A2</textarea>
         function openPickListEditModal(bolId) {
             if (!bolId) return;
             showPickListError('');
-            fetch('/Shipping/PickListDetails?bolId=' + encodeURIComponent(bolId))
+            fetch(window.alstarUrl('/Shipping/PickListDetails?bolId=' + encodeURIComponent(bolId)))
                 .then(function(res) { return res.json(); })
                 .then(function(data) {
                     if (!data || !data.success) {
@@ -2929,9 +2929,9 @@ Calgary, AB T3S 0A2</textarea>
             tbody.innerHTML = '<tr><td colspan="6" class="text-center py-2 text-muted"><span class="spinner-border spinner-border-sm me-2"></span>Loading ' + escapePrintHtml(yard) + ' stock for Job ' + escapePrintHtml(job) + '...</td></tr>';
             box.classList.remove('d-none');
 
-            var url = '/Shipping/AvailableStock?search=' + encodeURIComponent(query) +
+            var url = window.alstarUrl('/Shipping/AvailableStock?search=' + encodeURIComponent(query) +
                 '&yard=' + encodeURIComponent(yard) +
-                '&jobNumber=' + encodeURIComponent(job);
+                '&jobNumber=' + encodeURIComponent(job));
 
             fetch(url)
                 .then(function(res) { return res.json(); })
@@ -3101,10 +3101,10 @@ Calgary, AB T3S 0A2</textarea>
             formData.append('notes', document.getElementById('pickListNotes').value || '');
             formData.append('linesJson', JSON.stringify(pickListLines));
 
-            var endpoint = '/Shipping/CreatePickList';
+            var endpoint = window.alstarUrl('/Shipping/CreatePickList');
             if (mode === 'edit') {
                 formData.append('bolId', document.getElementById('pickListBolId').value || '0');
-                endpoint = '/Shipping/EditPickList';
+                endpoint = window.alstarUrl('/Shipping/EditPickList');
             }
 
             var saveBtn = document.getElementById('pickListSaveBtn');

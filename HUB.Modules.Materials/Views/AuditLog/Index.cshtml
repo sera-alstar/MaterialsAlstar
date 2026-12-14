@@ -413,7 +413,7 @@
                                         @if (MaterialsAlstar.Services.UrlSafetyHelper.IsSafeAuditPdfPath(entry.AuditPdfPath))
                                         {
                                             <div class="mt-1">
-                                                <a href="@entry.AuditPdfPath" target="_blank" rel="noopener noreferrer" class="audit-pdf-pill" title="Open attached Inspection / MTR PDF: @(entry.AuditPdfFileName ?? "Audit PDF")">
+                                                <a href="@Url.Content(entry.AuditPdfPath!.StartsWith("/") ? "~" + entry.AuditPdfPath : entry.AuditPdfPath)" target="_blank" rel="noopener noreferrer" class="audit-pdf-pill" title="Open attached Inspection / MTR PDF: @(entry.AuditPdfFileName ?? "Audit PDF")">
                                                     <i class="bi bi-file-earmark-pdf-fill"></i>
                                                     <span>@(entry.AuditPdfFileName ?? "Audit PDF")</span>
                                                 </a>
@@ -614,7 +614,7 @@
                                 </div>
                                 @if (MaterialsAlstar.Services.UrlSafetyHelper.IsSafeAuditPdfPath(entry.AuditPdfPath))
                                 {
-                                    <a href="@entry.AuditPdfPath" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-outline-danger fw-semibold">
+                                    <a href="@Url.Content(entry.AuditPdfPath!.StartsWith("/") ? "~" + entry.AuditPdfPath : entry.AuditPdfPath)" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-outline-danger fw-semibold">
                                         <i class="bi bi-file-earmark-pdf-fill me-1"></i>Open @(entry.AuditPdfFileName ?? "Audit PDF")
                                     </a>
                                 }
